@@ -2,8 +2,9 @@
 
 ## What it is
 
-Ten Spring Boot services, one Postgres, one Valkey and two model engines, all on a single Docker network.
-Exactly one container publishes a port: the gateway. Everything else — including every management port — is
+Ten Spring Boot services (the gateway and nine behind it), one Postgres, one Valkey and the model engines
+(a simulator by default, vLLM on a GPU), all on a single Docker network. Exactly one container publishes a
+port: the gateway. Everything else — including every management port — is
 reachable only from inside, so the topology of this system is mostly the story of what the gateway forwards
 and what it refuses to.
 
@@ -16,7 +17,7 @@ and what it refuses to.
   <title id="topo-title">The service graph and the public boundary</title>
   <desc id="topo-desc">A client outside the network reaches the gateway, the only container with a published
   port. Inside the boundary the gateway fans out to five console services and to inference and batch, and
-  inference calls one of two engines. Every edge in the picture points away from the gateway.</desc>
+  inference calls an engine replica. Every edge in the picture points away from the gateway.</desc>
 
   <defs>
     <marker id="topo-arrow-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6"
@@ -80,11 +81,11 @@ and what it refuses to.
   </g>
   <g class="cmn-node cmn-node--accent" id="topo-vllm" aria-labelledby="topo-vllm-label">
     <rect x="308" y="224" width="150" height="40" rx="10"/><text id="topo-vllm-label" x="383" y="239">vLLM</text>
-    <text class="cmn-sub" x="383" y="253">Qwen3-4B, GPU</text>
+    <text class="cmn-sub" x="383" y="253">GPU overlay</text>
   </g>
   <g class="cmn-node cmn-node--accent" id="topo-llama" aria-labelledby="topo-llama-label">
-    <rect x="470" y="224" width="150" height="40" rx="10"/><text id="topo-llama-label" x="545" y="239">llama.cpp</text>
-    <text class="cmn-sub" x="545" y="253">Qwen3-0.6B, CPU</text>
+    <rect x="470" y="224" width="150" height="40" rx="10"/><text id="topo-llama-label" x="545" y="239">Simulator</text>
+    <text class="cmn-sub" x="545" y="253">the default</text>
   </g>
 
   <circle class="cmn-packet cmn-travel" r="5" style="offset-path: path('M112 110 H144'); --cmn-travel: 0.5s; --cmn-delay: 0s;"/>
@@ -100,9 +101,10 @@ and what it refuses to.
   <rect class="cmn-label-plate" x="390" y="204" width="84" height="16" rx="4"/><text class="cmn-label" x="432" y="216">engine call</text>
 </svg>
 </div>
-<figcaption>The gateway is inside the boundary and is the only way in: it fans out to the five console
-services (steps 2–4), to the metering and money pair (steps 5–6) and to the `/v1` lane (steps 7–8); steps 9
-and 10 are the engine calls. Where two edges share a segment they are drawn on top of each other, so a line
+<figcaption>The gateway is inside the boundary and is the only way in: it fans out to the console
+services (steps 2–4), to the metering and money pair (steps 5–6) and to the `/v1` lane (steps 7–8); step 9
+is the engine call. The picture leaves out deployment-service, which the gateway also reaches (see the table
+below). Where two edges share a segment they are drawn on top of each other, so a line
 appears to pass behind a service rather than through it.</figcaption>
 </figure>
 
@@ -110,7 +112,7 @@ appears to pass behind a service rather than through it.</figcaption>
   <span><i class="is-flow"></i> a request travelling (solid), and an engine call (solid, accent)</span>
 </div>
 
-1. **The client reaches the gateway** — the only container with a published port (`ports: ["8080:8080"]`).
+1. **The client reaches the gateway** — the only container with a published port (`${GATEWAY_PORTS:-127.0.0.1:8080:8080}`: loopback only unless the variable says otherwise).
 2. **The gateway forwards a console request** to auth-service after verifying the JWT locally against its
    cached JWKS, with `id-account` set and inbound identity headers stripped.
 3. **Account and organization** answer from their own schemas; when account-service needs memberships it
@@ -121,7 +123,8 @@ appears to pass behind a service rather than through it.</figcaption>
    the next `/v1` call into a 402.
 7. **Inference** is the only caller of the engines and the only writer of usage events. It has no database.
 8. **Batch** runs Files and Batch API lines *through* inference-service over HTTP with a `batch-line` header.
-9. **One engine endpoint per model**: `ENGINE_URL` for llama.cpp on the CPU, `VLLM_URL` for vLLM on the GPU.
+9. **One or more engine replicas per model**: the simulator by default, vLLM on a GPU with `compose.gpu.yaml`.
+   Inference picks the replica; see [resilience](resilience.md).
 
 ## What each service owns
 
@@ -129,42 +132,57 @@ appears to pass behind a service rather than through it.</figcaption>
 |---|---|---|---|
 | `gateway-service` | — | no data; it is the edge | — |
 | `auth-service` | `auth` | `api_key`, `session` | `/auth/*`, `/organizations/{id}/api-keys**` |
-| `account-service` | `accounts` | `account`, `account_token` | `/accounts/{id}`, `/accounts/{id}/export`, the public email endpoints |
+| `account-service` | `accounts` | `account`, `account_token`, `terms_acceptance` | `/accounts/{id}`, `/accounts/{id}/export`, the public email endpoints |
 | `organization-service` | `organizations` | `organization`, `membership` | `/organizations`, `/organizations/{id}` |
+| `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model` | `/organizations/{organization}/deployments**` |
 | `model-service` | `models` | `model`, `model_clock` | none: four internal calls, no gateway route |
-| `usage-service` | `usage` | `usage_event` (daily partitions, 90 days), `usage_window`, `usage_seal` | `/usage/organizations/{id}/summary` |
-| `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor` | `/billing/organizations/{id}/balance` |
-| `batch-service` | `batch` | `file`, `batch`, `batch_line` | `/v1/files**`, `/v1/batches**` |
-| `inference-service` | — | nothing durable; usage goes to a Valkey stream | `/v1/chat/completions`, `/v1/models` |
+| `usage-service` | `usage` | `usage_event` and `refused_request` (daily partitions, 90 days), `usage_window`, `usage_seal` | `/usage/organizations/{id}/summary`, and `/usage/organizations/{organization}/deployments/{name}/requests` and `/window` |
+| `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` | `/billing/organizations/{id}/balance` |
+| `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line` | `/v1/files**`, `/v1/batches**` |
+| `inference-service` | — | nothing durable; usage goes to a Valkey stream | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` |
 
-Eight services hold a schema in one Postgres, created by Flyway and versioned by date; Hibernate only validates.
-Two hold none — the point of `/v1` is that nothing on the token path reads a database
+Eight services hold a schema in one Postgres, created by Flyway and versioned by date. Where Hibernate is used
+(account, auth, deployment, model, organization) it only validates; usage, billing and batch use plain JDBC.
+Two services hold none — the point of `/v1` is that nothing on the token path reads a database
 ([schemas](../data/schemas.md), [tenancy](../data/tenancy.md)).
 
 ## Where the state that is not a table lives
 
-Valkey holds things that expire or are rebuilt, on purpose:
+Valkey holds things that expire or are rebuilt, on purpose. Every key has one writer:
 
 | Key | Written by | TTL |
 |---|---|---|
-| `apikey:{sha256}` | gateway (from auth-service's lookup) | 60 s, misses cached too |
-| `no_credit:{org}` | billing-service (`CreditFlags`) | none — state, re-synced every 10 min |
-| `rl:gw:{…}` and `rl:{org}:{model}:{…}` | gateway's and inference's token buckets | 120 s, refilled per minute |
-| `usage:events` | inference-service (`UsageReporter`) | no TTL — an append-only stream until usage-service stores it |
+| `apikey:{sha256}` | gateway (from auth-service's lookup); auth-service deletes it on revoke | 60 s, misses cached too |
+| `no_credit:{org}` | billing-service (`CreditFlags`); read by the gateway and by inference for batch lines | none — state, re-synced every `reconcile-every` (10 min) |
+| `rl:gw:{key:\|account:\|anonymous:}<id>` | gateway's flood brake (a hash: `tokens`, `last`) | at least 120 s, longer when a refill takes longer |
+| `rl:{org:model}:requests\|input\|output` | inference's rate buckets (a hash: `level`, `at`) | until full again plus 1 s, about a minute at most |
+| `lease:{model}:N` and `lease:{model}:org:{org}` | inference's in-flight slot leases (a sorted set per replica N, and one per organization) | each lease lives `lease-ttl` (30 s) and is renewed every third of it; the key outlives its newest member by 1 s |
+| `v1:replica:{model}:state` | inference's operator drain state (`ReplicaStates`) | none |
+| `usage:events` | inference-service (`UsageReporter`); consumer group `usage-relay` | no TTL — a stream; usage-service acks and deletes an entry once it has stored it |
 
 ## The container set
 
-`docker/compose.yaml` runs sixteen containers; `docker/compose.gpu.yaml` adds a seventeenth.
+`docker/compose.yaml` defines twenty services. A plain `up` starts eighteen of them (seventeen stay running:
+`valkey-volume` is a one-shot that fixes the ownership of Valkey's data directory). Two more start only under
+a profile, and four overlay files change the set.
 
 | Container | Image or build | Notes |
 |---|---|---|
 | `db` | `postgres:17.11-bookworm` (digest-pinned) | one database, eight schemas |
-| `valkey` | `valkey/valkey:9.0.6` (digest-pinned) | `--appendonly yes --appendfsync everysec` |
+| `valkey-volume`, `valkey` | `valkey/valkey:9.0.6` (digest-pinned) | `--appendonly yes --appendfsync everysec`; the first container runs once and exits |
 | `mailpit` | `axllent/mailpit:v1.31.4` | verification and reset mail, locally |
 | `account`, `organization`, `model`, `deployment`, `auth`, `usage`, `billing`, `inference`, `batch`, `gateway` | `build: ../api/<name>/Dockerfile` | one jar per service, non-root, port 8080, management 8081 |
-| `llama`, `vllm` | `ghcr.io/ggml-org/llama.cpp:server`, `vllm/vllm-openai:v0.30.0` | CPU and GPU engines, one model each |
+| `engine` | the simulator image, built once with `docker/sim/build.sh` (`ENGINE_IMAGE` swaps it) | the default engine; `ENGINE_REPLICAS` scales it |
+| `engine-own` (profile `own-engine`), `engine-lb` (profile `fleet`) | the simulator again; `nginx:1.28-alpine` | a stand-in for a rented GPU in the smoke test; a replica picker for the fleet stand-in, not a product component |
+| `tools` | built from `docker/tools` | a script host on the network: smoke, benches and the calls to internal endpoints |
 | `prometheus` | `prom/prometheus:v3.15.0` | scrapes every `:8081/actuator/prometheus`, 15-day retention |
 | `grafana` | `grafana/grafana:13.2.3` | dashboards provisioned from `docker/grafana` — both unpublished |
+
+The overlays are `compose.gpu.yaml` (a `vllm` container, `vllm/vllm-openai:v0.30.0`, and the simulator switched
+off), `compose.fleet.yaml` (two simulators, `engine-a` and `engine-b`, with the replica health gate on),
+`compose.minio.yaml` (MinIO as the S3 for batch files, and a patch of `batch`) and `compose.models.yaml`
+(the model list read from a file). There is one network, `internal`, and the gateway is on it with everything
+else.
 
 Compose wires readiness, not just startup: every healthcheck opens a socket to its own management port and
 greps `/actuator/health/readiness` for `UP`, so `service_healthy` means "answering".
@@ -177,18 +195,22 @@ greps `/actuator/health/readiness` for `UP`, so `service_healthy` means "answeri
 | `account-service` | `organization-service` | Feign `OrganizationController` | memberships for export and erasure |
 | `account-service`, `auth-service` | each other | Feign `AuthController` / `AccountController` | `closeSessions` on erasure, credential check and `whoami` |
 | `auth-service` | `organization-service` | Feign `OrganizationController` | `tenant(id)` for key authentication, `member(id, idAccount)` |
+| `organization-service` | `account-service`, `auth-service`, `billing-service` | Feign, three clients | an account lookup by email to add a member; the eviction of an organization's keys from auth's cache; opening the balance of a new organization |
 | `usage-service` | `organization-service` | Feign | membership check behind the customer summary |
 | `usage-service`, `billing-service` | each other | Feign | sealed windows one way, the price history the other |
 | `billing-service`, `batch-service` | `organization-service` | Feign | the balance endpoint's membership check, and the erasure sweep |
+| `deployment-service` | `organization-service`, `model-service` | Feign | tenant and membership checks; registering and retiring the model a deployment serves |
 | `batch-service` | `inference-service` | HTTP | runs each batch line through `/v1/chat/completions` |
 | `model-service` | `organization-service` | Feign `OrganizationController` | `tenant(id)`, to retire the models of a closed organization |
 | `inference-service` | `model-service` | WebClient | `GET /models/active` on a timer, with the shared secret; never on a request's path |
 | `inference-service` | engine | WebClient | the only caller of an engine anywhere |
 
-Two pairs are mutual: account ↔ auth, and usage ↔ billing. Each cycle is deliberate and has its reason
-written down — `depends_on` cannot express a cycle, so usage's dependency on billing is deliberately absent
-from compose, and a summary taken while billing is down answers tokens with a `null` cost instead of failing.
-[Service boundaries](boundaries.md) explains what the cycle costs.
+Five pairs are mutual: account ↔ auth, usage ↔ billing, and organization ↔ each of account, auth and billing.
+So organization-service is not a leaf: the service every other one asks about tenants also calls three of
+them. Each cycle is deliberate and has its reason written down — `depends_on` cannot express a cycle, so
+usage's dependency on billing is deliberately absent from compose, and a summary taken while billing is down
+answers tokens with a `null` cost instead of failing. [Service boundaries](boundaries.md) explains what the
+cycle costs.
 
 ## Why it is like this
 
@@ -199,23 +221,25 @@ from compose, and a summary taken while billing is down answers tokens with a `n
 - **Compose DNS instead of service discovery.** `http://auth:8080` resolves because they are containers on the
   same network. There is no registry, no sidecar and no mesh, which is why every client URL is a configurable
   property with a compose default — that is also what lets an integration test point a client at a stub.
-- **Valkey rather than Postgres for the request-path checks.** Key lookup, credit flag and rate buckets are
-  reads a request cannot afford to do against a disk, and each one expires or is re-synced on its own.
+- **Valkey rather than Postgres for the request-path checks.** Key lookup, credit flag, rate buckets and
+  slot leases are reads and writes a request cannot afford to do against a disk, and each one expires or is
+  re-synced on its own.
 - **The engines are the only Python.** Java never runs a model, never batches tokens and never touches a KV
   cache; it relays a stream and counts. See [Inference](../services/inference.md).
 
 ## What would change it
 
-Nginx in front of gateway replicas, and Kubernetes with a Deployment per service, are written down in
-`.claude/skills/carmona-architecture/references/platform.md` and are not built. A second replica changes the
-picture above in two specific places: the gateway's flood brake and inference-service's in-flight caps and
-virtual token counters are per-JVM memory, so both need shared counters first. A single engine endpoint per
-model is the third ceiling. [Known gaps](../reference/gaps.md) has them.
+An edge proxy in front of gateway replicas (Caddy is the design), a network split in three, and Kubernetes
+with a Deployment per service are written down in `.claude/skills/carmona-architecture/references/platform.md`
+and are not built. A second replica of the gateway or of inference-service already works: the flood brake,
+the key cache, the credit flag and the in-flight slot leases are in Valkey. What stays in one JVM's memory is
+the gateway's route bulkhead permits and fallback buckets, and inference-service's virtual token counters and
+replica health opinion. [Known gaps](../reference/gaps.md) has them.
 
 ## Where to look
 
 - [docker/compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the container set,
-  healthchecks, volumes and every dependency edge (the GPU engine lives in `compose.gpu.yaml`).
+  healthchecks, volumes and every dependency edge (the GPU engine lives in `compose.gpu.yaml`, the fleet in `compose.fleet.yaml`).
 - [gateway application.yaml](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/resources/application.yaml)
   — the route table: id, uri, path, timeout, bulkhead and fallback code per route.
 - [UsageApplication.java](https://github.com/carmonaai/back/blob/main/api/usage-service/src/main/java/ai/carmona/usage/UsageApplication.java)
