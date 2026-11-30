@@ -120,7 +120,7 @@ A library module contains:
   constructor are the same declaration;
 - **shared value types the services compute with.** `Role`, `Status` and `Tier` in `api/organization` are closed
   enums over the words the column holds. organization-service and auth-service ask a `Role` what a member may
-  do, and organization-, auth-, batch- and model-service read a status through `Status`. Only
+  do, and organization-, auth-, batch-, deployment- and model-service read a status through `Status`. Only
   organization-service reads a tier through `Tier`; batch-service, usage-service and inference-service keep
   their own set of the three tier words. `Price` is the other kind:
   billing-service bills a window with `Price.cost`, and usage-service explains that same charge to the customer
@@ -248,7 +248,7 @@ tests `ApiKeysTest` and `ApiKeyFormatTest` pin the behaviour.
 ## Where to look
 
 - [AuthController.java](https://github.com/carmonaai/back/blob/main/api/auth/src/main/java/ai/carmona/auth/AuthController.java) — the largest contract, public and internal.
-- [OrganizationController.java](https://github.com/carmonaai/back/blob/main/api/organization/src/main/java/ai/carmona/organization/OrganizationController.java) — the six-consumer contract, in full.
+- [OrganizationController.java](https://github.com/carmonaai/back/blob/main/api/organization/src/main/java/ai/carmona/organization/OrganizationController.java) — the seven-consumer contract, in full.
 - [Price.java](https://github.com/carmonaai/back/blob/main/api/billing/src/main/java/ai/carmona/billing/Price.java) — the one type both sides of the money compute with.
 - [organization/pom.xml](https://github.com/carmonaai/back/blob/main/api/organization/pom.xml) — everything a library module is allowed to depend on.
 - [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml) — the seventeen modules the reactor builds in order.

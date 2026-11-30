@@ -191,7 +191,7 @@ rule**, because an owner's own model costing nothing is an invariant: a price ro
 - **The url check is a typo guard, not egress control.** A public name that later resolves to an internal address is not caught; the
   real control is egress filtering of inference-service, which is not in this repository.
 - **The sweep is one call per owner per pass**; an `organization.closed` event replaces it when that grows.
-- **The library has one implementer and no other Java caller.** inference-service reads the list with its own records and WebClient.
+- **The library has one implementer, model-service, and one Java caller, deployment-service**, which registers and retires models through `ModelController`. inference-service reads the list with its own records and WebClient.
 
 ## Where to look
 

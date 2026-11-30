@@ -1,6 +1,6 @@
 # Request and refusal records
 
-This page holds the two records that usage-service keeps besides the billing events: the request record, which is extra columns on the usage event's own row, and the refusal record, which is a table of its own. How events are received, sealed and billed is on [Metering](metering.md); the reads that show these records to an organization are in the same page, under [what a deployment's reads return](metering.md#what-a-deployments-reads-return).
+This page holds the two records that usage-service keeps besides the billing events: the request record, which is extra columns on the usage event's own row, and the refusal record, which is a table of its own. How events are received, sealed and billed is on [Metering](metering.md); the reads that show these records to an organization are on [what a deployment's reads return](metering-reads.md).
 
 ## The request record: thirteen more columns of the same row
 

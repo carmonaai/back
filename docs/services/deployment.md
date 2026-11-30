@@ -94,7 +94,7 @@ registry's rule for the name part of a model id (1 to 64 characters of `a-z`, `0
 organization for ever, and is never renamed: an ended deployment keeps it, because the table's key does not look at the state. The loaded model is the part
 that changes. A connect on a deployment that already serves is a replace: the registry's entry is retired, the model is registered again under the same
 id, and the row closes the line that served and opens the next in one transaction. A request records its deployment by that id, so its history does not split at a swap
-([Metering](metering.md#what-a-deployments-reads-return)).
+([Metering](metering-reads.md)).
 
 At most one line of a deployment is open at a time, which a partial unique index enforces whatever the code does. A deployment serves one loaded
 model at a time. The registry allows 32 active models, so at most 32 deployments serve at once until that setting is raised.

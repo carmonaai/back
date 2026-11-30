@@ -137,7 +137,8 @@ These are the calls the rest of the platform makes, and they are shaped by who i
 **`member(id, idAccount)`** → `GET /organizations/{id}/members/{idAccount}` →
 `MemberOut(organizationId, accountId, role)`. A non-member gets the same **404** as a missing organization id,
 so the endpoint cannot be used to discover which organizations exist. Callers: auth-service before any API-key
-operation, usage-service before showing a usage summary, billing-service before showing a balance.
+operation, usage-service before showing a usage summary, billing-service before showing a balance, deployment-service before it
+makes or changes a deployment.
 
 **`tenant(id)`** → `GET /organizations/{id}/tenant` → `TenantOut(id, status, tier)`. Ids only — no name. That
 is deliberate: its purpose is API-key authentication, where the gateway needs to know whether the organization
@@ -216,7 +217,7 @@ left.
 ### Endpoints
 
 Public means the gateway routes it. Internal-token endpoints need the `X-Internal-Token` header. Open internal
-endpoints carry no secret, because auth, billing, usage and batch read them on every request.
+endpoints carry no secret, because auth, billing, usage, batch, deployment and model-service read them on every request.
 
 | Method and path | Kind | Answer |
 |---|---|---|

@@ -75,21 +75,23 @@ account gone.</figcaption>
     The gateway answers it itself, so account-service is not called and no mail goes out. Accounts are opened by
     the operator through `POST /accounts/provision`, described below.
 
-When registration is open, `POST /auth/register` **always answers 202** — whether the email is new, already
-registered, or being registered twice at the same instant. That is enumeration resistance: the endpoint cannot
-be used to ask whether an address has an account.
+When registration is open, `POST /auth/register` **answers 202 whether the email is new, already
+registered, or being registered twice at the same instant**. That is enumeration resistance: the endpoint cannot
+be used to ask whether an address has an account. It answers 400 for an invalid name, email or password, and
+503 when the mail fails.
 
 Behind it, the two cases are genuinely different, and `POST /accounts` shows it:
 
 | Case | What happens | Status |
 |---|---|---|
+| invalid name, email or password | nothing is saved | 400 |
 | new email | the account is saved and a verification email is sent in the same transaction | 201, `Location: /accounts/{id}` |
 | known email | the owner is sent a "you already have an account" email instead | 202 |
 | two at once | the loser hits the unique constraint and answers like a known email | 202 |
 | the mail server is down | `MailException` rolls the whole thing back | 503 |
 
 `POST /accounts` is not routed by the gateway: only auth-service calls it. The public 202 comes from
-`AuthResource.register`, which returns `accepted()` regardless of which of those happened. The input rules
+`AuthResource.register`, which returns `accepted()` whichever of the first three happened and passes a 400 through. The input rules
 are small and explicit: the name is 1–256 characters after stripping, the email is normalised to lower case
 and must match `^[^@\s]+@[^@\s]+\.[^@\s]+$` within 256 characters, and the password is 8–128 characters.
 
@@ -237,7 +239,7 @@ gateway does not route them.
 | `POST /accounts/provision` | internal token, the operator | 200 with the id, 400 for a refused request |
 | `POST /accounts/lookup` | internal token, organization-service | 200 with the id, 404 |
 | `GET /accounts` | internal token, nobody calls it | a page of accounts, size capped at 100 |
-| `POST /accounts` | open internal, auth-service | 201, 202, or 503 when mail fails |
+| `POST /accounts` | open internal, auth-service | 201, 202, 400 for invalid input, or 503 when mail fails |
 
 `POST /accounts` carries no secret: it is protected only by not being routed. The registration filter at the
 gateway is what keeps it from the public.
