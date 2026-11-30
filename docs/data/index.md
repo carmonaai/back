@@ -148,8 +148,9 @@ third kind of state and the only one nothing can rebuild. Step 8 is the first Po
 2. **The gateway forwards it** to the inference service with identity headers it set itself.
 3. **Inference calls the engine**, which keeps the conversation's KV cache in its own GPU or CPU memory.
 4. **The gateway reads Valkey**: `apikey:{sha256}`, `no_credit:{org}`, and its own `rl:gw:…` flood brake.
-5. **Inference reads Valkey too**: `rl:{org:model}:requests|input|output`. Its in-flight counters are in the
-   JVM's memory, not in Valkey and not in PostgreSQL.
+5. **Inference uses Valkey too**: it takes from the buckets `rl:{org:model}:requests|input|output` and holds a
+   slot lease, `lease:{model}:N` for one engine replica and `lease:{model}:org:{org}` for the organization.
+   Only the virtual token counters that order waiting requests are in the JVM's memory.
 6. **When the request ends, a usage event is written to the Valkey stream `usage:events`** and a relay
    delivers it to the usage service a second later. A killed instance loses nothing.
 7. **Billing pulls the next sealed window** from the usage service, in order, using a cursor row.
@@ -175,18 +176,28 @@ the migration convention and the two structural decisions inside `usage` and `ba
 
 ## What is not in PostgreSQL
 
-Valkey holds four things. `apikey:{sha256}` is the resolved API key, cached 60 s — misses cached too, so
-garbage keys cannot hammer auth-service, and revocation deletes the entry so it is immediate rather than
-TTL-bound. `no_credit:{org}` is set by billing when `balance + credit_limit ≤ 0` and read by the gateway,
-which answers **402** while it exists; no TTL, because it is state, re-synced every 10 minutes. `rl:gw:…` and
-`rl:{org:model}:…` are the token buckets the gateway and inference-service take from, so replicas share a rate.
-`usage:events` is a stream, written as each request ends and drained by a relay; Valkey runs with
-`--appendonly yes --appendfsync everysec` in a volume, so losing Valkey loses about a second.
+Valkey holds six kinds of key, each with one writer (the full list, with every TTL, is in
+[the topology](../architecture/topology.md#where-the-state-that-is-not-a-table-lives)).
+
+- `apikey:{sha256}` is the resolved API key, cached 60 s — misses cached too, so garbage keys cannot hammer
+  auth-service, and revocation deletes the entry so it is immediate rather than TTL-bound.
+- `no_credit:{org}` is set by billing when `balance + credit_limit ≤ 0` and read by the gateway, which answers
+  **402** while it exists, and by inference-service for a batch line; no TTL, because it is state, re-synced
+  every 10 minutes.
+- `rl:gw:…` and `rl:{org:model}:…` are the token buckets the gateway and inference-service take from, so
+  replicas share a rate. They expire on their own: at least 120 s for the gateway's, and about a minute at most
+  for inference's.
+- `lease:{model}:N` and `lease:{model}:org:{org}` are the in-flight caps: one lease per request that holds a
+  slot, valid 30 s and renewed every third of that, so a replica that dies frees its slots in 30 s.
+- `v1:replica:{model}:state` is the operator's drain state of an engine replica; no expiry.
+- `usage:events` is a stream, written as each request ends and drained by a relay; Valkey runs with
+  `--appendonly yes --appendfsync everysec` in a volume, so losing Valkey loses about a second.
 
 Two of those reads are on the request path, and both fail deliberately. `ApiKeyAuthenticationManager` checks
 the key's format and CRC with **no I/O at all** before asking Valkey, and **Valkey down is a 503** — failing
 closed, so a client does not conclude its key was revoked. `RateLimitFilter` **fails open**, because the flood
-brake is not the last line of defence; the in-flight caps behind it are.
+brake is not the last line of defence; the in-flight caps behind it are, and when Valkey is down each
+inference replica admits on its own share of the slots.
 
 The engine holds the KV cache, the prefix cache and its waiting queue. Nothing can reconstruct any of it; when
 vLLM restarts, every prompt is prefilled again. That is why the engine is the only dependency whose loss is
@@ -205,15 +216,18 @@ is also what lets the engines be restarted and a table vacuumed without a custom
 
 **Usage leaves the path asynchronously.** A synchronous write per request would put the database in the
 latency budget. The cost of the asynchronous version is named rather than hidden: a crash between an answer's
-last byte and its `XADD`, about a millisecond wide, loses that request's usage event. `Admission`'s in-flight
-counters are a `HashMap` in one JVM for the same reason — nothing shared on the path.
+last byte and its `XADD`, about a millisecond wide, loses that request's usage event. The in-flight caps are
+leases in Valkey rather than rows, for the same reason — nothing on the path touches the database.
 
 ## What would change it
 
-- **A second replica of anything.** The in-flight caps and virtual token counters live in one JVM's memory;
-  they have to become shared counters before a second inference-service replica is correct.
-- **Batch files outgrowing the gateway.** File content is `bytea`, capped by the 4 MB `/v1` body limit. Object
-  storage is the upgrade, blocked on the hosting decision.
+- **A second replica of anything.** More than one gateway or inference replica already works, because the
+  brake, the key cache, the credit flag and the leases are in Valkey. What is still per JVM is small: the
+  virtual token counters (they only order the waiters), the gateway's route bulkhead permits and fallback
+  buckets, and each replica's health opinion of the engines.
+- **Batch files outgrowing the gateway.** File content is in an S3-compatible bucket (MinIO in compose), not in
+  PostgreSQL, but an upload is still capped at 4 MB by the `/v1` body limit; a larger limit and a real bucket
+  in production are the open parts.
 - **A shared database.** The append-only triggers assume one database role, the application's; separate roles
   are the fix, and they arrive when the database is shared.
 - **A second consumer of usage events.** The relay is a Valkey stream with one consumer group; that is the
@@ -226,6 +240,6 @@ counters are a `HashMap` in one JVM for the same reason — nothing shared on th
 - [ApiKeyAuthenticationManager.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/ApiKeyAuthenticationManager.java)
   — the 60 s cache, the credit flag and the fail-closed 503.
 - [Admission.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Admission.java)
-  — the per-organization buckets and the in-memory in-flight caps.
+  — the per-organization buckets and the call that takes a slot lease.
 - [UsageReporter.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/UsageReporter.java)
   — the `usage:events` stream and the relay that drains it.
