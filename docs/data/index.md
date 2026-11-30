@@ -12,7 +12,7 @@ exact, and how one tenant is kept out of another's rows.
   <title id="dindex-title">Where a request touches state, and where it does not</title>
   <desc id="dindex-desc">A client sends a request to the gateway, which reads Valkey for the API key, the
   credit flag and its own rate bucket, then forwards it to the inference service. Inference reads its own
-  rate buckets in Valkey, admits the request against in-memory counters, and calls the engine, which holds
+  rate buckets in Valkey, admits the request against in-flight leases in Valkey, and calls the engine, which holds
   the KV cache in its own memory. No PostgreSQL is read or written anywhere on that path. Once the request
   has ended, a usage event is written to a Valkey stream and relayed to the usage service; billing later
   pulls the sealed window it makes and writes a ledger entry and a balance into PostgreSQL.</desc>

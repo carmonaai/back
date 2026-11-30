@@ -234,8 +234,8 @@ until it is marked and the test fails until somebody says which.
 The gateway's breaker numbers are Java constants in `ResilienceConfiguration`, not properties, on purpose
 — "a prefix nothing validates is a silent misconfiguration waiting to happen" — so changing them is a code
 change with a test. The services' own breaker and bulkhead settings are in each `application.yaml`. The page
-ceiling is the same 100 written in five services; a shared constant belongs in
-a library the day a fourth needs it. The K8s manifest, tracing and an Alertmanager destination are unbuilt:
+ceiling is the same 100 written in five services; a shared constant would belong in
+a library, and none exists yet. The K8s manifest, tracing and an Alertmanager destination are unbuilt:
 [known gaps](../reference/gaps.md) tracks them.
 
 ## Where to look

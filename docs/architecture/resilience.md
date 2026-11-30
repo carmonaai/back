@@ -167,7 +167,7 @@ excluded from the count, because a service that answers "no such organization" i
 | `402` | `insufficient_balance` | gateway (`no_credit:{org}`) or inference (batch and flex credit check) | **not** OpenAI's `429 insufficient_quota`, "because SDKs retry 429s, and retrying can't add credit" |
 | `429` | `rate_limit_exceeded`, `model_busy`, `resource_unavailable`, `gateway_busy` | inference admission (the rate buckets, the organization's cap, the tier's share of slots, flex), gateway flood brake, gateway bulkhead | the caller's own limit: `retry-after` and `retry-after-ms` say when to come back; `gateway_busy` is a route's capacity, not a fault |
 | `503` | `engine_unavailable`, `engine_timeout`, `service_unavailable`, `inference_unavailable`, `batch_unavailable`, `credit_check_unavailable`, `server_draining` | inference, `UpstreamFailureHandler` and the key lookup (the gateway) | a dependency or a restart, not the caller: `Retry-After` is 1 s while draining, 5 s for a failed lookup or an engine 503, 30 s for an open breaker |
-| `502` | `engine_error` | inference | the engine failed or sent something that is not an answer: a 5xx, a 4xx without an OpenAI-shaped body, a refusal of our own key (401 or 403), or a non-streamed 200 with no answer in it (empty, not JSON, no `choices` array) |
+| `502` | `engine_error` | inference | the engine failed or sent something that is not an answer: a 5xx, a 4xx without an OpenAI-shaped body (one with such a body is the 4xx `engine_rejected`, with the engine's own status), a refusal of our own key (401 or 403), or a non-streamed 200 with no answer in it (empty, not JSON, no `choices` array) |
 
 Only the 429 and the 503 name a time to come back; the 402 and the 403 do not — which is why the credit gate is a 402.
 inference-service answers a 402 itself only for a batch line, which reaches it without the gateway; it reads the
@@ -219,7 +219,7 @@ The gateway's bulkhead permits and the flood brake's fallback buckets are per-JV
 replica doubles both limits. The in-flight caps are not: they are leases in Valkey, shared by every
 inference replica. What stays in each inference JVM is the virtual token counters (they only order the requests
 that wait) and the replica health gate, a state for each model and replica that each inference JVM forms from its own scrapes; the gate
-is off by default (`health.enabled`, on in the GPU profile and the fleet overlay) and it fails open. The reconciler's mismatch is a metric and a log line, not a page: there is no Alertmanager
+is off by default (`health.enabled`, on only in the fleet overlay) and it fails open. The reconciler's mismatch is a metric and a log line, not a page: there is no Alertmanager
 destination, and nothing is traced. Latency numbers on this page come from
 [docker/bench.sh](https://github.com/carmonaai/back/blob/main/docker/bench.sh) and
 [docker/smoke.sh](https://github.com/carmonaai/back/blob/main/docker/smoke.sh); the full list of ceilings is

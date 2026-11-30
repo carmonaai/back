@@ -16,7 +16,7 @@ and what it refuses to.
      xmlns="http://www.w3.org/2000/svg">
   <title id="topo-title">The service graph and the public boundary</title>
   <desc id="topo-desc">A client outside the network reaches the gateway, the only container with a published
-  port. Inside the boundary the gateway fans out to five console services and to inference and batch, and
+  port. Inside the boundary the gateway fans out to six console services and to inference and batch, and
   inference calls an engine replica. Every edge in the picture points away from the gateway.</desc>
 
   <defs>
@@ -158,7 +158,7 @@ Valkey holds things that expire or are rebuilt, on purpose. Every key has one wr
 | `rl:{org:model}:requests\|input\|output` | inference's rate buckets (a hash: `level`, `at`) | until full again plus 1 s, about a minute at most |
 | `lease:{model}:N` and `lease:{model}:org:{org}` | inference's in-flight slot leases (a sorted set per replica N, and one per organization) | each lease lives `lease-ttl` (30 s) and is renewed every third of it; the key outlives its newest member by 1 s |
 | `v1:replica:{model}:state` | inference's operator drain state (`ReplicaStates`) | none |
-| `usage:events` | inference-service (`UsageReporter`); consumer group `usage-relay` | no TTL — a stream; usage-service acks and deletes an entry once it has stored it |
+| `usage:events` | inference-service (`UsageReporter`); consumer group `usage-relay` | no TTL — a stream; inference-service's relay deletes and acks an entry once usage-service has answered 202 |
 
 ## The container set
 

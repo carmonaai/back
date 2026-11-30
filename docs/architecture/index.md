@@ -29,7 +29,7 @@ next `/v1` call into a 402 — see [billing](../services/billing.md) and [money]
      xmlns="http://www.w3.org/2000/svg">
   <title id="arch-index-title">One gateway, two lanes</title>
   <desc id="arch-index-desc">A client reaches the gateway with either a console JWT or an API key. The JWT
-  lane goes up to the five console services; the API-key lane goes down to inference, which calls a model
+  lane goes up to the six console services; the API-key lane goes down to inference, which calls a model
   engine and streams the answer back along the same path to the client.</desc>
 
   <defs>
@@ -150,8 +150,7 @@ while the client is still waiting.</figcaption>
 
 - **One public port, one place that authenticates.** Every other decision follows from it: services can
   read identity from a header, which means no service needs to parse a JWT, and no service needs a signing
-  key. The cost is that the gateway is a single point of failure and a single place to get wrong — which is
-  why its filters are the most heavily tested code in the repository.
+  key. The cost is that the gateway is a single point of failure and a single place to get wrong.
 - **One database, one schema per service.** A single Postgres instance is what a laptop can run; separate
   schemas keep the boundary honest without paying for separate servers. The alternative we did not take — one
   shared schema with joins across modules — is quicker to write and impossible to split later.
