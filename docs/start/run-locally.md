@@ -100,6 +100,7 @@ patches from `docker/sim/`. It is a local image that compose never pulls, so bui
 exactly that tag. From the repository root:
 
 ```bash
+cd ..
 SIM=$(mktemp -d)/sim-src
 git clone --quiet --depth 1 --branch v0.11.4 https://github.com/llm-d/llm-d-inference-sim "$SIM"
 SIM_SRC="$SIM" bash docker/sim/build.sh

@@ -46,8 +46,8 @@ it curls `localhost:8000` and fails if anything answers.
 
 ## The model list from a file
 
-`docker/compose.models.yaml` keeps the model list in a file instead of the environment: any model an engine can serve
-is added by settings alone, with no rebuild and no `CARMONA_INFERENCE_MODELS_n_*` variable per model.
+`docker/compose.models.yaml` keeps the model list in a file instead of the environment: any model an engine can serve is added by
+settings alone, with no rebuild and no `CARMONA_INFERENCE_MODELS_n_*` variable per model.
 
 ```bash
 cd docker
@@ -55,27 +55,23 @@ cp models.example.yaml models.yaml    # git ignores models.yaml: keep the entrie
 docker compose -f compose.yaml -f compose.minio.yaml -f compose.models.yaml up -d --build --wait
 ```
 
-The overlay mounts `models.yaml` read-only into inference-service as an additional configuration location, takes the model
-keys of `compose.yaml` out of the environment (an environment beats a file, and replaces a list whole), and starts no
-simulator: the engine is whatever the entry's `url` reaches, a rented node, vLLM on the host or in a container of your
-own, or the simulator, started with `--profile simulator-off`. The engines' keys and addresses stay in `docker/.env`;
-the file reads them as `${NAME}` placeholders, one line for each name in the overlay. A name with no value is not set in
-the container, and a number left unset stops the service at start, naming the property. The overlay is not combined with
-`compose.gpu.yaml` or `compose.fleet.yaml`. To add, change or remove a model, edit `models.yaml` and recreate only
-inference-service (`up -d --force-recreate inference` with the same `-f` flags): it lets the streams it holds finish, its
-`stop_grace_period` being 720 s. The file is read once, at start, and a mistake in it stops the service, naming the model
-and the rule. [Adding a model](../services/inference.md#adding-a-model) says what each key means, what the engine must be
-started with and what to measure before the model serves customers. Prometheus finds its engine jobs by DNS name, so a
-remote engine is not scraped there; the service's own `carmona_engine_*` gauges still show it. The simulator takes request
-bodies of up to 4 MB, while the service takes the window × 16 bytes: for a simulator entry with a window above 262,144 tokens,
-set `ENGINE_MAX_REQUEST_BODY_MB` (in `docker/.env` or the shell) to the largest body in MB, 16 for 1,048,576 tokens, and
-recreate the engine; unset, the stack is as it was. The live check of 2026-11-13 and what the simulator does with a large
-body are in [Adding a model](../services/inference.md#adding-a-model).
+`models.yaml` must exist before the first `up`. The overlay mounts it read-only into inference-service, takes the model keys of
+`compose.yaml` out of the environment (an environment beats a file, and replaces a list whole), and starts no simulator: the engine
+is whatever the entry's `url` reaches, a rented node, vLLM on the host or in a container of your own, or the simulator, started
+with `--profile simulator-off`. The engines' keys and addresses stay in `docker/.env`; the file reads them as `${NAME}` placeholders,
+one line for each name in the overlay. The overlay is not combined with `compose.gpu.yaml` or `compose.fleet.yaml`.
 
-`docker/smoke.sh` checks the new behaviour on the default stack: the listing shows the model's `context_window` and
-`max_output_tokens` as the stack states them, a chat request with a `reasoning_effort` that the stack's model does not list
-is answered 200 (the level is ignored, so an SDK that sends the field whatever the model does is not broken), and every
-row of the usage summary carries the key `reasoningTokens`, a number or null.
+To add, change or remove a model, edit `models.yaml` and recreate only inference-service (`up -d --force-recreate inference` with the
+same `-f` flags): it lets the streams it holds finish, its `stop_grace_period` being 720 s. The file is read once, at start, and a
+mistake in it stops the service, naming the model and the rule. [Adding a model](../services/inference.md#adding-a-model) says what each
+key means and what to measure first. Prometheus finds its engine jobs by DNS name, so a remote engine is not scraped there; the
+service's own `carmona_engine_*` gauges still show it. The simulator takes request bodies of up to 4 MB, while the service takes the
+window x 16 bytes: for a simulator entry with a window above 262,144 tokens, set `ENGINE_MAX_REQUEST_BODY_MB` to the largest body in MB
+(16 for 1,048,576 tokens) and recreate the engine.
+
+`smoke.sh` checks the behaviour on the default stack: the listing shows each model's `context_window` and `max_output_tokens`, a chat
+request with a `reasoning_effort` that the model does not list is answered 200 (the level is ignored), and every row of the usage
+summary carries the key `reasoningTokens`, a number or null.
 
 ## Registering a model while the stack runs
 
@@ -137,33 +133,25 @@ and then `metrics` reads 0 on a fresh engine until a request exists and the next
 makes `EngineContractMismatch` fire after 5 m for a reason that is not a deployment error. If `metrics` is the only 0
 and the families it names in the WARN are those counters, go on to step 2 and look again after the warm-up.
 
-**2. Warm the shared prefix, once, before opening traffic.** The first request of the day pays the full cold
-prefill of the customer's long prefix (up to 30 s is what Day A accepts; more is a NO-GO for the card, not a timeout to
-raise). Send one request with the customer's own shared prefix and `max_tokens: 1`, through the gateway, with **a key
-of the customer's organization**: inference-service sets `cache_salt` to the organization id, so the engine's prefix
-cache is per organization, and a warm-up made from another organization warms nothing the customer can hit. It is a
-real request: it is billed and counted like any other (tell the customer, or grant the amount back). Until
-`prefill.ms-per-token` is set from the Day A cold curve, the first-token timeout is the plain 30 s (`ttft-timeout`), and
-a prefill that takes longer is cut and answers 503 `engine_timeout`: do not retry it, set the allowance first. Both are
-settings of a model's own entry as well (`ttft-timeout` and `prefill`), each falling back to the global key, so a model
-that reads long prompts slower than another has its own allowance. Repeat
-the step after any engine restart; the cache does not survive one. `bench/workload/probe32k.py --prefix` measures
-the cold and warm times of the bench's synthetic prefix on Day A; it does not warm the customer's.
-Watch `carmona_inference_first_output_seconds{cache}`: the warm-up is one `cache="none"` sample and the customer's
+**2. Warm the shared prefix, once, before opening traffic.** The first request of the day pays the full cold prefill of the
+customer's long prefix (up to 30 s is what Day A accepts; more is a NO-GO for the card, not a timeout to raise). Send one request
+with the customer's own shared prefix and `max_tokens: 1`, through the gateway, with **a key of the customer's organization**:
+inference-service sets `cache_salt` to the organization id, so the prefix cache is per organization, and a warm-up from another
+organization warms nothing the customer can hit. It is a real request: it is billed and counted like any other. Until
+`prefill.ms-per-token` is set from the Day A cold curve, the first-token timeout is the plain 30 s (`ttft-timeout`), and a longer
+prefill is cut and answers 503 `engine_timeout`: do not retry it, set the allowance first. Both are settings of a model's own entry
+as well (`ttft-timeout` and `prefill`), each falling back to the global key. Repeat the step after any engine restart; the cache does
+not survive one. Watch `carmona_inference_first_output_seconds{cache}`: the warm-up is one `cache="none"` sample and the customer's
 requests after it should be `full`. A customer whose requests stay `none` is not hitting the cache.
 
-**3. During the window.** `ReplicaUnhealthy` and `ReplicaWentUnhealthy` say the engine dropped; `EngineQueueSustained`
-and `QueueWaitHigh` say it is full. A 503 `engine_unavailable` has two sources with two messages and the same code: the
-gates answer "No engine replica is available; retry shortly." with a `retry-after` (a replica is unhealthy or drained;
-nothing was charged, the request never reached the engine), and a refused or timed-out connection to the engine
-answers "The model engine is unavailable; try again shortly." (the engine did not answer). The `ErrorShareHigh` alert
-counts both under one `code`; the message and the two replica alerts say which it was. `PromptCacheHitRatioLow` (a signal,
-not a page) says the prefix cache is not carrying the load: under 30 % of the measured prompt tokens served from it over 30
-minutes, for 15, on at least 300000 tokens. A cold start does not fire it as long as hits follow within the 15 minutes (the warm-up of
-step 2 and the first request of each prefix are cold by design; a stream that stays cold is what the alert is for). It is quiet while
-no prompt tokens are coming in (it resolves 5 minutes after the last request, so the end of the window does not leave it firing)
-and while the engine contract reports prefix caching off. Its playbook is the alert's row in the
-observability reference; the 0.30 line and the floor are placeholders until Day A.
+**3. During the window.** `ReplicaUnhealthy` and `ReplicaWentUnhealthy` say the engine dropped; `EngineQueueSustained` and
+`QueueWaitHigh` say it is full. A 503 `engine_unavailable` has two sources with two messages and the same code: the gates answer
+"No engine replica is available; retry shortly." with a `retry-after` (a replica is unhealthy or drained; nothing was charged, the
+request never reached the engine), and a refused or timed-out connection to the engine answers "The model engine is unavailable; try
+again shortly." (the engine did not answer). `PromptCacheHitRatioLow` (a signal, not a page) says the prefix cache is not carrying
+the load: under 30 % of the measured prompt tokens served from it over 30 minutes, for 15, on at least 300000 tokens. A cold start
+does not fire it as long as hits follow within the 15 minutes, and it is quiet while no prompt tokens are coming in and while the
+engine contract reports prefix caching off. The 0.30 line and the floor are placeholders until Day A.
 
 **4. Before destroying the instance, drain it.**
 

@@ -9,8 +9,8 @@ is already running.
 <svg viewBox="0 0 760 280" role="img" aria-labelledby="dops-title" aria-describedby="dops-desc"
      xmlns="http://www.w3.org/2000/svg">
   <title id="dops-title">Building the stack, checking it, and watching it</title>
-  <desc id="dops-desc">Maven verifies every module and its tests, then compose builds and starts the sixteen
-  containers and waits for their health checks. The smoke test drives the whole stack through the gateway.
+  <desc id="dops-desc">Maven verifies every module and its tests, then compose builds and starts the
+  stack and waits for their health checks. The smoke test drives the whole stack through the gateway.
   Two further checks run against the same stack: a load bench on the GPU and a check of the books. Prometheus
   scrapes every service's management port and the engine's own metrics endpoint every fifteen seconds, Grafana
   draws the provisioned dashboards, and twenty-four alert rules are evaluated with nowhere to send them.</desc>
@@ -49,7 +49,7 @@ is already running.
   <g class="cmn-node cmn-node--flow" id="dops-compose" aria-labelledby="dops-compose-label">
     <rect x="176" y="48" width="132" height="56" rx="10"/>
     <text id="dops-compose-label" x="242" y="68">compose up</text>
-    <text class="cmn-sub" x="242" y="86">16 containers</text>
+    <text class="cmn-sub" x="242" y="86">the stack</text>
   </g>
 
   <g class="cmn-node cmn-node--flow" id="dops-smoke" aria-labelledby="dops-smoke-label">
@@ -122,7 +122,7 @@ is already running.
 </svg>
 </div>
 <figcaption>Steps 1 and 2 are the build: Maven verifies every module and its tests, then compose builds the
-images, starts the sixteen containers and waits for their health checks before returning. Step 3 is `smoke.sh`
+images, starts the stack and waits for their health checks before returning. Step 3 is `smoke.sh`
 driving the running stack through the gateway. Steps 4 and 5 are the two checks that need a running stack and
 a reason to run them — the GPU load bench and the books. Step 6 is the metrics flow, which is asynchronous and
 independent of every check: Prometheus scrapes each service's management port and the engine's own `/metrics`
@@ -137,12 +137,12 @@ with nowhere to send them.</figcaption>
   <span><i class="is-accent"></i> the observability stack (teal outline)</span>
 </div>
 
-1. **`mvn -B clean verify` from the repository root** builds all seventeen modules in dependency order and runs
-   the unit tests plus one Testcontainers integration test per database service.
-2. **`docker compose up -d --build --wait`** starts sixteen containers and blocks until every health check
-   passes. `.env` must exist first; compose refuses to start without it.
+1. **`mvn -B verify` from the repository root** builds all 17 modules in dependency order, runs the unit tests and the
+   Testcontainers integration tests, and leaves the jars the images package.
+2. **`docker compose -f compose.yaml -f compose.minio.yaml up -d --build --wait`** starts 18 containers and blocks until
+   every health check passes. `.env`, the two secret files and the simulated engine image must exist first.
 3. **`bash smoke.sh`** drives the stack through the gateway end to end — accounts, sessions, organizations,
-   API keys, inference on both engines, usage, billing, the Batch API, erasure and a canary sweep.
+   API keys, inference on the simulated engine, usage, billing, the Batch API, erasure and a canary sweep.
 4. **`bash bench.sh`** runs the load check on the GPU stack: three tiers at once, 60 s, with goodput and
    refusal-latency pass marks.
 5. **`bash revenue-check.sh`** calls billing's reconciliation on its management port and exits non-zero when
@@ -155,26 +155,29 @@ with nowhere to send them.</figcaption>
 ## What it is
 
 Three things, in the order you meet them. **Running it** is a `.env` file, Maven and one compose command.
-**Checking it** is five shell scripts with pass marks, each of which fails loudly. **Watching it** is a
+**Checking it** is shell scripts with pass marks, each of which fails loudly. [All of them are in a table](scripts.md#scripts). **Watching it** is a
 Prometheus and a Grafana on the internal network, scraping the same management ports the health checks use.
 
 ## What you need
 
-Docker Desktop on WSL2 with the NVIDIA runtime if you want the GPU model, a JDK that can compile with
-`--release 25`, and about an hour the first time — the two model images download roughly 3.6 GB between them.
-The exact prerequisites, the `openssl` commands `.env` needs, and the memory the stack actually consumes are
-in [Running it locally](running.md), which is written to be followed top to bottom.
+Docker with Compose, a JDK that can compile with `--release 25`, Maven, bash, and read access to the private module
+repositories. The first run downloads and builds a lot, so it is slow. Everything to do, in order, is in
+[Run it on your machine](../start/run-locally.md), written to be followed top to bottom. [Running it locally](running.md) covers the
+GPU overlay, models and the daily GPU window.
 
 ## The checks
 
-| Command | Environment | Passes when | Typical duration |
-|---|---|---|---|
-| `mvn -B clean verify` | any | every module builds, unit tests and Testcontainers ITs pass | a few minutes |
-| `bash smoke.sh` | CPU stack (CI) or GPU stack | every assertion in about 600 lines holds, including the canary sweep | 2–4 minutes |
-| `bash bench.sh` | GPU stack only | enterprise goodput ≥ 95%, every trial 429 under 100 ms, no TTFT timeouts | ~90 s |
-| `bash batch-bench.sh` | GPU stack only | a 10,000-line batch completes with one usage event per line, killed mid-call | ~20 minutes |
-| `bash revenue-check.sh` | either | every balance equals the sum of its ledger | seconds |
-| `bash docker/check-copies.sh` | any, no Docker and no build | the five copies of the internal-secret guard are equal apart from their callee imports and `CALLEES` set, and each name that two or more services spell alike is still in exactly the files that hold it | seconds |
+| Command | Needs | Passes when |
+|---|---|---|
+| `mvn -B verify` | JDK 25, Docker | every module builds, and the unit tests and Testcontainers integration tests pass |
+| `bash smoke.sh` | the stack, with `compose.minio.yaml` | every assertion of the 1,268-line script holds, including the canary sweep; it ends with `smoke passed` |
+| `bash docker/check-copies.sh` | the modules | the copies of the internal-secret guard are equal apart from their callee imports and `CALLEES` set, and each name that two or more services spell alike is still in exactly the files that hold it |
+| `bash docker/check-prometheus.sh` | Docker | the Prometheus config and rules are valid and `rules.test.yml` passes |
+| `bash docker/check-dashboards.sh` | Docker, `jq`, the modules | the dashboards are valid and every metric they name exists in the Java source |
+| `bash docker/check-sim-disconnect.sh` | Docker | the patched simulator stops for a client that hangs up and reports usage |
+| `bash docker/bench.sh` | the GPU stack | enterprise goodput at least 95%, every trial 429 under 100 ms, no first-token timeouts |
+| `bash docker/batch-bench.sh` | the GPU stack | a 10,000-line batch completes with one usage event per line, with batch-service killed mid-call |
+| `bash docker/revenue-check.sh` | the stack | every balance equals the sum of its ledger |
 
 `smoke.sh` is the one that matters most: it is the only check that exercises a real request end to end, and it
 ends by grepping every container log, a `pg_dumpall`, the gateway's access log and Valkey's append-only file
@@ -190,14 +193,13 @@ made in the browser will not survive the next restart — so it is not allowed t
 Both are operator tools on the internal network. Neither publishes a port, which is the same rule the
 management ports follow, and the only host binding in the whole compose file is the gateway's `8080`.
 
-[Metering what runs](observability.md) has the SLI list, the reconciliation tolerance and the gaps.
+[Observability](observability.md) has the SLI list, the reconciliation tolerance and the gaps.
 
 ## How work ships
 
-One GitHub Actions workflow in `back`, on every pull request and every push to `main`: fetch the seventeen
-private module repositories with `CARMONAI_TOKEN`, check that the copies agree (`docker/check-copies.sh`), `mvn -B verify`,
-generate a fresh `.env`, bring the stack up, run `smoke.sh`, and dump the container logs when something failed. The docs
-site has its own workflow.
+One GitHub Actions workflow in `back`, on every pull request and every push to `main`: fetch the private module repositories with `CARMONAI_TOKEN`, check that the copies agree (`docker/check-copies.sh`), check the alert rules and the dashboards, run `mvn -B verify`, generate a fresh `.env` and the
+secret files, build and check the simulated engine, bring the stack up, run `smoke.sh`, and dump the container logs when something
+failed. The docs site has its own workflow.
 Both are described in [CI and shipping](ci.md).
 
 ## Why it is like this
@@ -208,7 +210,7 @@ cloned the repository. The alternative — a CI-only test suite — would make "
 have to push a branch to answer.
 
 **The same checks locally and in CI.** CI runs the same `mvn -B verify`, the same `compose up`, and the same
-`smoke.sh`, on the CPU engine. The GPU-only checks are excluded because GitHub's runners have no GPU; that is
+`smoke.sh`, on the simulated engine. The GPU-only checks are excluded because GitHub's runners have no GPU; that is
 the one genuine difference, and it is stated rather than papered over with a stub.
 
 **Observability as operator tools, not as a product.** Prometheus and Grafana run inside the compose network,
@@ -228,10 +230,13 @@ surface to the gateway, at the cost of having to be on the machine to look at a 
 
 ## Where to look
 
-- [Running it locally](running.md) — prerequisites, `.env`, compose, the GPU overlay, memory reality.
-- [Metering what runs](observability.md) — the SLIs, the dashboards, the alerts and the gaps.
+- [Run it on your machine](../start/run-locally.md) — the tutorial: clone, build, start, smoke test.
+- [Running it locally](running.md) — the GPU overlay, models, the daily GPU window, memory reality.
+- [Scripts, compose files and ports](scripts.md) — every script, file, profile, variable name and port.
+- [Troubleshooting](troubleshooting.md) — symptom, cause and fix.
+- [Observability](observability.md) — the SLIs, the dashboards, the alerts and the gaps.
 - [CI and shipping](ci.md) — the workflow, the module token and the merge order.
 - [Batch API design](batch-api.md) — how the asynchronous path works and what a crash proved.
 - [Knowledge base](knowledge-base.md) — the project's own notes, and which of them to trust.
-- [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — all sixteen services,
-  their health checks and their dependencies, in one file.
+- [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 17 services of the default
+  stack, their health checks and their dependencies, in one file.

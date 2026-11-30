@@ -184,8 +184,7 @@ which is why every one of them says when to use it rather than what it contains.
 
 **`carmona` — status and decisions.** A repository map naming every module and what it owns; a status table
 with a date against each phase; a pending-decisions section; and a pointer to the handoff. It is the only place
-that lists the decisions the user has to make — hosting, PSP, retention, legal entity, where libraries are
-published — as opposed to the ones the project already made.
+that lists the decisions that are still open, as opposed to the ones the project already made.
 
 **`carmona-architecture` — the rules, and the plan.** The rules half is short and binding: one schema per
 service, a `XController` Feign interface per library, `XResource → XService → XRepository`, ids as UUID
@@ -226,14 +225,10 @@ console; `GET /v1/embeddings`; tracing; an Alertmanager destination; a second re
 throttling on password resets; invitations; `last_used_at` on API keys. The plan's §13 backlog and §12 open
 list are the authoritative version of that paragraph.
 
-## The pending decisions
+## The open decisions
 
-- the PSP and the NFS-e provider for when the first customer pays;
-- retention periods, to confirm with legal;
-- before any outside user: a legal entity, the Marco Civil access-log duty, LGPD "small agent" status, and
-  whether inference counts as high-risk processing;
-- where the libraries are published so services can depend on them (today they resolve from the reactor);
-- the hosting and CI target.
+The `carmona` skill keeps a list of decisions that are still open. [Known gaps](../reference/gaps.md) is the version of that list that
+this site keeps up to date.
 
 Two entries in `carmona`'s pending list are already answered by the code and should be read as closed: token
 transport (a Bearer access token **and** an HttpOnly refresh cookie both exist, and `POST /auth/logout` is
@@ -245,12 +240,12 @@ The rule is one sentence, and it appears in the `carmona` skill and in the progr
 and the repository disagree, the repository wins.**
 
 That is not a formality. The notes are written at the end of a phase and are not edited when a later phase
-changes the thing they describe. Four live examples, all verifiable by opening two files:
+changes the thing they describe. Five live examples, all verifiable by opening two files:
 
 | The note says | The repository says |
 |---|---|
 | `carmona` calls them "Java 27 microservices" | every `pom.xml` targets Java 25 (`<java.version>25</java.version>`) |
-| `carmona`'s repository map: "`docker/` — compose files (empty today)" | sixteen services in `docker/compose.yaml` |
+| `carmona`'s repository map: "`docker/` — compose files (empty today)" | 17 services in `docker/compose.yaml` |
 | `carmona`'s status table: "observability, K8s, CI — later" | `ci.yaml` runs; `docker/prometheus` and `docker/grafana` exist |
 | plan §12: the `/rotate` gateway route and the cached-key expiry check are "pending (task C)" | both are in `gateway-service`'s `application.yaml` and `ApiKeyAuthenticationManager` |
 | `observability.md` §Gaps 1–2: the `carmona_inference_*` metrics "do not exist yet" | `Metrics.java` publishes them all, `reconcile_mismatch` included |
@@ -281,8 +276,6 @@ permanent features with a recorded reason.
 
 - **Hosting.** The repository map, the status table and the "later phases" lists all assume one laptop; they get
   rewritten together when the platform leaves it.
-- **A second person.** The pending-decisions list is one user's; a team would need an owner and a date against
-  each item rather than a list.
 - **A note that gets edited after its phase.** The rule works because notes are snapshots; editing them in
   place to stay current would remove the history the progress logs exist to keep.
 - **The handoff artifact.** It lives outside the repository, so it cannot be diffed or linked from a pull
