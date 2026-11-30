@@ -143,7 +143,7 @@ another window or other hardware has its own `C` and `q`, and its entry no longe
 timeouts and the prefill allowance can be per model too, each falling back to the global key. A model's
 `tiers.<tier>` replaces that tier's per-minute budgets and `max-in-flight` for that model alone; the tier's
 ceiling is still the global fraction of that model's own `C` and `q`. No number on this page is a number for any
-other model: [Adding a model](../services/inference.md#adding-a-model) says what to set for one that has not been
+other model: [Adding a model](../services/inference-add-a-model.md) says what to set for one that has not been
 benched, and what to measure before it serves customers.
 
 ## Why it is like this

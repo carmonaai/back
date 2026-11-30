@@ -228,7 +228,7 @@ own prompt count (the simulator counted 6 tokens for that body), so what stays o
 of a 20,000-a-minute bucket for a prompt of 1,048,576 tokens. A request that ends in an error is settled on the usage it
 has. What a second request of that organization got was not tried; by the script it is refused with a 429 while the bucket
 is below 1. A model that serves such windows gets `tiers` of its own, sized from the bench
-([Adding a model](../services/inference.md#adding-a-model)).
+([Adding a model](../services/inference-add-a-model.md)).
 
 **Valkey down skips the buckets and keeps a share of the caps.** A GPU that stops serving is worse than a rate
 limit that is briefly not enforced, and the skipped charge is not lost: settlement writes the real counts either

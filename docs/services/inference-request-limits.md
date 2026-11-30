@@ -1,0 +1,57 @@
+# Request size and the body budget
+
+How big one request body may be in inference-service, what happens to a body that is too big, and how many bytes
+of bodies the service holds at once. This page explains the limits and names the settings that move them; the
+settings themselves are in the [configuration reference](inference-configuration.md). The gateway has its own caps
+in front of these ([Gateway](gateway.md#what-v1requestfilter-refuses)).
+
+## The size limit
+
+The request-size limit follows the configured models; it is not a constant. The most the service accepts of any
+request is the biggest `context-window` of its models times 16 bytes (`BodyLimit`, from `maxBodyBytes`; with the registry on, the larger of that and `carmona.inference.registry.max-context-window` times 16 bytes, read at start), and the
+codecs that read bodies, a non-streamed answer of an engine among them, are given that figure too, never less than
+Spring's own 256 KiB, which is what the engines' `/metrics` page and usage-service are read with. A model with a
+window of 1,048,576 tokens takes bodies of up to 1,048,576 × 16 = 16,777,216 bytes (16 MiB), and a smaller model
+in the same service is still held to its own bound. The declared `Content-Length` is checked against the largest
+bound first, on the head of the request and before the model is known (`BodyDrain`), so a request over it answers
+`request_too_large`, ahead of `context_length_exceeded`, which needs the model and so comes after the parse. A
+body with no declared length is cut by the codecs as it is read, with the same `request_too_large`, and the rest of it is not read first (no caller
+sends one, the gateway requires a length: [gaps](../reference/gaps.md)). A non-streamed
+answer of an engine that is longer than the limit is the engine's failure (a 502), no longer a 413.
+
+## The answer waits for the body
+
+The answer to a refused length waits for the body. The service reads what is left of it and throws it away, every buffer released as it arrives and nothing
+kept, parsed or reserved, and sends the 413 when the last byte is in, so that no sender is still writing when the answer goes out, whatever a platform does with a
+connection that is closed on bytes nobody read. The reading is
+bounded by `carmona.inference.body.drain-up-to`, 64MB unless set, which should be at least the gateway's `chat-max-size` (32MB as shipped) so that every body the
+gateway lets through is read to its end; a declared length above it is answered at once with `Connection: close`, and its body is never read. The cost is
+bandwidth spent on a body that is thrown away, and the service has no timeout of its own on it: the gateway's body timeouts cut a slow sender. At 64 MiB the
+default leaves something to read only while the biggest window is under 4,194,304 tokens (4,194,304 × 16 = 67,108,864 bytes = 64 MiB); for a model with that window
+or more every refused length is already above the setting, nothing is read and the early answer with the close is what comes back, so raise `drain-up-to` together
+with `chat-max-size`. A refused body reserves nothing from the budget and is not counted by `carmona_inference_body_refused_total`, which is the `503 server_busy`
+count: it is one more 413 in `http_server_requests_seconds_count` ([Observability](../operations/observability.md)).
+
+## The budget for bodies in flight
+
+The bound says how big one body may be, not how many may be in flight. A body is on the heap as text, as a parsed
+tree and as the text sent to the engine, so a burst of large ones could exhaust the heap and take every running
+stream with it. Before the body of a chat request is read it reserves the length it declares (the largest bound,
+when it declares none) from a budget of `carmona.inference.body.budget`, a tenth of the JVM's maximum heap unless
+the setting says otherwise, and gives it back when its exchange ends, however it ends. One that does not fit is
+`503 server_busy`, its body unread and the engine not called; the budget has to be at least the largest bound, or
+the service does not start. A body longer than `carmona.inference.body.offload-above` (256 KB, measured on the
+body's text, so a body of multi-byte characters is offloaded at a larger size in bytes) is parsed and guarded on a
+worker of the service's own, so that megabytes of JSON do not stall every stream the event-loop thread serves; a
+guard must not rely on which thread it runs on. A refusal is logged as a WARN, as every 5xx of the service is.
+The meters are `carmona_inference_body_reserved_bytes` and `carmona_inference_body_refused_total`
+([Observability](../operations/observability.md)). Everything the budget says about the heap is an estimate
+derived from the copies the code makes, not a measurement; the comment in `application.yaml` says so too.
+
+## Where to look
+
+- [`BodyLimit.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/BodyLimit.java) — the largest body any model takes.
+- [`BodyDrain.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/BodyDrain.java) — the 413 that waits for the body.
+- [`BodyBudget.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/BodyBudget.java) and [`BodyReservation.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/BodyReservation.java) — the reservation and the 503 `server_busy`.
+
+**Back to:** [Inference](inference.md).
