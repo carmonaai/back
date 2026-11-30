@@ -22,7 +22,7 @@ compose stack is running. "CI" is the step of the [`ci` workflow](ci.md#the-ci-w
 | `check-valkey-upgrade.sh` | Docker | Builds the old root-owned `valkey-data` volume, starts only Valkey through compose and checks that its key survived. `NO_DEPS=1` skips the volume service and must fail. Uses its own project name and volume. | no |
 | `smoke.sh` | the stack, with `compose.minio.yaml` | The end-to-end check through the gateway. Exits 0 when no check failed and 1 otherwise. Prints `smoke passed` at the end of a good run. | step 12 |
 | `revenue-check.sh` | the stack | Calls billing-service's reconciliation on its management port and exits non-zero when any balance differs from the sum of its ledger. | no |
-| `bench.sh` | the GPU stack | Three tiers at once for 60 seconds. Passes when enterprise goodput is at least 95% (first token within 2 s, 100 ms per output token), every trial request is refused with 429 in under 100 ms, and no request hits the first-token timeout. | no |
+| `bench.sh` | the GPU stack | Three tiers at once for 60 seconds. Passes when enterprise goodput is at least 95% (first token within 2 s, 100 ms per output token), trial requests are refused at least once and every trial 429 arrives in under 100 ms, and no request hits the first-token timeout. | no |
 | `batch-bench.sh` | the GPU stack | A 10,000-line batch (`LINES` changes it) while interactive load runs, with batch-service killed halfway. Passes when every line is answered, one usage event exists per line, enterprise goodput holds and no first-token timeout occurs. | no |
 | `sim/build.sh` | Docker, network, `tar`, `patch`, `sha256sum` | Builds the simulated engine image from a checkout of upstream at tag `v0.11.4`. | step 9 |
 
@@ -101,7 +101,7 @@ images have no curl.
 | `gateway` | the only public entry | `valkey`, `auth`, `account`, `organization`, `inference`, `batch` |
 | `grafana` | dashboards | `prometheus` |
 
-The gateway does not wait for `model` or `deployment`, although it has routes to them. Eight of these hold the shared secret
+The gateway waits only for what its row lists. It has routes to `billing`, `usage` and `deployment` but does not wait for them, and it has no route to `model`. Eight of these hold the shared secret
 `internal_token`: account, organization, model, deployment, auth, billing, inference and tools. Only `model` holds `model_key`.
 
 ## Environment variable names

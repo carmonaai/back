@@ -70,7 +70,7 @@ the token out of any later `git config --list`.
 
 ### The copies check
 
-A library holds a contract and no behaviour, so the guard of the internal endpoints (`InternalToken`) is copied into five
+A library holds a contract and no behaviour, so the guard of the internal endpoints (`InternalToken`) is copied into six
 services, and a few names are spelled in two or more services: the secret header, the API-key alphabet and prefix, the Valkey
 keys, the identity headers and the model id shape. `check-copies.sh` reads source files only, with no JDK and no Docker, and
 fails naming the file when a copy differs or a spelling moved, so drift shows in seconds and not as a 401 in the smoke test.

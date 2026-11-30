@@ -30,8 +30,8 @@ ENGINE=vllm bash smoke.sh
 
 The MinIO overlay stays in the command because `smoke.sh` always uses it for its batch section, and with `ENGINE=vllm` it adds
 `compose.gpu.yaml` to every compose call itself. `VLLM_API_KEY` must be in `docker/.env`. `compose.gpu.yaml` adds a `vllm` service serving `cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit` — the planned
-Qwen3-4B-Instruct-2507 in 4-bit AWQ, revision pinned — as `carmona/qwen3-4b`, and switches inference-service
-to the `gpu` profile so it lists both models. The flags encode everything the 6 GB card forced:
+Qwen3-4B-Instruct-2507 in 4-bit AWQ, revision pinned — as `carmona/qwen3-4b`, and points inference-service at it
+as the only model (the first entry of its model list). The flags encode everything the 6 GB card forced:
 `--max-model-len 4096 --max-num-seqs 4 --max-num-queued-reqs 6 --shutdown-timeout 600 --kv-cache-dtype fp8
 --gpu-memory-utilization 0.78 --scheduling-policy priority --enable-prompt-tokens-details
 --enable-auto-tool-choice --tool-call-parser hermes`. The queue cap is 6, not the 8 it once was: vLLM counts running

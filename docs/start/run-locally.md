@@ -78,8 +78,8 @@ cd docker
 } > .env
 ```
 
-That is 12 keys. `docker/.env.example` lists the same names with a comment for each, and one more, `VLLM_API_KEY`, which only the
-GPU overlay reads. The file `.env` is ignored by git. [Scripts, compose files and ports](../operations/scripts.md#environment-variable-names)
+That is 12 keys. `docker/.env.example` lists the same names with a comment for each, and two more, `VLLM_API_KEY`, which only the
+GPU overlay reads, and `RESEND_API_KEY`. The file `.env` is ignored by git. [Scripts, compose files and ports](../operations/scripts.md#environment-variable-names)
 says what each name is for. The `JWT_PRIVATE_KEY` must be the body of a PKCS#8 PEM on one line, which is what the
 `grep` and `tr` in the command leave.
 
