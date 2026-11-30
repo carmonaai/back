@@ -2,9 +2,10 @@
 
 ## What it is
 
-Carmona is one Git repository per module: seventeen Maven modules under `api/`, seven of them **libraries**
-that hold a contract (and, in two of them, a value type both sides compute with), and ten of them **services** that hold a Spring Boot application
-and one Postgres schema. A service may call another service's library and may never read another service's
+Carmona is one repository and one Maven build of seventeen modules under `api/`: seven **libraries** that
+hold a contract (and, in two of them, a value type both sides compute with), and ten **services**, each a
+Spring Boot application. Eight of the services own a Postgres schema; the gateway and inference-service own
+none. A service may call another service's library and may never read another service's
 tables. Where two services genuinely need each other's data, they call each other — and the page below is
 mostly about what that costs.
 
@@ -32,12 +33,14 @@ at a stub instead of a container.
 | `api/auth` | library | `auth` | `account` (because `AuthController.whoami` answers an `AccountOut`) |
 | `api/organization` | library | `organization` | — |
 | `api/model` | library | `model` | — |
+| `api/deployment` | library | `deployment` | — |
 | `api/usage` | library | `usage` | — |
 | `api/billing` | library | `billing` | — |
 | `api/account-service` | service | `account-service` | `account`, `organization`, `auth` |
-| `api/auth-service` | service | `auth-service` | `auth`, `organization` |
-| `api/organization-service` | service | `organization-service` | `organization` |
+| `api/auth-service` | service | `auth-service` | `auth`, `organization` (and `account`, through `auth`) |
+| `api/organization-service` | service | `organization-service` | `organization`, `account`, `auth`, `billing` |
 | `api/model-service` | service | `model-service` | `model`, `organization` |
+| `api/deployment-service` | service | `deployment-service` | `deployment`, `organization`, `model` |
 | `api/usage-service` | service | `usage-service` | `usage`, `organization`, `billing` |
 | `api/billing-service` | service | `billing-service` | `billing`, `usage`, `organization` |
 | `api/batch-service` | service | `batch-service` | `organization` |
@@ -45,20 +48,22 @@ at a stub instead of a container.
 | `api/gateway-service` | service | `gateway-service` | none |
 
 Apart from that one library-to-library edge, every library's dependency list is the same two entries:
-`spring-cloud-starter-openfeign` and `lombok`.
+`spring-cloud-starter-openfeign` and `lombok` (and, for tests only, `spring-boot-starter-test` in `billing`,
+`deployment` and `model`).
 A library that needed a database driver would be a sign that a service had leaked into it.
 
 ## What an aggregate is here
 
 The schema **is** the aggregate boundary, and it is named after the aggregate in the plural:
-`accounts`, `auth`, `organizations`, `models`, `usage`, `billing`, `batch`. Inside a service:
+`accounts`, `auth`, `organizations`, `models`, `deployments`, `usage`, `billing`, `batch`. Inside a service:
 
 - the **domain class** (`Account`) has no persistence annotations;
 - the **JPA model** (`AccountModel`) is built from it (`new AccountModel(domain, hash)`) and converts back
   (`model.to()`);
 - the **resource** parses at the HTTP edge (`AccountIn` → `Account`, `Account` → `AccountOut`), so
   `AccountService` never sees a DTO or an HTTP type;
-- ids are `String` UUIDs, and Hibernate only validates the schema — Flyway owns every `CREATE TABLE`.
+- ids are `String` UUIDs, and where Hibernate is used it only validates the schema — Flyway owns every
+  `CREATE TABLE`. Usage, billing and batch use plain JDBC and no entities at all.
 
 The result is a module whose public surface is one interface and a handful of records, and whose internals
 can be replaced without any other module noticing. The alternative — JPA entities shared through a library
@@ -67,7 +72,8 @@ can be replaced without any other module noticing. The alternative — JPA entit
 ## The rule: no shared tables
 
 No service reads a table that another service's Flyway migrations create. `usage-service` sets
-`currentSchema=usage` in its JDBC URL and `billing-service` sets `currentSchema=billing`; a query that
+`currentSchema=usage` in its JDBC URL, `billing-service` sets `currentSchema=billing` and `batch-service`
+sets `currentSchema=batch`; a query that
 reached across would have to spell the other schema out, which is what makes the violation visible in
 review.
 
@@ -143,8 +149,8 @@ across it, because there is no transaction that could span it.</figcaption>
    once.
 2. **Usage reads the price history.** For the customer summary it calls `BillingController.prices()` and
    prices the tokens with `Price.cost`, the same record and the same rounding the debit job uses.
-3. **Each service writes its own tables.** Usage owns `usage_event`, `usage_window` and `usage_seal`;
-   billing owns `ledger_entry`, `price`, `balance` and `billing_cursor`.
+3. **Each service writes its own tables.** Usage owns `usage_event`, `usage_window`, `usage_seal` and `refused_request`;
+   billing owns `ledger_entry`, `price`, `balance`, `billing_cursor` and `unpriced_charge`.
 4. **Nothing joins the two.** There is no foreign key between them and no cross-schema query, so the
    database will not enforce the relationship — the *call* does, and it can fail.
 
@@ -175,10 +181,10 @@ The rule is enforced by review and by the shape of the code, **not by the databa
 owns all eight schemas, so nothing physically stops a query from joining across two of them. The append-only
 ledger has the same ceiling — it is enforced by triggers, not by a second role. Both are written down as
 shortcuts in the fact sheet's shortcut table, with "separate roles when the DB is shared" as the upgrade
-path. Two other boundaries are waiting on a decision rather than on code: batch files belong in object
-storage once hosting exists, and Kafka arrives when an event gets a second consumer — until then the usage
-relay is a Valkey stream with one consumer, and the erasure of a closed organization is a pull sweep rather
-than an event saga. [Known gaps](../reference/gaps.md) has the full list.
+path. Batch files already live in an S3-compatible bucket (MinIO in compose), not in Postgres. One boundary is
+waiting on a decision rather than on code: Kafka arrives when an event gets a second consumer — until then
+the usage relay is a Valkey stream with one consumer, and the erasure of a closed organization is a pull
+sweep rather than an event saga. [Known gaps](../reference/gaps.md) has the full list.
 
 ## Where to look
 
