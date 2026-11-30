@@ -163,7 +163,7 @@ broke, and a stream the client abandoned all stop producing frames. Only the sig
 |---|---|---|
 | `ok` | real usage | input (cached included) + output |
 | `error` — our failure | real or partial usage | nothing: the event is stored with `status = error` and left out of the window's sums |
-| `cancelled` — the client hung up | real usage on vLLM, nothing on llama.cpp | a stream: input + output generated; a non-streamed request: the estimated input only |
+| `cancelled` — the client hung up | real usage if the engine has sent it, nothing otherwise | a stream: input + output generated; a non-streamed request: the estimated input only |
 
 **The settlement goes before the event because the settlement is what the next request reads.** A usage
 event that cannot be written retries with exponential backoff for tens of seconds; if it went first, the
@@ -197,11 +197,11 @@ log, the access log and a database dump for a canary string to prove it.
 
 - **Kafka replaces this stream when an event gets a second consumer.** Until then a stream with one
   consumer group is the smaller thing that works.
-- **A flex request is recorded as mode `batch`.** It is in the half-price lane that billing already prices;
+- **A flex request is recorded as mode `batch`.** It is in the lane that billing already prices on its own rows;
   a `flex` mode of its own is what a separate flex price or report would need.
-- **A cancelled stream on the CPU engine is estimated**, because llama.cpp reports usage only at the end of
-  a stream: input is the body's bytes ÷ 4 and output is the number of content chunks, roughly one token
-  each. vLLM sends continuous usage, so on the GPU the real counts are used.
+- **A cancelled stream before the engine's first chunk is estimated**: it carries no usage, so its input is the
+  body's bytes ÷ 4 (`Tracker`, marked there as a guess). vLLM sends continuous usage, so a stream that was cut
+  after its first chunks is billed with the real counts.
 - **The usage event id is a random UUID minted as the request ends.** The plan describes a UUIDv7 minted at
   admission; nothing in the pipeline depends on which of the two it is, so the difference is a note rather
   than a bug.

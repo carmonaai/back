@@ -148,7 +148,7 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    model's engine replicas added up, and a share is at least 1 (`tierCap`). On a model with `C = 4` and `q = 2`
    that is 2, 3 and 6. Next comes the organization's own `max-in-flight` (2, 4 and 16 in the shipped tiers), which
    caps what one customer can take of it. Last, the script picks the replica: the better of two random ones with a
-   free slot and room in its KV token budget ([Routing responses](../inference/routing.md)).
+   free slot and room in its KV token budget ([How a token finds its client](../inference/routing.md#which-replicas-may-take-work)).
    The per-minute limits of the three buckets and that `max-in-flight` belong to the tier: the global `tiers`
    unless the model's own entry has a `tiers.<tier>` of its own, which replaces the four limits for that model
    alone. Admitting and settling look the limits up the same way, so a request is refunded against the limits

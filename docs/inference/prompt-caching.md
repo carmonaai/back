@@ -329,7 +329,7 @@ that [Tenancy](../data/tenancy.md) closes.
 - **The Day A verdicts**, above. They are the only open facts on this page.
 - **A second engine replica.** The cache belongs to one replica, so requests of one prompt family would have to
   reach the same one or each replica warms its own copy. There is no prefix-aware routing yet
-  ([Routing responses](routing.md)).
+  ([How a token finds its client](routing.md)).
 - **A customer under about 80 percent in the first month** would justify the diagnostic of where a prompt first
   differs.
 - **A cache that survives restarts** is not built: a cold long prefill is seconds of GPU `[UNVERIFIED]`, so

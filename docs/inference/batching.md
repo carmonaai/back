@@ -1,4 +1,4 @@
-# Batching and response routing
+# Why there is no batcher in Java
 
 There is no batcher in this codebase, and its absence is a decision rather than a gap. This page is about why,
 and about the one condition that would bring one back.
@@ -160,11 +160,11 @@ processes one batch at a time needs. It buys a bigger batch at the cost of addin
 every request's latency, including the ones that arrive alone at 3 a.m. and wait the full 40 ms for company
 that never comes.
 
-**Continuous batching is strictly better, and it is the engine's to do.** A transformer generates one token
+**Continuous batching is better for these engines, and it is the engine's to do.** A transformer generates one token
 per sequence per forward pass, so the natural moment to change the batch is the step boundary. vLLM does
 exactly that: finished sequences leave, queued ones join, the KV cache decides who fits. Measured against
-static batching, the literature and the bench agree it is worth 2–4× the throughput — for the same GPU, with
-no delay added to anyone.
+static batching, the engine's own authors report a large throughput gain — for the same GPU, with
+no delay added to anyone. This project did not measure static batching, so the factor is not a number of ours.
 
 **A Java batcher would have to re-implement the KV cache to be correct.** What fits in a step is not "four
 requests", it is "four requests whose KV blocks are resident". A batcher in front of the engine cannot see the
@@ -188,9 +188,9 @@ Flask route, an embedding server that takes a single string, a model served by a
 Against a server like that, a Java batcher that collects requests into one call is the only way to use the
 GPU at all, and the 40 ms window becomes a real trade rather than a pure cost.
 
-There is no such server in this stack. `llama.cpp` serves `-np 2` slots and works across them, and vLLM's
-whole reason for being is the scheduler. The CPU engine is the dev-and-CI path — it ignores `priority` and
-`cache_salt` and reports usage only at the end of a stream — and the GPU one is where the numbers come from.
+There is no such server in this stack. vLLM's whole reason for being is the scheduler. The default stack runs
+`llm-d-inference-sim`, shaped like the measured vLLM profile, as the dev-and-CI engine — it ignores `priority`
+and `cache_salt` — and the GPU engine is where the numbers come from.
 
 ## What would change it
 
@@ -200,9 +200,10 @@ whole reason for being is the scheduler. The CPU engine is the dev-and-CI path �
 - **A long-context model** would make `--max-num-seqs` the wrong knob entirely: what fits would be decided by
   the KV cache, and a batch of four could become a batch of one.
 - **More than one GPU** moves the interesting question from batching to routing, which lives on
-  [Routing responses](routing.md).
+  [How a token finds its client](routing.md).
 - **A second consumer of the same GPU** — a batch job beside interactive traffic — is a scheduling problem
-  the engine's priority policy only partly solves, and it is why batch lines take the smallest share.
+  the engine's priority policy only partly solves, and it is why batch and flex lines run at priority 30 and
+  may use only half the model.
 
 ## Where to look
 
@@ -218,5 +219,5 @@ whole reason for being is the scheduler. The CPU engine is the dev-and-CI path �
 - [`Admission.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Admission.java)
   — the only queue we own, and it refuses rather than buffers.
 
-**Next:** [Routing responses](routing.md) picks up the stream this page left running, and
+**Next:** [How a token finds its client](routing.md) picks up the stream this page left running, and
 [Capacity and fairness](capacity.md) explains how many of them can run at once.

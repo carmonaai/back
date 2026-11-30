@@ -1,4 +1,4 @@
-# Routing responses
+# How a token finds its client
 
 ## What it is
 
@@ -101,6 +101,36 @@ response that opened it, so three clients on three connections each receive only
 4. **Three clients on three connections each see only their own tokens**, because there is no step in which
    their output shares a container.
 
+## Which replicas may take work
+
+The page above is about the way back. The way in has one more choice, made before the request reaches an engine:
+which replica of the model gets it. A model has a list of engine replicas (at most 16), not one URL, and each has
+its own `slots` and `queue` ([Add a model](../services/inference-add-a-model.md)).
+
+1. **The gates say which replicas are eligible.** `GateChain` asks every gate about every replica and keeps a
+   replica only if all of them say yes. A gate that throws is treated as open, so a bug in a gate does not take
+   a model down. The two gates are the health gate and the operator's drain.
+2. **If no replica is eligible the request is refused at once** with 503 `engine_unavailable`. It does not wait
+   for a slot, because a wait would not help: only a 429 is waited for.
+3. **The health gate** (`ReplicaHealth`) lives in memory and is off by default. It is on in
+   `docker/compose.fleet.yaml`. A replica is taken out after 3 failed scrapes of its `/metrics` (every 5 s) or 3
+   connect failures within 10 s, and let back after 2 good scrapes.
+4. **The drain gate** (`ReplicaDrain`) holds the state an operator set: `READY`, `DRAINING` or `OFF`. A
+   draining or off replica takes no new request, and the requests it holds are left to finish. The states live in
+   Valkey, in the hash `v1:replica:{model}:state` (field = replica index, value `STATE|since|until|reason`, no
+   expiry), and each service replica refreshes its snapshot of it every second.
+5. **Among the eligible replicas the request takes a slot on the better of two random ones**, by the used fraction
+   of the replica's KV token budget. If neither of the two has room, any other with room is tried. The slot is a
+   lease in Valkey ([admission](../requests/admission.md)).
+
+The operator changes the state on the management port, 8081: `GET /actuator/drain` lists the replicas and
+`POST /actuator/drain` takes `{model, replica, state, grace, until}`. It answers 400 for a bad body, 404
+(`unknown_model`, `unknown_replica`), 409 `already_draining` when a drain is already running and 503
+`state_unavailable` when Valkey does not answer. The endpoint has no login: the port must stay unpublished.
+
+The retry time of the 503 is a 5 s `Retry-After`: `ApiErrorHandler` sets it on every 503 and replaces whatever
+the gate computed from the replicas' own back-off.
+
 ## Why it is like this
 
 There are three places a response could be misrouted, and each is answered by a different design decision.
@@ -112,7 +142,7 @@ is no stable batch identity to key on — only a position within one step.
 
 **Between the engine and our process.** A batch changes every step and crosses a process boundary, so the
 tokens are sorted into per-request queues the moment they are produced. A queue lookup costs microseconds
-against a step that takes about 24 ms here.
+against a step that takes about 24 ms here (TPOT p95 21 to 24 ms in the bench on the RTX 3050).
 
 **Inside our services: nothing to match.** This is the part that surprises people. `inference-service` gives
 each request its own HTTP call to the engine, its own reactive stream in, and its own response out. The
@@ -134,8 +164,8 @@ with status `cancelled`, billed for what it generated.
 
 | Ceiling | Would change if |
 |---|---|
-| One engine endpoint per model; routing between replicas is configuration | a second replica exists — then something has to choose one, and that choice needs the queue depth of each |
-| No prefix-aware routing | several replicas and a prefix cache worth steering traffic towards, which is a Kubernetes-layer concern rather than Java |
+| Replica choice is the better of two random replicas by KV budget; it does not look at queue depth or at the prefix a replica holds | measurements show an unbalanced fleet |
+| No prefix-aware routing | a prefix cache worth steering traffic towards across replicas, which is a router concern rather than Java |
 | No correlation id in the payload | a proxy or a queue were introduced between the client and the response, which would break the "one connection, one answer" property that makes this simple |
 | The engine's own batch is not observable from outside | the engine exposes a per-request identity in its metrics; today `num_requests_running` is the signal |
 

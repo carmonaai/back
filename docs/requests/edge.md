@@ -150,7 +150,7 @@ is minted on the way in, the log line is written on the way out.</figcaption>
 
 ## Why it is like this
 
-**These checks run before authentication, at `Ordered.HIGHEST_PRECEDENCE`.** They read headers and the URL
+**These checks run before authentication, one step after the access log at the head of the chain.** They read headers and the URL
 only, so they cost nothing and can refuse a flood without a Valkey lookup or a call to auth-service. The
 alternative — authenticate first, then look at the request — makes a malformed body fund an authentication
 round trip.
@@ -199,8 +199,9 @@ never a header, a body or a query string.
 - **The 4 MB cap is a ceiling that a file upload would hit.** `POST /v1/files` shares it today; OpenAI
   allows 200 MB, so object storage and a larger limit are a prerequisite for a real Files API, not a
   tweak.
-- **A second replica of the gateway** multiplies its in-memory flood brake by the number of replicas. The
-  `/v1` checks here are stateless and would be unaffected.
+- **A second replica of the gateway** shares the flood brake, which is Valkey-backed (`rl:gw:*`); only when
+  Valkey is down does each replica fall back to its own local buckets. The `/v1` checks here are stateless and
+  would be unaffected.
 
 ## Where to look
 

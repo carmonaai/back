@@ -14,8 +14,8 @@ Content-Type: application/json
  "stream": true, "max_tokens": 256}
 ```
 
-Model `carmona/qwen3-4b` is the GPU engine in the `gpu` compose profile; `carmona/qwen3-0.6b` is the
-CPU one. Nothing on the path below depends on which of the two answers.
+Model `carmona/qwen3-4b` is served by vLLM in the `gpu` compose profile and by a simulator of it in the
+default stack. Nothing on the path below depends on which of the two answers.
 
 ## What it is
 
@@ -30,7 +30,7 @@ be skipped and none of them writes to a database.
   <title id="rq-idx-title">One streaming request through five steps</title>
   <desc id="rq-idx-desc">A client posts a chat completion to the gateway, which assigns a request id and
   runs the socket checks; the gateway resolves the API key against Valkey and the organization's credit
-  flag; inference-service admits the request against rate buckets and in-flight caps; it calls the engine
+  flag; inference-service admits the request against rate buckets and slot leases; it calls the engine
   and relays the tokens back to the client one frame at a time; when the request ends, however it ends, the
   buckets are settled and a usage event is written to a Valkey stream.</desc>
 
@@ -158,7 +158,7 @@ request has ended — after the buckets are settled, never before.</figcaption>
 2. **The gateway resolves the key**: a checksum check with no I/O, SHA-256, one Valkey lookup, and
    auth-service only on a miss. It then refuses an inactive organization and a used-up balance.
 3. **Inference-service admits the request**: one Lua script debits the organization's three per-minute
-   buckets, then an in-flight cap decides whether the request runs now or waits.
+   buckets, then a slot lease in Valkey decides whether the request runs now or waits.
 4. **The engine is called** and its server-sent events are relayed to the client one at a time, with a
    deadline on the first token and on the silence between tokens.
 5. **The request ends — ok, in error, or cancelled** — and that outcome decides what is billed. The buckets
@@ -190,8 +190,8 @@ request changes hands or changes state — which is also where it can be refused
 
 ## What would change it
 
-- **A second replica of inference-service** breaks the in-flight caps, because they live in one JVM's
-  memory. Sharing them comes before a second replica, not with it.
+- **A second replica of inference-service** is already allowed: the in-flight caps are slot leases in Valkey, so
+  every replica counts the same slots. Only the order of waiters is per replica.
 - **A payment rail** replaces the staff grant that tops up a balance today; the 402 on the way in stays
   where it is.
 - **A model server that does not batch** would need a batcher in Java, and there is none — see
