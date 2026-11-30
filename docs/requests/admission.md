@@ -6,9 +6,11 @@ before it is allowed near it.
 
 ## What it is
 
-Admission is two gates in a fixed order: three per-minute buckets in Valkey, then two in-flight caps held in
-memory. Failing the buckets is an immediate 429; failing a cap is a 429 too, unless the tier pays — those may
-wait 1.5 seconds for a slot first.
+Admission is a check of the replicas and then two gates in a fixed order. First it asks which engine replicas may
+take new work (the [replica gates](../inference/routing.md#which-replicas-may-take-work)); with none, the answer is a
+503 at once. Then come three per-minute buckets in Valkey, and then two in-flight caps held as slot leases in Valkey,
+which every inference-service replica counts. Failing the buckets is an immediate 429; failing a cap is a 429 too,
+unless the tier pays — those may wait 1.5 seconds for a slot first.
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -139,9 +141,14 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    budget has to be reserved before it is spent.
 4. **A bucket below 1 refuses the request at once** with 429 `rate_limit_exceeded` and the exact wait for the
    bucket that ran dry, in `retry-after-ms`.
-5. **The model's share for this tier is checked next**, in memory, not in Valkey: trial and the batch lines
-   get `C/2`, standard `0.85·C`, enterprise `C+q`. On `carmona/qwen3-4b` (C = 4, q = 2) that is 2, 3 and 6 —
-   and then the organization's own `max-in-flight` (2, 4 and 16) caps what one customer can take of it.
+5. **The model's share for this tier is checked next**, against the slot leases the model's requests hold in
+   Valkey. The check runs in the same Lua script (`lease-take.lua`) that takes the slot, so every inference-service
+   replica counts the same slots. Trial, flex and the batch lines get half of the slots, `C/2`; standard gets 85
+   percent of them, `0.85·C`; enterprise gets `C+q`. `C` and `q` are the slots and the queue places of the
+   model's engine replicas added up, and a share is at least 1 (`tierCap`). On a model with `C = 4` and `q = 2`
+   that is 2, 3 and 6. Next comes the organization's own `max-in-flight` (2, 4 and 16 in the shipped tiers), which
+   caps what one customer can take of it. Last, the script picks the replica: the better of two random ones with a
+   free slot and room in its KV token budget ([Routing responses](../inference/routing.md)).
    The per-minute limits of the three buckets and that `max-in-flight` belong to the tier: the global `tiers`
    unless the model's own entry has a `tiers.<tier>` of its own, which replaces the four limits for that model
    alone. Admitting and settling look the limits up the same way, so a request is refunded against the limits
@@ -154,12 +161,37 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
 8. **Passing both gates returns a permit** that carries the reservation, held until the request ends and
    released there, however it ends.
 
+## What admission answers
+
+Every refusal is an OpenAI-shaped body. A 429 carries `retry-after` in whole seconds, rounded up and at least 1, and
+`retry-after-ms` in milliseconds. The `x-ratelimit-*` headers are set before the buckets answer and stay on a refusal.
+
+| Refused because | Status | `code` | Wait told |
+|---|---|---|---|
+| a bucket is below 1 (requests, input tokens or output tokens) | 429 | `rate_limit_exceeded` | the exact time that bucket needs to refill, in `retry-after-ms` |
+| the organization holds its `max-in-flight` | 429 | `rate_limit_exceeded` | 1,000 ms |
+| the tier's share of the model's slots is taken | 429 | `model_busy` | 1,000 ms |
+| a flex request finds no spare capacity | 429 | `resource_unavailable` | 1,000 ms |
+| no replica of the model may take new work (health gate, drain) | 503 | `engine_unavailable` | the soonest replica's wait, at least 1,000 ms, in `retry-after-ms`; `Retry-After` reads 5 |
+| a batch line's organization has no credit | 402 | `insufficient_balance` | none |
+| a batch line's credit check could not be made | 503 | `credit_check_unavailable` | `Retry-After: 5` |
+
+Only a 429 is waited for, and only by the paying tiers (step 6). A 503 would be the same a poll later, so it is
+answered at once. The 503 headers are worth reading with care: inference-service's error handler sets `Retry-After: 5`
+on every 503, so for `engine_unavailable` the header does not carry the gate's own wait, and `retry-after-ms` does
+(`ApiErrorHandler`). The codes of the other refusals, the ones before admission, are in
+[Inference](../services/inference.md#what-the-service-refuses).
+
 ## Why it is like this
 
 **Two gates, in this order, because they answer different questions.** The buckets answer "is this caller
-sending more than its plan allows?" and are shared across replicas in Valkey. The caps answer "is there room
-on this GPU right now?" and live in memory because a slot's occupant is a connection this JVM holds; putting
-them in Valkey would add a round trip to a decision made in microseconds.
+sending more than its plan allows?" and the caps answer "is there room on this GPU right now?". Both live in
+Valkey, so every replica of inference-service decides from the same numbers. A cap is a lease, not a counter in one
+JVM: a request's claim on one slot of one engine replica is a Valkey entry with an expiry that its holder renews
+while the request runs, so a holder that dies frees its slot within one `lease-ttl` (30 s as shipped). The price is
+a Lua round trip for each try at a slot. With Valkey down each replica admits against its share of the slots
+(`slots / expected-replicas`, counted from the leases it holds itself), and the engine's own limits are the
+backstop.
 
 **Priority alone does not protect anyone.** vLLM's `--scheduling-policy priority` orders its waiting queue; it
 never evicts a request that is already running. With a full engine, trial traffic enqueued first keeps the GPU
@@ -169,8 +201,8 @@ until it drains, whatever the priority of the enterprise request behind it. Rese
 one tier from eating another's capacity, and the organization cap stops one customer from eating its tier's.
 Without the second, the first is a promise the loudest tenant can break.
 
-**Paying tiers wait; the cheap ones do not.** A slot frees on the order of one engine step — 24 ms measured on
-the RTX 3050 — so 1.5 seconds is roughly sixty chances to get one, and far under the 30 s first-token timeout.
+**Paying tiers wait; the cheap ones do not.** A slot frees on the order of one engine step, so the 1.5 seconds holds many polls of 100 ms and is far under the
+30 s first-token timeout.
 Retrying a 429 costs a round trip and a new admission; waiting 200 ms costs neither. Trial, flex and batch are
 refused at once because they exist to use capacity nobody else wants.
 
@@ -198,17 +230,23 @@ has. What a second request of that organization got was not tried; by the script
 is below 1. A model that serves such windows gets `tiers` of its own, sized from the bench
 ([Adding a model](../services/inference.md#adding-a-model)).
 
-**Valkey down skips the buckets and keeps the caps.** A GPU that stops serving is worse than a rate limit that
-is briefly not enforced, and the skipped charge is not lost: settlement writes the real counts either way.
+**Valkey down skips the buckets and keeps a share of the caps.** A GPU that stops serving is worse than a rate
+limit that is briefly not enforced, and the skipped charge is not lost: settlement writes the real counts either
+way. The caps fall back to each replica's own share of the slots, so for a while the fleet can admit more than the
+caps allow, and the engine's own limits bound it.
 
 **Batch and flex use spare capacity only.** A batch line skips the buckets and the organization cap and takes
 the model at half of `C`; a flex request keeps its own buckets and cap but takes the same half. Both run at
-priority 30, behind every interactive tier, and both are priced at half the sync rate.
+priority 30, behind every interactive tier, and both are recorded in mode `batch`, which has its own price rows.
+A batch line gets one more check here, because it never passed the gateway's credit check: if the organization has
+a `no_credit:{organization}` key in Valkey it is answered 402 `insufficient_balance`, and if Valkey cannot say, 503
+`credit_check_unavailable`.
 
 ## What would change it
 
-- **A second replica of inference-service multiplies these caps.** The in-flight counters are one JVM's view
-  of the world; two replicas would each admit a full set. Shared counters come before the second replica.
+- **The order of waiters is per replica.** The in-flight caps are leases in Valkey, so a second replica of
+  inference-service shares them. The virtual token counters that order the waiters are in each JVM's memory, so two
+  replicas order their own waiters and not the fleet's.
 - **The admission wait is a poll every 100 ms.** If that interval shows up in the queue-wait p95, the upgrade
   is a sink that admits a waiter when a permit is released.
 - **The virtual counters are swept by a scan** on every admission and settlement, and an organization that
