@@ -38,9 +38,9 @@ asks this one; nobody reads these tables but this service.
 </svg>
 </div>
 <figcaption>An organization is created active on the trial tier, and its owner can close it. Closing deletes
-nothing here: it changes one column. Everything else follows from readers noticing that column — the gateway
-refuses its API keys, and a scheduled sweep in batch-service asks for the status and erases that
-organization's batch data.</figcaption>
+nothing here: it changes one column and deletes the gateway's cached key lookups, so the keys stop at once. The
+rest follows from readers noticing that column — the gateway refuses the API keys, and a scheduled sweep in
+batch-service asks for the status and erases that organization's batch data.</figcaption>
 </figure>
 
 <div class="cmn-legend">
@@ -49,8 +49,9 @@ organization's batch data.</figcaption>
 </div>
 
 1. **An organization is created `active` on the `trial` tier**, and the account that created it becomes its
-   `owner`, in one transaction.
-2. **An owner closes it** with `DELETE /organizations/{id}`, which sets `status` to `closed` and answers 204.
+   `owner`, in one transaction. After the commit, billing-service is told to open a zero balance for it.
+2. **An owner closes it** with `DELETE /organizations/{id}`, which sets `status` to `closed`, deletes the cached
+   key lookups of the organization at the gateway, and answers 204.
 3. **The tenant lookup starts answering `closed`.** Other services read status and tier through `tenant(id)`;
    the name is not in that answer on purpose.
 4. **API keys belonging to it stop working.** auth-service hands the status to the gateway inside the key
@@ -103,14 +104,31 @@ the same way (`Tier.of`).
 | read one | `GET /organizations/{id}` | yes | yes | yes |
 | close it | `DELETE /organizations/{id}` | yes | no | no |
 | manage API keys | `/organizations/{id}/api-keys…` | yes | yes | read only |
+| list members | `GET /organizations/{id}/members` | yes | yes | yes |
+| add a member by email | `POST /organizations/{id}/members` | yes | yes | no |
+| change a role | `PUT /organizations/{id}/members/{idMember}` | yes | yes, not to or from owner | no |
+| remove a member | `DELETE /organizations/{id}/members/{idMember}` | yes | yes, not an owner | only itself |
+
+`addMember` takes an email, not an invitation: nothing is mailed. The email must belong to an existing account that
+verified it, which organization-service asks account-service through `lookup`, and a caller who may not add never
+learns whether an address has an account. An added account is **always a `member`**; a request for another role is
+refused with 400, because nobody who did not consent to join should be made an owner of something they never saw.
+The owner promotes them afterwards with `PUT`, and only an owner makes an owner or changes one, so nobody promotes
+themselves. The last owner of an open organization cannot be demoted or removed, whoever asks: 409 `last_owner`.
+The answers are 409 `already_member` and 409 `organization_not_active`.
+
+The gateway routes only create, list mine, read and close (`/organizations` and `/organizations/{id}`). The four
+member routes above are not routed, so a customer cannot reach them through the public gateway today.
 
 The role checks are not made here for API keys: auth-service calls `member(id, idAccount)` and asks the role
 what it may do, with `Role.managesKeys()` from the organization library. This service answers who is a member
 and the enum holds the rule, so there is one source of truth for "who is a member" and no second copy of "who
 may manage keys".
 
-`POST /organizations` is the only write that creates a membership, and it does both in one transaction:
-`organization` first, then a `membership` row with role `owner`.
+`POST /organizations` creates the first membership, and it does both writes in one transaction: `organization`
+first, then a `membership` row with role `owner`. An account may own at most `max-organizations-per-account`
+open organizations (default 3, environment `MAX_ORGANIZATIONS_PER_ACCOUNT`); the next create answers 409
+`organization_limit`. A second membership is made by `addMember`, below.
 
 ## The two internal lookups
 
@@ -142,7 +160,10 @@ noticing:
 - **Nothing else changes.** Usage and ledger rows stay, because tax records are kept and they hold ids and
   amounts, not personal data.
 
-Closing is owner-only: a non-owner gets 403 `only owners close an organization`.
+Closing is owner-only: another member gets 403 with the code `owner_required`, and a non-member gets 404. Closing
+also deletes the gateway's cached key lookups, through auth-service, so the keys of a closed organization stop at
+once and not within the cache's 60 seconds. If that deletion fails the answer is 503 `cache_eviction_failed`; the
+status is already changed, and closing again repeats the deletion.
 
 ## Why the batch sweep asks this service
 
@@ -157,7 +178,10 @@ one status call per organization with data, per run — which the code marks as 
 `organization.closed` event named as the upgrade when the number of tenants makes it expensive.
 
 Note the shape of the dependency: batch-service depends on this service's *library* and calls it, but
-organization-service depends on nobody. It is the leaf, and every question about tenancy ends here.
+organization-service is not a leaf. It calls account-service (`lookup`, to add a member by email), auth-service
+(`evictApiKeys`, when status or tier changes) and billing-service (`open`, for a new organization's balance).
+The dependency that matters for tenancy still points here: every question about who belongs to what ends in
+this service.
 
 ## Why it is like this
 
@@ -186,6 +210,55 @@ left.
 - **There is no route to reopen or rename an organization.** Closing is one-way through the API, and the name
   is fixed at creation.
 - **Tier is never validated against a payment state**, because there is no payment rail.
+
+## Reference
+
+### Endpoints
+
+Public means the gateway routes it. Internal-token endpoints need the `X-Internal-Token` header. Open internal
+endpoints carry no secret, because auth, billing, usage and batch read them on every request.
+
+| Method and path | Kind | Answer |
+|---|---|---|
+| `POST /organizations` | public, console session | 201 with the organization; 409 `organization_limit` |
+| `GET /organizations` | public, console session | the caller's organizations, paged, size capped at 100 |
+| `GET /organizations/{id}` | public, console session | 200, or 404 for a non-member |
+| `DELETE /organizations/{id}` | public, console session | 204; 403 `owner_required`; 503 `cache_eviction_failed` |
+| `GET`, `POST /organizations/{id}/members` | not routed | list (size capped at 100), add by email |
+| `PUT`, `DELETE /organizations/{id}/members/{idMember}` | not routed | change a role, remove or leave |
+| `GET /organizations/{id}/members/{idAccount}` | open internal | `MemberOut`, 404 for a non-member |
+| `GET /organizations/{id}/tenant` | open internal | `TenantOut(id, status, tier)` |
+| `PUT /organizations/{id}/admin` | internal token, the operator | the new `TenantOut`; 400, 404, 409 `organization_not_active`, 503 |
+| `GET /organizations/all/ids` | internal token, billing-service | ids of organizations that are not closed, ordered by id, size capped at 100 |
+| `DELETE /organizations/members/{idAccount}` | internal token, account-service | 204; 409 `last_owner` |
+
+The codes in the body: `owner_required` and `manager_required` (403), `last_owner`, `organization_not_active`,
+`organization_limit` and `already_member` (409), and `cache_eviction_failed` (503).
+
+### Table and settings
+
+Schema `organizations`, one migration, `V2026.10.03.001`: `organization` and `membership`, as above.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `carmona.organization.max-organizations-per-account` | 3 (`MAX_ORGANIZATIONS_PER_ACCOUNT`) | open organizations one account may own; below 1 the service does not start |
+| `carmona.internal.token-file` | `/run/secrets/internal_token` (`INTERNAL_TOKEN_FILE`) | the secret of the internal-token endpoints; the service does not start without it |
+
+The cap counts only creation. Ownership also moves by promotion, which is not counted, so an account can end above
+the cap and then creates nothing until it is under it again.
+
+### Calls out and metrics
+
+| Callee | Call | When |
+|---|---|---|
+| account-service | `lookup` | adding a member by email |
+| auth-service | `evictApiKeys` | closing, and an operator's change of tier or status; before and after the commit |
+| billing-service | `open` | after an organization is created; one retry, and a failure is logged and ignored |
+
+If billing is down when an organization is created, the organization still exists, and billing-service's
+reconciliation pass opens its balance later (`reconcile-every`, 10 minutes by default). Until then the
+organization is admitted without a balance row. The three Feign clients have a 1 s connect and 3 s read timeout.
+The service publishes no metric of its own; the standard series are on the management port 8081.
 
 ## Where to look
 

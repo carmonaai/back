@@ -109,42 +109,9 @@ are ignored and missing ones are null, which is what lets inference-service and 
 | `reasoningTokens` | a count, or null | the part of `outputTokens` the engine reported as reasoning: already inside the output and its price, never added to either; null when not reported, never 0 |
 | `firstOutputMs` | milliseconds, or null | from the start of a stream to its first content, tool call or reasoning; null for a non-streamed answer; `ttftMs` keeps its own meaning, the first content or tool call |
 
-### The request record: thirteen more columns of the same row
+### The request record and the refusal record
 
-A request record is the usage event's own row. `V2026.11.15.001__request_record.sql` adds thirteen nullable columns to
-`usage_event` and two indexes, `(model, started_at DESC)` and `(request_id)`. Nothing is backfilled and nothing has a
-`CHECK`: a value that does not fit is stored as null, "not reported", for the reason `reasoningTokens` is. The seal,
-`usage_window` and the statements billing reads do not change.
-
-| Columns | What they hold |
-|---|---|
-| `passedOnMs`, `understoodMs`, `engineCallMs` | whole milliseconds from the start of the request's clock, which is the gateway accepting it, to the gateway having passed it on, the body being read and parsed, and the engine call starting |
-| `firstTokenMs`, `firstAnswerTokenMs`, `lastTokenMs` | the same clock to the first token of any kind (reasoning included), to the first token of content or of a tool call, and to the last token; null when the request was not streamed |
-| `streamed` | whether the call was streamed |
-| `engineQueueMs`, `enginePrefillMs`, `engineGenerationMs` | the engine's own timing report, on the engine's clock; null when the engine sent none |
-| `httpStatus`, `errorCode`, `finishReason` | what inference-service answered (200 for a stream that failed midway), the platform's code, and a closed list of finish reasons, never the engine's own text |
-
-A batch line is left out of every read of records (it has no request of its own to show); a flex request is a request
-like any other. Time to first token, in the operator's histogram and in these columns, runs from the gateway's
-acceptance of the request to the first token of any kind, so a thinking model reads shorter than its first answer token
-and the gateway's own time is inside it.
-
-### The refusal record: a table of its own
-
-A request the platform refused is not a usage event. The seal counts every row of `usage_event` as a request of a
-billing window, and the totals compared with the engines' counters count every row too, and nothing was generated or
-billed for a refusal. So `V2026.11.17.001__refused_request.sql` makes a table, `refused_request`, keyed by
-`(request_id, started_at)` and partitioned by day like `usage_event`, with one index `(model, started_at DESC)`.
-A row holds four ids, an HTTP status, a code, the two moments the request reached (`passed_on_ms`, `understood_ms`,
-null when not reached) and the duration to the refusal; no prompt, no answer, no message.
-
-`POST /usage/refusals` takes 1 to 1000 records, beside `POST /usage/events`, internal and without a gateway route. It is
-best effort, the opposite of the events: a record that does not fit (a text blank or too long, a status outside 100 to
-599, a code outside the fifteen of `RefusalRecord`, a missing start or duration) is left out, the rest is stored, and the
-answer is 202 whatever was left out. A resend is stored once. Only refusals of an organization's own deployment get a
-record: inference-service sends at most 60 a minute for a deployment (`carmona.inference.refusal-records.per-minute`),
-and usage-service reads its own `carmona.usage.refusal-records-per-minute` (60) to tell a capped minute, in which the
-count is a floor. A refusal of a public model, of a batch line or by the gateway leaves none.
+Two more kinds of record sit beside the event. The **request record** is thirteen nullable columns on the event's own row (timings of the request's stages, whether it streamed, the HTTP status, the error code and the finish reason), and a value that does not fit is stored as null, "not reported". The **refusal record** is a table of its own, `refused_request`, because a refusal is no usage event: nothing was generated or billed for it, and the seal counts every event row. Their columns, limits and rules are on [Request and refusal records](metering-records.md).
 
 And what it deliberately never carries: **no prompt, no answer, no client address, no headers.** The columns
 are ids, counts and timings, and the three word columns are `CHECK`-constrained so a typo becomes a rejected
@@ -201,7 +168,10 @@ does not list a new column, keeps working while a roll is in progress.
 It does three things in a fixed order. First it requires `id-account` — a caller that forgets it gets 401
 rather than everybody's numbers. Then it calls organization-service's `member(id, idAccount)`, so a stranger
 reads exactly the 404 organization-service gives and never discovers that an organization exists. Only then
-does it read `dailySums` for a period of at most 31 days, grouped by `model` or by `day`, capped at 100 groups.
+does it read the sums for a period of at most 31 days. `groupBy` is `model` (the default), `day`, `hour` or `apiKey`,
+and an `apiKeyId` keeps one key's usage. `limit` caps the groups at 100, and at 745 for `hour`, and more groups than
+the limit is a 400, never a silent cut. A day or hour with no usage is not listed. An `apiKey` group names the key by
+its id and never shows the key.
 
 The prices come from billing-service's `GET /billing/prices` and the arithmetic from the library's `Price`
 record — `Price.at` picks the row in effect, `Price.cost` does the rounding — so the number a customer reads is
@@ -271,6 +241,60 @@ over it comes back with its parts named `over_limit` and its Refused count still
 call reaches the service, before the membership check; after it no further statement is started, and the answer comes
 within about 25 s. Nothing is retried. A window read never answers `read_timeout`: a cut statement is a part named
 `timeout`. A name the organization does not have is a window of counts of 0, not a 404.
+
+## Reference
+
+### Endpoints
+
+Public means the gateway routes it, with a console session. Every internal endpoint here is open: usage-service
+has no internal token, because its callers hold no secret for it, and the gateway does not route them.
+
+| Method and path | Kind | Answer |
+|---|---|---|
+| `GET /usage/organizations/{id}/summary` | public, member | the sums by model, day, hour or key |
+| `GET /usage/organizations/{organization}/deployments/{name}/requests` | public, member | a page of request and refusal records |
+| `GET /usage/organizations/{organization}/deployments/{name}/requests/{requestId}` | public, member | one record, or 404 `request_not_found` |
+| `GET /usage/organizations/{organization}/deployments/{name}/window` | public, member | the window read |
+| `POST /usage/events` | open internal, inference-service | 202 once stored, or 400 |
+| `POST /usage/refusals` | open internal, inference-service | 202 whatever was left out |
+| `GET /usage/windows/next` | open internal, billing-service | every row of the first sealed window after `after`, or an empty list |
+| `GET /usage/windows/next/end` | open internal, billing-service | the end of that window, or 204 when none waits |
+| `GET /usage/totals` | open internal, inference-service | per model, the tokens of every event that arrived in `[from, to)`, at most 31 days |
+
+`windows/next/end` exists so billing-service can measure its debit lag from one value instead of reading a whole
+window. `totals` counts every event whatever its status, and inference-service compares it with the engines' own
+counters.
+
+### Tables
+
+Schema `usage`, migrations `V2026.10.03.001` to `V2026.11.17.001`.
+
+| Table | Holds | Indexes |
+|---|---|---|
+| `usage_event` | one row per request, partitioned by day on `started_at`, plus a default partition | `(received_at)`, `(model, started_at DESC)`, `(request_id)` |
+| `usage_window` | the sealed totals, never partitioned | `(window_start)` |
+| `usage_seal` | one row, `sealed_until`, moved forward only by the seal job | |
+| `refused_request` | one row per refusal, partitioned by day, plus a default partition | `(model, started_at DESC)` |
+
+### Settings and the one metric
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `carmona.usage.window` | 5m | the billing window, by arrival time |
+| `carmona.usage.grace` | 60s | a window is sealed this long after it ends |
+| `carmona.usage.seal-every` | 60s | how often the seal job runs |
+| `carmona.usage.gauge-every` | 10s | refresh of the lag gauge |
+| `carmona.usage.record-reads-at-once` | 4 | reads of records that run at once in one replica |
+| `carmona.usage.refusal-records-per-minute` | 60 | refusal records for one deployment in one minute |
+| `carmona.usage.numbers.record-limit` | 1500000 | most request records a window read may hold |
+| `carmona.usage.numbers.deadline` | 20s | no new statement of a window read after this |
+
+The service publishes one gauge, `carmona_usage_seal_lag_seconds`: the database clock minus the end of the oldest
+window that should be sealed and is not, or 0 when nothing is overdue. It has no tags. It is absent, never 0, when
+the database does not answer, and for the first `gauge-every` after a start, because a 0 would say sealed up to date
+about a check that never ran. It reads as fresh as `gauge-every`.
+
+usage-service calls organization-service (`member`) and billing-service (`prices`), with a circuit breaker on both.
 
 ## Why it is like this
 

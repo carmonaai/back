@@ -157,6 +157,21 @@ a 404, a timeout or an open circuit retires nothing, as in the batch sweep ([Org
 | `carmona.model.allow-http`, `allow-internal-hosts` | false; true only for a lab network |
 | `carmona.model.sweep-every` (`MODEL_SWEEP_EVERY`) | 1m; at least 1s |
 
+## Reference
+
+### Endpoints, tables and calls
+
+All four endpoints need the internal token and none is routed by the gateway; the table of calls above is the whole
+list. Schema `models`, one migration, `V2026.11.12.001`:
+
+| Table | Holds | Index |
+|---|---|---|
+| `model` | the entry: model id, owner organization, status, sizes and settings, the sealed key | `model_owner_active`, on the owner, for active owned entries only |
+| `model_clock` | one row, the registry version | |
+
+model-service calls organization-service (`tenant`, for the sweep) with a 1 s connect and 3 s read timeout. It publishes no
+metric of its own: the standard JVM and HTTP series are on the management port 8081, which is never published or routed.
+
 ## Why it is like this
 
 **A service of its own.** inference-service holds no database on purpose and its request path never waits for anything slow, so the

@@ -116,7 +116,7 @@ state again when it writes and answers 409; an entry that a late connect registe
 
 ## Why it is like this
 
-**A service of its own, and a schema.** The owner chose it over the recommendation, a second table in model-service. It costs two more repositories (both on the CI token's list) and every connect
+**A service of its own, and a schema.** It was chosen over a second table in model-service. It costs two more repositories and every connect
 is two calls. It buys a registry that stays the only holder of an engine's address and key, and a place for what the registry never kept: the machines, the history of what was loaded, the state.
 **The name is the model id**, so callers never change what they type when the engine behind it does. **Nothing is deleted**, so an ended deployment's history and name survive and a request's
 record always finds its deployment. **Pulled, not pushed**, as model-service's sweep is: a pass that missed is done by the next one. Both decisions are in the
@@ -131,6 +131,27 @@ record always finds its deployment. **Pulled, not pushed**, as model-service's s
 - **The sweep is one status call for each organization with a deployment not ended**, per pass, with those deployments held in memory; an `organization.closed` event replaces it when that grows.
 - **More than one loaded model for a deployment** needs a second naming level, and `GET /v1/models` shows the name and not what is loaded.
 - **The machines are declared, not checked** against any provider.
+
+## Reference
+
+### Tables, settings and calls out
+
+Schema `deployments`, migrations `V2026.11.15.001` and `.002`:
+
+| Table | Holds | Index |
+|---|---|---|
+| `deployment` | the name, the organization, the state and its start | the name is unique in the organization |
+| `machine` | the machines declared for a deployment, in order | |
+| `loaded_model` | one line for each connect: repository, revision, `connected_at`, `stopped_at` | `(deployment_id, connected_at DESC)`, and a unique index that allows one open line for each deployment |
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `carmona.deployment.sweep-every` (`DEPLOYMENT_SWEEP_EVERY`) | 1m | how often the sweep asks about closed organizations; under 1 s the service does not start |
+| `carmona.internal.token-file` | `/run/secrets/internal_token` | the secret of the four operator calls |
+
+deployment-service calls organization-service (`member` on every read, `tenant` on create and in the sweep; 1 s connect and 3 s
+read) and model-service (register and retire; 1 s connect and 5 s read). Neither call is retried: the caller or the next
+pass asks again. It publishes no metric of its own; the standard JVM and HTTP series are on the management port 8081.
 
 ## Where to look
 

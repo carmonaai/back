@@ -80,9 +80,9 @@ CREATE TABLE price (
     output_per_million       BIGINT NOT NULL CHECK (output_per_million >= 0));
 ```
 
-Amounts are micro-BRL per million tokens (`1 BRL = 1,000,000`), and the seeded values are prototype
-placeholders, not commercial ones: `carmona/qwen3-0.6b` at 0.10 / 0.05 / 0.40 and `carmona/qwen3-4b` at
-0.50 / 0.25 / 2.00 (input / cached input / output), batch at half the sync price, from a second migration.
+Amounts are micro-BRL per million tokens (`1 BRL = 1,000,000`). The first two migrations seed prototype rows for
+the two models of the launch catalogue, sync and batch; they are placeholders, not commercial values, and this
+page does not state them. The history is read at `GET /billing/prices`, which any service may call.
 
 The arithmetic lives in the **library**, as `Price`, because both sides of the money need it: billing-service
 bills a window with it, and usage-service explains the charge to the customer with it. `Price.cost` is exact
@@ -114,7 +114,7 @@ CREATE TABLE ledger_entry (
 
 **Append-only is enforced by the database, not by convention.** A `refuse_change()` trigger raises on `UPDATE`,
 `DELETE` and `TRUNCATE` for `ledger_entry` and for `price`, so no code path — not a bug, not a migration, not a
-psql session — can rewrite history. A correction is a new entry of type `adjustment`.
+psql session — can rewrite history. A correction is a new entry of type `adjustment` or `refund`.
 
 Every write goes through `insertEntry`, which is one statement:
 
@@ -171,12 +171,28 @@ the gateway will do, not what the arithmetic says. Where two writers of one orga
 re-reads the balance after each write and writes again if the balance no longer says what it wrote, up to five rounds,
 so the flag ends up saying what the balance says; the reconciliation re-syncs anything past that.
 
-## Grants
+## Grants, adjustments and opening a balance
 
-`POST /billing/grants` is internal — no gateway route, and staff tooling will be its caller.
-`GrantIn(organizationId, amountMicroBrl, reason, idempotencyKey)` with the amount between 1 and
-1,000,000,000,000 micro-BRL. It writes one `grant` entry and moves the balance in one transaction, and a
-replayed `idempotencyKey` returns the balance without a second entry. There is no payment rail behind it.
+None of these is routed by the gateway, and all but one need the internal token.
+
+`POST /billing/grants` takes `GrantIn(organizationId, amountMicroBrl, reason, idempotencyKey, type, reference)`
+with the amount between 1 and 1,000,000,000,000 micro-BRL. The `type` is `grant` (free credit, the default) or
+`top_up` (money received). The `reference` is what the entry points at, at most 256 characters, and falls back to
+`reason`. It writes one entry and moves the balance in one transaction. A replay with the same amount, type and
+reference returns the balance without a second entry. The same key with another amount, type or reference is
+refused with **422 `idempotency_conflict`** and the ledger unchanged, so the caller sees that its credit did not
+land. A reference never holds a payer's name, because the ledger is append-only and a name could not be erased.
+
+`POST /billing/adjustments` writes one signed entry of type `adjustment` or `refund`: positive credits, negative
+debits, never 0, at most 10^12 in size. It has the same replay and 422 rules, with the key scoped as
+`adjust:{organizationId}:{idempotencyKey}`. An entry that would take the balance below zero is refused with
+**409 `balance_would_be_negative`**, nothing written, unless the request says `allowNegative`.
+
+`POST /billing/organizations/{id}/open` gives a new organization its zero balance row and raises its `no_credit`
+flag, so its first `/v1` request is a 402 until a grant arrives. It is safe to repeat: an organization that has a
+balance keeps it and only has its flag re-synced. organization-service calls it after creating an organization,
+and the reconciliation pass calls it for every organization that has none. There is no payment rail behind any
+of this.
 
 ## Reconciliation
 
@@ -198,6 +214,20 @@ bug that caused the drift. It runs every `carmona.billing.reconcile-every` (10 m
 `GET /actuator/reconcile`, on the management port (8081) only and never routed: it returns the counts plus up
 to `MAX_CHECKS = 100` rows, drifted first. `docker/revenue-check.sh` runs the same comparison and exits
 non-zero when the books disagree, which is what makes this a check rather than a dashboard.
+
+## Metrics
+
+billing-service publishes two gauges, refreshed every `carmona.billing.gauge-every` (10 s). Neither has tags: they
+count organizations and never name one.
+
+| Gauge | Reads | Absent when |
+|---|---|---|
+| `carmona_billing_debit_lag_seconds` | seconds since the end of the oldest sealed window not yet billed; 0 when none waits | the cursor or the clock cannot be read, or usage-service does not answer |
+| `carmona_billing_no_credit_organizations` | the number of `no_credit:*` keys in Valkey, so the customers the gateway answers with 402 | Valkey does not answer |
+
+A series that cannot be computed is absent, never 0, because a 0 says healthy about a check that never ran. The
+lag is measured on the oldest window, so it keeps growing if the debit stops while newer windows keep sealing.
+Healthy, it reads 0, or up to the grace plus the seal and debit intervals.
 
 ## Why it is like this
 
@@ -221,6 +251,44 @@ token generated.
 - **A run bills at most 100 windows**, which is ample at five-minute windows and would not be at one-second
   windows and a backlog, and **the flag can be stale by up to one reconciliation period** if a balance is
   changed by something other than the two paths that call `sync`.
+
+## Reference
+
+### Endpoints
+
+| Method and path | Kind | Answer |
+|---|---|---|
+| `GET /billing/organizations/{id}/balance` | public, console session | `BalanceOut` for a member; 404 for anyone else |
+| `GET /billing/prices` | open internal, usage-service | the whole price history, oldest first |
+| `POST /billing/grants` | internal token | the balance; 400, 422 `idempotency_conflict` |
+| `POST /billing/adjustments` | internal token | the balance; 400, 409 `balance_would_be_negative`, 422 |
+| `POST /billing/organizations/{id}/open` | internal token | the balance |
+| `GET /actuator/reconcile` | management port 8081 only | counts and up to 100 rows, drifted first |
+
+### Tables
+
+Schema `billing`, migrations `V2026.10.03.001`, `.002` and `V2026.10.08.001`.
+
+| Table | Holds | Notes |
+|---|---|---|
+| `price` | model, mode, `effective_from`, three per-million prices | append-only; refuses a start in the past |
+| `ledger_entry` | id, organization, signed amount, type, reference, unique idempotency key | append-only; types `grant`, `usage`, `refund`, `adjustment`, `top_up` |
+| `balance` | one row per organization: amount, credit limit | moved in the same transaction as its entries |
+| `billing_cursor` | the last billed window start | |
+| `unpriced_charge` | a charge with no price: organization, model, mode, window, three token counts, `billed_at` | partial index on the unbilled rows |
+
+### Jobs and settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `carmona.billing.debit-every` | 60s | pull and bill the next sealed windows, at most 100 per run |
+| `carmona.billing.reconcile-every` | 10m | re-sync every flag, check balance against ledger |
+| `carmona.billing.gauge-every` | 10s | refresh the two gauges |
+| `carmona.internal.token-file` | `/run/secrets/internal_token` | the secret of the internal endpoints; no start without it |
+
+billing-service calls usage-service (`nextWindow` for the sealed windows, `nextWindowEnd` for the lag gauge) and organization-service (`member` for the
+balance read, `ids` for the reconciliation), and writes the `no_credit:{organization}` flag in Valkey. Its
+clients have a circuit breaker and a bulkhead of 25, and a 4xx from them is an answer, not a failure.
 
 ## Where to look
 
