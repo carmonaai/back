@@ -200,36 +200,31 @@ agree ([Inference](../services/inference.md#the-usage-event-it-produces)).
 - **`carmona_inference_request_seconds`** runs from the gateway's acceptance to the end of every request that reached the
   engine, whatever its end.
 
-The buckets are not Micrometer's defaults: a default timer stops at 30 seconds, and a TTFT past the last bucket is a p99 that
-reads as the bucket edge, the one number an operator most needs during an incident. `2` is a bucket because the SLO is "TTFT
-at most 2 s"; the exposition writes it `2.0`, which is how a rule selects it (`le="2"` matches nothing). The timers publish
-buckets and not client-side quantiles because the quantiles would not aggregate across replicas;
-`histogram_quantile()` over the buckets is what the dashboards and rules compute.
+The buckets are not Micrometer's defaults. `2` is a bucket because the SLO is "TTFT at most 2 s"; the exposition writes it
+`2.0`, which is how a rule selects it (`le="2"` matches nothing). The timers publish buckets and not client-side quantiles,
+because quantiles would not aggregate across replicas; `histogram_quantile()` over the buckets is what the dashboards and
+rules compute.
 
 ### The prompt cache
 
-`carmona_inference_prompt_cache_tokens_total` is the request-level measure of the prefix cache: for each engine run whose final
-usage chunk was seen, the prompt tokens served from the engine's cache (`hit`) and the rest (`miss`). It is counted only when
-that chunk came, because the engine reports cached tokens only there: a request cut before it would read as a miss for lack of
-news. A batch line cut short after the chunk is counted, and so is its re-run. It is not the billed input, which stays
-`carmona_inference_tokens_total{kind="input"}`. The hit ratio is the share of `hit` in the sum, by model and mode. Capacity per
-card goes with 1 / (1 − ratio), which is why the ratio decides whether one card carries few customers or many for long-prefix
-traffic, and why a customer can break it without knowing (a timestamp near the top of a prompt invalidates every block after it).
-The customer-side rules are in [the prompt layout contract](../inference/prompt-caching.md).
+`carmona_inference_prompt_cache_tokens_total` counts, for each engine run whose final usage chunk was seen, the prompt tokens
+served from the engine's cache (`hit`) and the rest (`miss`). A run cut before that chunk is not counted, because the engine
+reports cached tokens only there and the run would read as a miss for lack of news. It is not the billed input, which stays
+`carmona_inference_tokens_total{kind="input"}`. The hit ratio is the share of `hit`, by model and mode. Capacity per card goes
+with 1 / (1 − ratio), and a customer can break the ratio without knowing it. The customer-side rules are in
+[the prompt layout contract](../inference/prompt-caching.md).
 
 ## No metric carries an organization
 
-This is a rule, not a convention, and the class comment of `Metrics` states it: ids and counts only; an account, an API key,
-a request id or a prompt never becomes a tag, and no organization's name does. Per-organization numbers live in usage data, where
-they are already scoped by a membership check and already billed from.
+This is a rule, and the class comment of `Metrics` states it: an account, an API key, a request id or a prompt never becomes a
+tag, and no organization's name does. Per-organization numbers live in usage data, where a membership check already scopes them.
 
 One thing the rule has to say precisely. The `model` label of an organization's own deployment is
 `org-<organization id>/<name>`, so an organization's **id**, never its name, is part of that label and reaches a metric that way.
 The gateway follows the same rule: its refusal counter is tagged with the route and nothing else.
 
-Two reasons. Cardinality: an organization id on a latency timer multiplies every series by the customer count, which is how a
-512 MB Prometheus falls over. And privacy: a metric label is the hardest thing in a system to delete, and a per-organization
-time series is a record of when a customer was busy.
+Two reasons. Cardinality: an organization id on a latency timer multiplies every series by the customer count. And privacy: a
+metric label is the hardest thing in a system to delete, and a per-organization series is a record of when a customer was busy.
 
 ## A value that cannot be computed is absent, not zero
 
@@ -254,7 +249,7 @@ Math.abs(usage - engine) <= Math.max(engine / 200, slack)
 the lease weights (input estimate plus `max_tokens`), sampled at every scrape. A request cut by an edge of the window is
 counted by the engine and not yet, or no longer, by usage, by at most its weight. When Valkey could not give more than twelve of
 the window's samples, nothing is known and the slack becomes the theoretical bound, (slots + queue places) × context window.
-Without the second term the check would warn on every window boundary, and an alert that always fires is one nobody reads.
+Without the second term the check would warn on every window boundary.
 
 The engine counters are `vllm:prompt_tokens_total` and `vllm:generation_tokens_total`; the first includes cache hits. The first
 pass, and the first one after an engine replica restarted (its counter went back), only take readings.
@@ -274,18 +269,17 @@ lists them and their firing state and never copies them.
 
 - availability, request rate and error share per service;
 - TTFT p50, p95 and p99 against the 2 s line, and TTFT goodput, the share of streamed requests whose first token came within
-  2 s (`ttft:goodput_5m`, the bucket `le="2.0"`);
+  2 s (`ttft:goodput_5m`);
 - ITL p95 against 100 ms, queue wait p95, and whole-request p95 and p99;
-- in-flight against capacity, engine running and waiting, engine KV cache, tokens per second by mode and kind, engine preemptions;
-- a prompt cache row: the hit ratio (30 m and 15 m, against the 0.30 line of the alert) and prompt tokens per second split into hit and miss;
-- the first output p95 by cache (panel 20), and a row of its own, "Refusal records (best effort: a missing row is not an outage)"
-  (row 21), with the records left out by reason (panel 22) and the records lost in the last hour (panel 23, `buffer_full` and
-  `post_failed` only: zero is healthy, and `cap` is not counted because it is the designed limit).
+- in-flight against capacity, the engine's running, waiting, KV cache and preemptions, and tokens per second;
+- a prompt cache row: the hit ratio (30 m and 15 m, against the 0.30 line of the alert) and the prompt tokens split into hit and miss;
+- the first output p95 by cache, and a row of its own, "Refusal records (best effort: a missing row is not an outage)", with
+  the records left out by reason and the records lost in the last hour (`buffer_full` and `post_failed` only, because `cap` is the designed limit).
 
-**Carmona — service RED** (`carmona-red`) has one repeated row per service: rate by route, error share, duration max and mean.
-A selector at the top picks the services; a gateway row by `routeId` follows. **Carmona — revenue integrity** (`carmona-revenue`)
-has the 402s served, usage events received against `/v1` requests served, usage events rejected in the last hour (`/usage/events` answering 5xx), and a collapsed row
-with the reconciliation mismatches, the seal and debit lag and the organizations with `no_credit` set.
+**Carmona — service RED** (`carmona-red`) has one repeated row per service: rate by route, error share, duration max and mean,
+and a gateway row by `routeId`. **Carmona — revenue integrity** (`carmona-revenue`) has the 402s served, the usage events
+received against the `/v1` requests served, the usage events rejected in the last hour, and a collapsed row with the
+reconciliation mismatches, the seal and debit lag and the organizations with `no_credit` set.
 
 The engine's `/metrics` may want the engine key, and Prometheus expands no environment variable in a scrape config. The
 container's entrypoint therefore writes `ENGINE_API_KEY` to `/tmp/engine-key` and then `exec`s Prometheus, which reads it
@@ -302,8 +296,8 @@ dashboards", after "Check the copies agree" and after the modules are fetched (t
 - `docker/check-dashboards.sh` checks each file in `grafana/dashboards`: valid JSON, a uid, unique panel ids, every panel on the
   `prometheus` datasource with an expression, every expression parsed by `promtool`, and every `carmona_` name a panel or `rules.yml`
   uses found as a string literal in the Java of `api/*/src/main`. A metric renamed in Java therefore fails here and not on the
-  operator's screen. It needs `jq` and Docker, writes no file and starts no stack. A name that ends in `_` is taken for a family
-  named in prose and passes, so a truncated name inside an expression would pass both `promtool` and this check.
+  operator's screen. It needs `jq` and Docker and starts no stack. A name that ends in `_` is taken for a family named in
+  prose and passes.
 
 Neither script starts Grafana, so neither proves that a panel draws.
 
@@ -312,10 +306,9 @@ Neither script starts Grafana, so neither proves that a panel draws.
 It is deliberately not a metric and not an event. `AccessLogFilter` is a `WebFilter` at `Ordered.HIGHEST_PRECEDENCE`, outside the
 security chain, so refused requests are recorded too. It writes one JSON line per request to the logger `access`: request id,
 method, path without the query string, status, `duration_ms`, the client IP, and whichever of `account_id`, `organization_id` and
-`api_key_id` the request had. A client that hangs up before the gateway committed a response is recorded as 499. It skips
-`/actuator/**`, because readiness probes are not traffic. `logback-spring.xml` sends that logger to its own rolling file and
-nowhere else (`additivity="false"`, so it never reaches stdout) and keeps **184 days** of daily files, about six months, which its
-own comment gives as the retention Marco Civil da Internet art. 15 asks for.
+`api_key_id` the request had. A client that hangs up before the gateway committed a response is recorded as 499, and
+`/actuator/**` is skipped. `logback-spring.xml` sends that logger to its own rolling file and nowhere else (never stdout) and keeps
+**184 days** of daily files, which its own comment gives as the retention Marco Civil da Internet art. 15 asks for.
 
 The request id is the correlation between services: the gateway sets `X-Request-Id`, and inference-service puts the same value in
 its log lines as the key `request_id`, so one search finds both.
@@ -327,43 +320,27 @@ Named rather than papered over. An empty panel that says so is a finding; a subs
 - **A window read after a database restart.** The window read of a deployment's numbers refuses a window of more than 1,500,000
   records (`carmona.usage.numbers.record-limit`, answered `over_limit`) and every statement is cut at 5 s (`statement_timeout=5000`
   in usage-service's URL, a cut part is named `timeout`). The [Metering page](../services/metering.md#the-window-read) has the
-  measurements, among them that the first read after a database restart, with empty buffers, can pass the 5 s. If a read meets
-  `timeout` right after a restart, that is the first place to look.
+  measurements: the first read after a restart, with empty buffers, can pass the 5 s.
 - **Tracing.** No service has a tracing library on its classpath. The `request_id` above is the only thread between the
-  gateway's access line and a service's log, and the gateway strips `traceparent`, `tracestate` and `baggage` from inbound
-  requests. A real gap with a real cost: an agent, a collector, a backend, a sampling policy.
-- **No Alertmanager, no email, no Slack, no PagerDuty.** No destination has been chosen, so firing state in Prometheus and Grafana is the deliverable.
-- **Per-service p95 and p99 are not computable.** Micrometer publishes `http_server_requests_seconds` with `_count`, `_sum`
-  and `_max` but no `_bucket`, because no service sets `management.metrics.distribution.percentiles-histogram.http.server.requests`.
-  The RED dashboard shows max and mean. The inference SLOs are unaffected: those timers declare their own buckets.
-- **The gateway's public traffic by route.** The RED dashboard's gateway row reads `spring_cloud_gateway_requests_seconds_*`
-  by `routeId`, not `http_server_requests_seconds` by `uri`.
+  gateway's access line and a service's log, and the gateway strips `traceparent`, `tracestate` and `baggage` from inbound requests.
+- **Per-service p95 and p99.** Micrometer publishes `http_server_requests_seconds` with `_count`, `_sum` and `_max` but no
+  `_bucket`, because no service sets `management.metrics.distribution.percentiles-histogram.http.server.requests`. The RED
+  dashboard shows max and mean. The inference timers declare their own buckets and are not affected.
 - **KV-cache use on the default stack.** The simulated engine reports `vllm:kv_cache_usage_perc` at 0 unless it runs with
-  `--enable-kvcache`, and `docker/compose.yaml` does not set that flag, so the KV panels read a true 0 that means "not modelled". On
-  the GPU stack they fill from vLLM. A gauge an engine does not expose stays absent, never 0.
-- **No Postgres or Valkey exporter and no long-term storage.** The two things an exporter would show that matter, balance
-  against ledger and the `no_credit` flags, are asserted by the services that own them (the flags are also a gauge, above).
+  `--enable-kvcache`, and `docker/compose.yaml` does not set that flag, so the KV panels read a 0 that means "not modelled". On
+  the GPU stack they fill from vLLM.
+- **No Postgres or Valkey exporter and no long-term storage.** Balance against ledger is asserted by the service that owns it,
+  and the `no_credit` flags are a gauge.
 - **A panel drawn in a real Grafana on a real engine.** The checks above prove the files, and the engine here is simulated unless the GPU overlay is used.
 
 ## Why it is like this
 
 **Rules in Prometheus, not in Grafana.** One definition, one evaluator, one place a firing state can be read.
 
-**Everything provisioned from files.** Datasource, dashboards and the alert list live in `docker/grafana/`; rules live in
-`docker/prometheus/rules.yml`. A replaced container loses nothing, and a change is a pull request rather than a click.
+**Everything provisioned from files.** A replaced container loses nothing, and a change is a pull request rather than a click.
 
-**Buckets, not quantiles.** Explicit `le` boundaries make `histogram_quantile()` possible in PromQL, aggregate across replicas,
-and let an alert read a share: `ttft:goodput_5m` is the `le="2.0"` bucket divided by the count, which is the goodput definition
-the benches already use.
-
-## What would change it
-
-- **A destination for alerts.** Choosing one is a decision, not a default; the rules and their firing state are already there for it.
-- **`percentiles-histogram` in each service.** One property per `application.yaml`, and the RED dashboard's max and mean become p95 and p99.
-- **Longer metric history, or tracing.** 15 days of local TSDB is enough for one machine; tracing needs a sampling policy, a backend,
-  and a decision about the gateway's header stripping.
-- **A second replica.** `Reconciler` runs in every inference-service replica and reconciles every model; one reconciler per model,
-  with a lock, is the upgrade the code names.
+**Buckets, not quantiles.** Explicit `le` boundaries aggregate across replicas and let an alert read a share:
+`ttft:goodput_5m` is the `le="2.0"` bucket divided by the count.
 
 ## Where to look
 
