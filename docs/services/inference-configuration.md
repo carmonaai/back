@@ -67,7 +67,7 @@ default in code, so leaving it out changes nothing.
 | `body.drain-up-to` | 64MB | the most of a refused body that is read and thrown away |
 | `tiers.<tier>` | see below | per-minute budgets and `max-in-flight` for `trial`, `standard`, `enterprise`; all three are required |
 | `contract.enabled`, `.startup-grace`, `.recheck-every`, `.fail-fast`, `.capacity-ratio` | true, 120s, 10m, false, 0.8 | the engine contract check: a gauge and a log line, never a refusal |
-| `health.enabled`, `.dead-after`, `.connect-failures`, `.window`, `.recover-after` | false, 3, 3, 10s, 2 | the replica health gate; off by default, on in `docker/compose.fleet.yaml` ([Routing](../inference/routing.md#which-replicas-may-take-work)) |
+| `health.enabled`, `.dead-after`, `.connect-failures`, `.window`, `.recover-after` | false, 3, 3, 10s, 2 | the replica health gate; off by default, on in `docker/compose.fleet.yaml` ([Which replicas may take work](../inference/replicas.md)) |
 | `prefill.ms-per-token`, `.ceiling` | 0, 55s | the size-aware first-token wait; a rate of 0 keeps `ttft-timeout` for every prompt |
 | `control-tokens.enabled`, `.hard-mode`, `.soft-mode`, `.roles` | true, neutralize, neutralize, system, user, assistant, tool | the control-token guard; `reject` refuses with 400 instead of rewriting |
 | `registry.url`, `.refresh-every`, `.max-context-window`, `.max-models` | blank, 5s, none, 32 | [registered models](inference-registered-models.md); off while `url` is blank |

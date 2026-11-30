@@ -2,8 +2,8 @@
 
 How to serve one more model from inference-service: write its entry, start its engine with the flags the service
 relies on, and measure the numbers that cannot be guessed. This is a how-to for an operator. The meaning of every
-key is in the [configuration reference](inference-configuration.md). To add a model while the service runs, see
-[Register a model](inference-registered-models.md) instead.
+key is in the [configuration reference](inference-configuration.md). A model registered in model-service while the service runs is not added this way (the registration is in [Model](model.md)); what
+inference-service reads from that list is in [Registered models](inference-registered-models.md).
 
 A model is an entry of `carmona.inference.models`: settings alone, no code, and nothing in the backend is named
 after or sized for one model. The backend reads no architecture, no weights and no `config.json`; it holds numbers
@@ -46,9 +46,9 @@ for example on a bigger GPU:
           - { url: http://engine-1:8000, slots: 8, queue: 4, kv-tokens: 8000 }
 ```
 
-A model has at most 16 replicas. A request takes a slot on one of them, the better of two random replicas by the
+A registered model has at most 16 replicas (a model of the configuration has no cap in code). A request takes a slot on one of them, the better of two random replicas by the
 used fraction of its KV token budget, and a replica that the health gate or an operator has taken out is skipped
-([Routing](../inference/routing.md#which-replicas-may-take-work)). The list is read at start: adding a replica is
+([Which replicas may take work](../inference/replicas.md)). The list is read at start: adding a replica is
 a restart, or a registration for a registered model.
 
 Two things join the entry to the rest of the service. The slots plus the queue of each replica must be at most
@@ -70,7 +70,7 @@ every model must be restated; the file is the way to serve more than one. The co
 changing or removing a configured model is an edit of the file and a restart of inference-service
 (`up -d --force-recreate inference` with the same `-f` flags): only that container is recreated, and it lets the streams
 it holds finish, because its `stop_grace_period` is 720 s. A model that is added while the service runs is registered,
-not configured ([Register a model](inference-registered-models.md)).
+not configured ([Registered models](inference-registered-models.md)).
 
 ## 3. Start the engine with the flags the service relies on
 

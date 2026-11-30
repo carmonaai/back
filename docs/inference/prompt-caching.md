@@ -210,8 +210,7 @@ the tokens plus extras such as LoRA ids, multimodal hashes and the cache salt ([
 
 **Money.** Cached input is priced apart. `Price.cost` charges `(input − cached) × input price + cached × cached
 input price + output × output price`, where cached tokens are a subset of the input, and rounds once per window
-([Money](../data/money.md)). The only prices seeded today are placeholders for the two prototype models (0.25
-against 0.50 BRL per million for a cached against an input token of `carmona/qwen3-4b`). They say nothing about
+([Money](../data/money.md)). The only prices seeded today are placeholders for the two prototype models, and they say nothing about
 the commercial price card, which is set separately and which this page does not quote.
 
 **Time.** A cold 32,000-token prompt takes seconds of prefill on the target card, at a prefill speed that is

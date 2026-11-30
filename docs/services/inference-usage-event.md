@@ -36,7 +36,7 @@ Four details are decisions rather than plumbing:
   that hung up — sets `status`, and `Tracker` follows the request without keeping its text to be able to say
   which happened.
 - **`mode` is `sync` unless the request came from batch-service, or asked for `flex`.** Both of those run in
-  the half-price lane, so both are recorded as `batch`.
+  the lane with its own price rows, so both are recorded as `batch`.
 - **A batch line's event id is a name-based UUID of `(batch, line)`, and its `startedAt` is the batch's
   creation time.** So however many times a line is retried or a worker is killed, the event's identity is the
   same and it is stored, and billed, once.

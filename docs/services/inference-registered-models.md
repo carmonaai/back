@@ -1,4 +1,4 @@
-# Register a model while the service runs
+# Registered models: what inference-service reads
 
 How a model registered in model-service reaches inference-service without a restart: what the service reads, what it
 accepts, what a retired model leaves behind, and what happens when model-service is down. This is a reference for

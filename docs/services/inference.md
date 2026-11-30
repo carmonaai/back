@@ -72,7 +72,7 @@ This page is the overview. The rest of the service has pages of its own:
 
 - [Request size and the body budget](inference-request-limits.md): how big a body may be and how many may be in flight.
 - [The usage event, refusal records and the logs](inference-usage-event.md): what a finished or refused request leaves behind.
-- [Add a model](inference-add-a-model.md) and [Register a model while the service runs](inference-registered-models.md): the two how-tos.
+- [Add a model](inference-add-a-model.md): the how-to. [Registered models](inference-registered-models.md): the reference for what the service reads from model-service while it runs.
 - [Configuration reference](inference-configuration.md): every key of a model's entry and the service's own settings.
 
 ## The routes
@@ -89,7 +89,7 @@ RouterFunctions.route()
 `GET /v1/models` and `GET /v1/models/{id}` are built from `carmona.inference.models` in configuration and from the
 models registered while the service runs. The model list is configuration, not code, so adding a model is adding a
 YAML entry ([Add a model](inference-add-a-model.md)) or registering one
-([Register a model](inference-registered-models.md)). A model that belongs to an organization is listed for that
+([Registered models](inference-registered-models.md)). A model that belongs to an organization is listed for that
 organization's keys only. Each model object has OpenAI's `id`, `object`, `created` and `owned_by`, then
 `context_window` and `max_output_tokens`, the model's own sizes, which a client needs to fit its requests to it, and
 `reasoning_efforts`, only for a model that lists levels of reasoning. `POST /v1/chat/completions` is the one that
@@ -98,7 +98,7 @@ gateway.
 
 The service has a second port, 8081, which is never published and never routed. It serves `health`, `prometheus`,
 `reconcile` (engine counters against stored usage, on demand) and `drain`, which takes an engine replica out of
-rotation and writes state, so the port must stay unpublished ([Routing](../inference/routing.md#which-replicas-may-take-work)).
+rotation and writes state, so the port must stay unpublished ([Which replicas may take work](../inference/replicas.md)).
 
 ## The allowlist
 
@@ -198,7 +198,7 @@ admitted only when there is room, and refused at once rather than waiting, with 
 capacity right now. Nothing is billed for a refused request.
 
 `auto` and `default` mean the standard lane, and any other value is a 400. A batch line is already running in
-the half-price lane, so `flex` is ignored for it rather than applied twice.
+the batch lane, so `flex` is ignored for it rather than applied twice.
 
 ## The identity it reads
 

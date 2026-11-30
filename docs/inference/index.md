@@ -107,7 +107,7 @@ queue.</figcaption>
    built to the engine. It holds no batch of its own.
 3. **The engine owns the running set.** vLLM starts with `--max-num-seqs 4` and `--max-num-queued-reqs 6` (running
    and waiting together, so two may wait), and anything past that is refused. The default stack runs a simulator
-   with the same shape in place of the GPU engine.
+   in place of the GPU engine, with 4 running and 8 waiting (`--max-waiting-queue-length=8`).
 4. **Every step, the engine rebuilds its batch.** It finishes the requests that are done, admits whichever
    queued requests fit in the KV cache, runs one forward pass, and emits one token per running request.
 5. **A step takes about as long as a token.** TPOT p95 measured 21 to 24 ms on the RTX 3050, so a stream producing
@@ -211,7 +211,7 @@ adds waiting.
   vLLM batches, and the simulator only imitates it.
 - **More than one GPU** changes the question from "which batch" to "which replica". That choice exists: a model
   has a list of replicas, and a request takes a slot on the better of two random ones
-  ([Routing](routing.md#which-replicas-may-take-work)). What does not exist is routing by queue depth or by prefix.
+  ([Which replicas may take work](replicas.md)). What does not exist is routing by queue depth or by prefix.
 - **A longer context window** would move the limit from `--max-num-seqs` to the KV cache, and `C` would have
   to be re-measured rather than re-derived.
 - **The engine numbers here were measured on a laptop's consumer GPU**, so they size the prototype's caps and

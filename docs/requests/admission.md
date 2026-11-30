@@ -7,7 +7,7 @@ before it is allowed near it.
 ## What it is
 
 Admission is a check of the replicas and then two gates in a fixed order. First it asks which engine replicas may
-take new work (the [replica gates](../inference/routing.md#which-replicas-may-take-work)); with none, the answer is a
+take new work (the [replica gates](../inference/replicas.md)); with none, the answer is a
 503 at once. Then come three per-minute buckets in Valkey, and then two in-flight caps held as slot leases in Valkey,
 which every inference-service replica counts. Failing the buckets is an immediate 429; failing a cap is a 429 too,
 unless the tier pays — those may wait 1.5 seconds for a slot first.
@@ -148,7 +148,7 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    model's engine replicas added up, and a share is at least 1 (`tierCap`). On a model with `C = 4` and `q = 2`
    that is 2, 3 and 6. Next comes the organization's own `max-in-flight` (2, 4 and 16 in the shipped tiers), which
    caps what one customer can take of it. Last, the script picks the replica: the better of two random ones with a
-   free slot and room in its KV token budget ([How a token finds its client](../inference/routing.md#which-replicas-may-take-work)).
+   free slot and room in its KV token budget ([Which replicas may take work](../inference/replicas.md)).
    The per-minute limits of the three buckets and that `max-in-flight` belong to the tier: the global `tiers`
    unless the model's own entry has a `tiers.<tier>` of its own, which replaces the four limits for that model
    alone. Admitting and settling look the limits up the same way, so a request is refunded against the limits
