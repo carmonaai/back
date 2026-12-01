@@ -83,7 +83,7 @@ started with (`--served-model-name`). `ownerOrganizationId` is the organization 
 an owned model's namespace is exactly `org-<owner uuid>` and a public one never starts with `org-`, so the two cannot meet. `apiKey`
 is the bearer token the engine expects: 16 to 256 printable ASCII characters, no space. `spec` carries `contextWindow` and `maxOutput`
 (at most `carmona.model.max-context-window`), 1 to 16 `replicas` (`url`, `slots`, `queue`, `kvTokens`) and, all optional, `reasoning`,
-`tiers`, the three timeouts and `prefill`, with the rules of the same keys in [Adding a model](inference.md#adding-a-model). A
+`tiers`, the three timeouts and `prefill`, with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). A
 registered model has no roles and no control-token patterns: it runs on the global ones.
 
 A replica that names no `slots` or `queue` is stored with 1 and 0, and the answer shows it. These are placeholders so that an
@@ -102,7 +102,7 @@ docker compose exec -T tools curl -s -H @/run/secrets/internal_token -H 'Content
 
 Retiring is `DELETE /models/{id}`: the row keeps its name, owner, sizes and history, and loses its settings and its key (the addresses
 of a rented machine and its credential are the personal and secret part). The next read of inference-service removes the model from
-its roster; requests already running on it finish ([what stays in memory](inference.md#models-registered-while-the-service-runs)).
+its roster; requests already running on it finish ([what stays in memory](inference-registered-models.md#retire)).
 
 ```bash
 docker compose exec -T tools curl -s -H @/run/secrets/internal_token -X DELETE http://model:8080/models/$ID   # 204, also the second time
@@ -157,6 +157,21 @@ a 404, a timeout or an open circuit retires nothing, as in the batch sweep ([Org
 | `carmona.model.allow-http`, `allow-internal-hosts` | false; true only for a lab network |
 | `carmona.model.sweep-every` (`MODEL_SWEEP_EVERY`) | 1m; at least 1s |
 
+## Reference
+
+### Endpoints, tables and calls
+
+All four endpoints need the internal token and none is routed by the gateway; the table of calls above is the whole
+list. Schema `models`, one migration, `V2026.11.12.001`:
+
+| Table | Holds | Index |
+|---|---|---|
+| `model` | the entry: model id, owner organization, status, sizes and settings, the sealed key | `model_owner_active`, on the owner, for active owned entries only |
+| `model_clock` | one row, the registry version | |
+
+model-service calls organization-service (`tenant`, for the sweep) with a 1 s connect and 3 s read timeout. It publishes no
+metric of its own: the standard JVM and HTTP series are on the management port 8081, which is never published or routed.
+
 ## Why it is like this
 
 **A service of its own.** inference-service holds no database on purpose and its request path never waits for anything slow, so the
@@ -176,7 +191,7 @@ rule**, because an owner's own model costing nothing is an invariant: a price ro
 - **The url check is a typo guard, not egress control.** A public name that later resolves to an internal address is not caught; the
   real control is egress filtering of inference-service, which is not in this repository.
 - **The sweep is one call per owner per pass**; an `organization.closed` event replaces it when that grows.
-- **The library has one implementer and no other Java caller.** inference-service reads the list with its own records and WebClient.
+- **The library has one implementer, model-service, and one Java caller, deployment-service**, which registers and retires models through `ModelController`. inference-service reads the list with its own records and WebClient.
 
 ## Where to look
 

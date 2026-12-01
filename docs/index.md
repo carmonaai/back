@@ -1,10 +1,74 @@
 # Carmona
 
-**An OpenAI-compatible inference platform for Brazil: prepaid credit in BRL, LGPD by design, sold in tiers.**
+**The backend of an OpenAI-compatible inference service for Brazil, with prepaid credit in BRL.**
 
-This site explains how the platform is built, for a reader who has the repository open beside them. Every
-page names the classes and files that do the work, and every number came from a measurement recorded in the
-repository rather than from a wish.
+Carmona is ten Spring Boot services that take a request from an API key to a model engine, count what it used, and
+bill it against a prepaid balance. This site is for the engineers who run it, call it or change it, and it is
+written for a reader who has the repository open beside it. Every page names the code behind its facts, and the
+pages on gaps and on what is not built say plainly what is missing.
+
+## What do you want to do?
+
+<div class="grid cards" markdown>
+
+-   **Run it on my machine**
+
+    ---
+
+    [Run the stack](start/run-locally.md) takes you from a clone of the repository to a running stack and a
+    passing smoke test, with a simulated engine and no GPU.
+
+-   **Make a first call**
+
+    ---
+
+    [Make your first call](start/first-call.md) sends a chat completion with `curl`, streams one, and finds the
+    request in the usage numbers.
+
+-   **Look up an API route**
+
+    ---
+
+    The [API overview](api/index.md) covers keys, errors and limits; the reference pages list every route with its
+    request and its answer.
+
+-   **Understand the request path**
+
+    ---
+
+    [The path of a request](requests/index.md) follows one `POST /v1/chat/completions` from the socket to the last
+    token, in six steps. [The shape of the system](architecture/topology.md) draws the whole stack.
+
+-   **Operate it**
+
+    ---
+
+    [Operations](operations/index.md) holds the [alerts](operations/alerts.md) and what to do when one fires, the
+    [settings of every service](operations/configuration.md), the scripts, and [troubleshooting](operations/troubleshooting.md).
+
+-   **See what is not built**
+
+    ---
+
+    [What is not built](reference/not-built.md) and the [known gaps](reference/gaps.md) list what is missing or
+    deferred on purpose, and why.
+
+-   **Read the decisions**
+
+    ---
+
+    The [decision records](decisions/index.md) keep each large choice next to its reason and the options that were
+    turned down.
+
+-   **See what changed**
+
+    ---
+
+    [What changed](changelog.md) lists the rounds of work that reached `main`, newest first.
+
+</div>
+
+## One request, end to end
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -35,25 +99,25 @@ repository rather than from a wish.
        One asynchronous hop (usage) follows, then the money hop. -->
   <g id="hero-hops">
     <path id="hero-hop1" class="cmn-link cmn-link--flow cmn-dash"
-          d="M150 108 H236" marker-end="url(#hero-arrow-flow)"/>
+          d="M130 108 H236" marker-end="url(#hero-arrow-flow)"/>
     <path id="hero-hop2" class="cmn-link cmn-link--flow cmn-dash"
           d="M376 108 H472" marker-end="url(#hero-arrow-flow)"/>
     <path id="hero-hop3" class="cmn-link cmn-link--flow cmn-dash"
-          d="M612 108 H664" marker-end="url(#hero-arrow-flow)"/>
+          d="M612 108 H672" marker-end="url(#hero-arrow-flow)"/>
     <path id="hero-hop4" class="cmn-link cmn-link--accent cmn-dash"
-          d="M664 140 H300 V176" marker-end="url(#hero-arrow-accent)"/>
+          d="M708 136 V156 H306 V136" marker-end="url(#hero-arrow-accent)"/>
     <path id="hero-hop5" class="cmn-link cmn-link--quiet"
-          d="M300 204 V236 H216" marker-end="url(#hero-arrow-flow)"/>
+          d="M580 136 V204 H366" marker-end="url(#hero-arrow-flow)"/>
     <path id="hero-hop6" class="cmn-link cmn-link--money"
-          d="M96 236 H40 V204" marker-end="url(#hero-arrow-money)"/>
+          d="M291 232 V252 H100 V232" marker-end="url(#hero-arrow-money)"/>
   </g>
 
   <!-- Clients -->
   <g class="cmn-node cmn-node--entry cmn-node--soft" id="hero-client"
      aria-labelledby="hero-client-label">
-    <rect x="30" y="80" width="120" height="56" rx="10"/>
-    <text id="hero-client-label" x="90" y="100">Client</text>
-    <text class="cmn-sub" x="90" y="118">SDK or app</text>
+    <rect x="30" y="80" width="100" height="56" rx="10"/>
+    <text id="hero-client-label" x="80" y="100">Client</text>
+    <text class="cmn-sub" x="80" y="118">SDK or app</text>
   </g>
 
   <!-- The public edge -->
@@ -72,9 +136,9 @@ repository rather than from a wish.
 
   <!-- The engine -->
   <g class="cmn-node cmn-node--accent" id="hero-engine" aria-labelledby="hero-engine-label">
-    <rect x="664" y="80" width="76" height="56" rx="10"/>
-    <text id="hero-engine-label" x="702" y="100">Engine</text>
-    <text class="cmn-sub" x="702" y="118">vLLM</text>
+    <rect x="672" y="80" width="72" height="56" rx="10"/>
+    <text id="hero-engine-label" x="708" y="100">Engine</text>
+    <text class="cmn-sub" x="708" y="118">vLLM</text>
   </g>
 
   <!-- Metering -->
@@ -93,31 +157,31 @@ repository rather than from a wish.
 
   <!-- Payloads, one per hop -->
   <circle class="cmn-packet cmn-travel" r="5"
-          style="offset-path: path('M150 108 H236'); --cmn-travel: 1.1s; --cmn-delay: 0s;"></circle>
+          style="offset-path: path('M130 108 H236'); --cmn-travel: 1.1s; --cmn-delay: 0s;"></circle>
   <circle class="cmn-packet cmn-travel" r="5"
           style="offset-path: path('M376 108 H472'); --cmn-travel: 1.1s; --cmn-delay: 0.3s;"></circle>
   <circle class="cmn-packet cmn-travel" r="5"
-          style="offset-path: path('M612 108 H664'); --cmn-travel: 1.1s; --cmn-delay: 0.55s;"></circle>
+          style="offset-path: path('M612 108 H672'); --cmn-travel: 1.1s; --cmn-delay: 0.55s;"></circle>
   <circle class="cmn-packet cmn-packet--accent cmn-travel" r="5"
-          style="offset-path: path('M664 140 H300 V176'); --cmn-travel: 1.8s; --cmn-delay: 0.9s;"></circle>
+          style="offset-path: path('M708 136 V156 H306 V136'); --cmn-travel: 1.8s; --cmn-delay: 0.9s;"></circle>
   <circle class="cmn-packet cmn-travel" r="4.5"
-          style="offset-path: path('M300 204 V236 H216'); --cmn-travel: 1.6s; --cmn-delay: 1.5s;"></circle>
+          style="offset-path: path('M580 136 V204 H366'); --cmn-travel: 1.6s; --cmn-delay: 1.5s;"></circle>
   <circle class="cmn-packet cmn-packet--money cmn-travel" r="4.5"
-          style="offset-path: path('M96 236 H40 V204'); --cmn-travel: 1.6s; --cmn-delay: 2.1s;"></circle>
+          style="offset-path: path('M291 232 V252 H100 V232'); --cmn-travel: 1.6s; --cmn-delay: 2.1s;"></circle>
 
-  <!-- Labels, above everything, each on its own plate -->
-  <rect class="cmn-label-plate" x="146" y="82" width="96" height="16" rx="4"/>
-  <text class="cmn-label" x="194" y="94">key + request</text>
+  <!-- Labels, above everything, each on its own plate, at least 6 units from every node -->
+  <rect class="cmn-label-plate" x="138" y="82" width="90" height="16" rx="4"/>
+  <text class="cmn-label" x="183" y="94">key + request</text>
   <rect class="cmn-label-plate" x="386" y="82" width="78" height="16" rx="4"/>
   <text class="cmn-label" x="425" y="94">forward</text>
-  <rect class="cmn-label-plate" x="600" y="82" width="48" height="16" rx="4"/>
-  <text class="cmn-label" x="624" y="94">prompt</text>
-  <rect class="cmn-label-plate" x="404" y="150" width="120" height="16" rx="4"/>
-  <text class="cmn-label" x="464" y="162">tokens, streamed back</text>
-  <rect class="cmn-label-plate" x="228" y="218" width="126" height="16" rx="4"/>
-  <text class="cmn-label" x="291" y="230">usage event, at the end</text>
-  <rect class="cmn-label-plate" x="20" y="218" width="120" height="16" rx="4"/>
-  <text class="cmn-label" x="80" y="230">sealed window, priced</text>
+  <rect class="cmn-label-plate" x="622" y="82" width="40" height="16" rx="4"/>
+  <text class="cmn-label" x="642" y="94">prompt</text>
+  <rect class="cmn-label-plate" x="404" y="160" width="120" height="16" rx="4"/>
+  <text class="cmn-label" x="464" y="172">tokens, streamed back</text>
+  <rect class="cmn-label-plate" x="410" y="186" width="126" height="16" rx="4"/>
+  <text class="cmn-label" x="473" y="198">usage event, at the end</text>
+  <rect class="cmn-label-plate" x="135" y="256" width="120" height="16" rx="4"/>
+  <text class="cmn-label" x="195" y="268">sealed window, priced</text>
 </svg>
 </div>
 <figcaption>Steps 1 and 2 carry the request inward and step 3 asks the engine for an answer; step 4 brings the
@@ -132,7 +196,7 @@ window into a ledger entry. Only the gateway is reachable from outside the netwo
   <span><i class="is-money"></i> money moving (dashed, gold)</span>
 </div>
 
-1. **The client sends an API key and a request** to the gateway — the only service with a published port.
+1. **The client sends an API key and a request** to the gateway, the only service with a published port.
 2. **The gateway resolves the key**, checks the organization's credit flag, strips every identity header the
    client sent, and forwards the request with headers of its own.
 3. **Inference admits the request** against a rate budget and a share of the engine's slots, then asks the
@@ -146,45 +210,12 @@ window into a ledger entry. Only the gateway is reachable from outside the netwo
 Notice what is absent from that path: no database is touched while a token is being generated, and no service
 other than the gateway is reachable from outside. Those two facts shape most of the pages that follow.
 
-## Where to start
+## The system in one paragraph
 
-<div class="grid cards" markdown>
-
--   **I want the whole picture**
-
-    ---
-
-    [The shape of the system](architecture/topology.md) draws the services, the network boundary and the
-    direction every dependency points.
-
--   **I want to follow one request**
-
-    ---
-
-    [The path of a request](requests/index.md) walks a single `POST /v1/chat/completions` from the socket to
-    the last token, in five steps.
-
--   **I want to know how it stays correct**
-
-    ---
-
-    [Billing](services/billing.md) and [Metering](services/metering.md) explain how usage survives a crash and
-    is billed exactly once.
-
--   **I want the honest version**
-
-    ---
-
-    [Known gaps](reference/gaps.md) lists what is unbuilt or deliberately deferred, and why.
-
-</div>
-
-## The one-paragraph summary
-
-Ten Spring Boot services and seven shared libraries front two engines — vLLM on a GPU for the real model,
-llama.cpp on CPU for the cheap one. A customer authenticates with an API key, and every request is admitted
-against a rate budget and a share of the engine's slots before it can reach the model. While it runs, its usage
-is written to a durable stream; when it ends, that usage becomes an event, the event becomes a sealed
-five-minute window, and the window becomes a ledger entry against a prepaid balance in micro-BRL. If the
-balance runs out, a flag in Valkey turns the next request into a 402. Nothing in that sentence touches a
-prompt: the platform stores ids and counts, never content.
+Ten Spring Boot services and seven shared libraries front a model engine: vLLM on a GPU, or a simulator in
+development and CI ([ADR 0002](decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)). A customer
+authenticates with an API key, and every request is admitted against a rate budget and a share of the engine's
+slots before it can reach the model. While it runs, its usage is written to a durable stream; when it ends, that
+usage becomes an event, the event becomes a sealed five-minute window, and the window becomes a ledger entry
+against a prepaid balance in micro-BRL. If the balance runs out, a flag in Valkey turns the next request into a
+402. Nothing in that sentence touches a prompt: the platform stores ids and counts, never content.

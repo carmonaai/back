@@ -1,6 +1,6 @@
 # The path of a request
 
-One request, five steps, from the socket to the last token. This section follows a single
+One request, six steps, from the socket to the last token. This section follows a single
 `POST /v1/chat/completions` with `stream: true` all the way through, and each page is one step of it.
 
 The example request, used on every page of this section:
@@ -14,23 +14,25 @@ Content-Type: application/json
  "stream": true, "max_tokens": 256}
 ```
 
-Model `carmona/qwen3-4b` is the GPU engine in the `gpu` compose profile; `carmona/qwen3-0.6b` is the
-CPU one. Nothing on the path below depends on which of the two answers.
+Model `carmona/qwen3-4b` is served by vLLM in the `gpu` compose profile and by a simulator of it in the
+default stack. Nothing on the path below depends on which of the two answers. To send this request yourself,
+follow [Your first call](../start/first-call.md); the routes and fields a client may use are in the
+[API reference](../api/reference.md).
 
 ## What it is
 
-Five steps, run by two services, in a fixed order: the gateway checks the socket and resolves the caller,
+Six steps, run by two services, in a fixed order: the gateway checks the socket and resolves the caller,
 then inference-service admits the request, relays the engine's answer, and settles what it cost. No step can
-be skipped and none of them writes to a database.
+be skipped and none of them writes to Postgres (the last one writes a Valkey stream).
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
 <svg viewBox="0 0 760 280" role="img" aria-labelledby="rq-idx-title" aria-describedby="rq-idx-desc"
      xmlns="http://www.w3.org/2000/svg">
-  <title id="rq-idx-title">One streaming request through five steps</title>
+  <title id="rq-idx-title">One streaming request through six steps</title>
   <desc id="rq-idx-desc">A client posts a chat completion to the gateway, which assigns a request id and
   runs the socket checks; the gateway resolves the API key against Valkey and the organization's credit
-  flag; inference-service admits the request against rate buckets and in-flight caps; it calls the engine
+  flag; inference-service admits the request against rate buckets and slot leases; it calls the engine
   and relays the tokens back to the client one frame at a time; when the request ends, however it ends, the
   buckets are settled and a usage event is written to a Valkey stream.</desc>
 
@@ -158,17 +160,19 @@ request has ended — after the buckets are settled, never before.</figcaption>
 2. **The gateway resolves the key**: a checksum check with no I/O, SHA-256, one Valkey lookup, and
    auth-service only on a miss. It then refuses an inactive organization and a used-up balance.
 3. **Inference-service admits the request**: one Lua script debits the organization's three per-minute
-   buckets, then an in-flight cap decides whether the request runs now or waits.
+   buckets, then a slot lease in Valkey decides whether the request runs now or waits.
 4. **The engine is called** and its server-sent events are relayed to the client one at a time, with a
    deadline on the first token and on the silence between tokens.
 5. **The request ends — ok, in error, or cancelled** — and that outcome decides what is billed. The buckets
    are corrected with the real counts before the usage event is written.
 6. **The usage event waits in a Valkey stream** until a relay delivers it to usage-service. It carries ids
-   and token counts, never the prompt or the answer.
+   and token counts, never the prompt or the answer. From there usage-service stores it and seals a five-minute
+   window ([Metering](../services/metering.md)), and the window is priced into a ledger entry
+   ([Money](../data/money.md)).
 
 ## Why it is like this
 
-The five steps are not five services. Two services do the work, and the steps are the moments where the
+The six steps are not six services. Two services do the work, and the steps are the moments where the
 request changes hands or changes state — which is also where it can be refused.
 
 - **The socket is checked before the caller is identified.** A malformed body or a key in the query string
@@ -179,7 +183,7 @@ request changes hands or changes state — which is also where it can be refused
   nothing else. That removes the alternative — every service calling auth-service to ask who is calling.
   See [Who is calling](identity.md).
 - **Admission happens in front of the engine, in our code.** The engine's own queue would accept far more
-  than the GPU can serve and answer all of it slowly; a 429 in 9–16 ms at p95 is a better answer than a
+  than the GPU can serve and answer all of it slowly; a 429 in milliseconds is a better answer than a
   request that sits for four seconds. See [Admission](admission.md).
 - **The response is streamed, not buffered.** A relay that waits for the whole answer to forward it turns a
   250 ms first token into several seconds, and the client's own tools — an SDK, a terminal, a chat box —
@@ -190,8 +194,8 @@ request changes hands or changes state — which is also where it can be refused
 
 ## What would change it
 
-- **A second replica of inference-service** breaks the in-flight caps, because they live in one JVM's
-  memory. Sharing them comes before a second replica, not with it.
+- **A second replica of inference-service** is already allowed: the in-flight caps are slot leases in Valkey, so
+  every replica counts the same slots. Only the order of waiters is per replica.
 - **A payment rail** replaces the staff grant that tops up a balance today; the 402 on the way in stays
   where it is.
 - **A model server that does not batch** would need a batcher in Java, and there is none — see
@@ -207,7 +211,7 @@ request changes hands or changes state — which is also where it can be refused
 - [`ApiKeyAuthenticationManager.java`](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/ApiKeyAuthenticationManager.java)
   — key resolution, the 60 s cache and the credit flag.
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java)
-  — the two routes, the relay and the ending.
+  — the three routes (`/v1/models`, `/v1/models/{id}`, `/v1/chat/completions`), the relay and the ending.
 - [`Admission.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Admission.java)
   — buckets, in-flight caps and the bounded wait.
 - [`Engine.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Engine.java)

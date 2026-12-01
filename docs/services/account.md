@@ -67,25 +67,51 @@ account gone.</figcaption>
    status through unchanged, and the account stays — which is the honest answer, because deleting it would
    leave an organization with no owner at all.
 
-## Registering, and why the answer is uninformative
+## Opening an account
 
-The public face of registration is `POST /auth/register`, and it **always answers 202** — whether the email is
-new, already registered, or being registered twice at the same instant. That is enumeration resistance: the
-endpoint cannot be used to ask whether an address has an account.
+!!! warning "Public sign-up is closed by default"
+    `POST /auth/register` answers **403** with the code `registration_closed` unless the gateway runs with
+    `carmona.gateway.registration-open=true` (environment `CARMONA_GATEWAY_REGISTRATIONOPEN`, default `false`).
+    The gateway answers it itself, so account-service is not called and no mail goes out. Accounts are opened by
+    the operator through `POST /accounts/provision`, described below.
+
+When registration is open, `POST /auth/register` **answers 202 whether the email is new, already
+registered, or being registered twice at the same instant**. That is enumeration resistance: the endpoint cannot
+be used to ask whether an address has an account. It answers 400 for an invalid name, email or password, and
+503 when the mail fails.
 
 Behind it, the two cases are genuinely different, and `POST /accounts` shows it:
 
 | Case | What happens | Status |
 |---|---|---|
+| invalid name, email or password | nothing is saved | 400 |
 | new email | the account is saved and a verification email is sent in the same transaction | 201, `Location: /accounts/{id}` |
 | known email | the owner is sent a "you already have an account" email instead | 202 |
 | two at once | the loser hits the unique constraint and answers like a known email | 202 |
 | the mail server is down | `MailException` rolls the whole thing back | 503 |
 
 `POST /accounts` is not routed by the gateway: only auth-service calls it. The public 202 comes from
-`AuthResource.register`, which returns `accepted()` regardless of which of those happened. The input rules
+`AuthResource.register`, which returns `accepted()` whichever of the first three happened and passes a 400 through. The input rules
 are small and explicit: the name is 1–256 characters after stripping, the email is normalised to lower case
 and must match `^[^@\s]+@[^@\s]+\.[^@\s]+$` within 256 characters, and the password is 8–128 characters.
+
+### Provisioning, the way accounts are opened now
+
+`POST /accounts/provision` is for the operator. It takes a name, an email, the two document versions the
+customer accepted, when they accepted, and the channel, and it opens a **verified** account with no email sent
+and no usable password: the hash is Argon2id of 32 random bytes nobody sees. The customer sets a real password
+through the reset link. The same email again returns the same account id and doubles nothing. An account that
+somebody registered and never verified is taken over: it becomes verified, and the operator's name and the
+unusable password replace theirs.
+
+The acceptance is written in the same transaction, one row for `terms` and one for `privacy`, and only the
+channel `pilot_contract` is accepted. A request is refused with a fixed 400 when the name or email is invalid,
+a version is not 1 to 64 characters of letters, digits, dot, underscore and hyphen, `acceptedAt` is before
+2025-01-01 or more than five minutes ahead, or the channel is anything else. The answer never says which.
+
+`POST /accounts/lookup` answers the id of the account that owns a **verified** email, and 404 for an unknown
+and an unverified email alike. It is a POST so the address travels in the body and not in a URL that access
+logs keep. organization-service uses it to add a member by email.
 
 ## Passwords
 
@@ -135,6 +161,14 @@ So the token is consumed whatever happens next — a wrong purpose, an expired t
 leave the table unchanged and return nothing. Asking for a reset answers 202 whether the address exists or
 not, and only a known one gets mail.
 
+**A reset is throttled per account.** An account may hold at most 3 unspent reset links issued within the last
+hour (`MAX_RESETS` and `RESET_WINDOW` in `AccountService`). A fourth request still answers 202 and mails
+nothing, and a link that is spent frees its place. Requests for one account are serialized by a row lock on
+the account, so a burst cannot get past the limit; a request that cannot get the lock quickly also answers 202
+and mails nothing. The link is issued in its own short transaction and mailed after the commit, so a slow SMTP
+server never holds the row. If the send fails the link is taken back and the request answers 503. The per-IP
+bucket at the gateway comes on top of this.
+
 A successful reset does two extra things inside the same transaction: it marks the email as verified, since
 receiving the link proves the mailbox, and it calls `closeSessions` on auth-service, so every console session
 ends. If that call fails, the transaction rolls back and the link still works.
@@ -146,9 +180,11 @@ the service. Addresses and tokens are never logged.
 
 ## Export
 
-`GET /accounts/{id}/export`, self only, answers `AccountExportOut(account, organizations, exportedAt)` where
-each membership is `(id, name, status, tier, role)` — LGPD art. 18 access and portability. The organizations
-are read from organization-service's `findMine` one page of `EXPORT_PAGE` = 100 at a time.
+`GET /accounts/{id}/export`, self only, answers `AccountExportOut(account, organizations, acceptances,
+exportedAt)` where each membership is `(id, name, status, tier, role)` and each acceptance is `(document,
+version, acceptedAt, channel)` — LGPD art. 18 access and portability. The organizations are read from
+organization-service's `findMine` and the acceptances from the table, each one page of `EXPORT_PAGE` = 100 at
+a time.
 
 What the export does *not* contain is the point: no prompts, no answers, no per-request usage. The platform
 never stored them. Usage and billing rows belong to organizations and carry ids and counts.
@@ -173,14 +209,83 @@ is an account nobody can log into; leaving it behind would also occupy the addre
 
 ## What would change it
 
-- **Password resets have a per-IP throttle and no per-email one.** The gateway's anonymous bucket is 1 request
-  per second per client IP, so an attacker with many addresses can still send many reset mails to one mailbox.
-  A per-address counter is the missing half.
+- **Reset mail is limited per account and per IP, not per mailbox as a whole.** Three links an hour per
+  account is the cap, and the gateway's anonymous bucket is 1 request per second per client IP. Someone who
+  controls many accounts can still send many reset mails to one mailbox.
+- **Acceptance evidence is the operator's word.** `acceptedAt` is stated by the caller and the service keeps no
+  `recorded_at` beside it. The rows are append-only by trigger, which does not defend against the database owner.
 - **Both link lifetimes are constants**, so changing them is a code change and a redeploy of this service.
 - **The export reads organizations a page at a time.** At the 100-per-page cap that is a call per hundred
   memberships, which is fine at today's sizes and would not be at a large one.
 - **Mail is plain text over SMTP with a two-second connect timeout.** A provider that is slow to accept a
   connection makes registration answer 503 rather than delay it.
+
+## Reference
+
+### Endpoints
+
+Public means the gateway routes it. Internal-token endpoints need the `X-Internal-Token` header, and the
+gateway does not route them.
+
+| Method and path | Who calls it | Answer |
+|---|---|---|
+| `POST /accounts/verify-email` | public, no login | 204, or 400 for an unknown, used or expired token |
+| `POST /accounts/password-reset` | public, no login | 202, or 503 when the mail cannot be sent |
+| `POST /accounts/password-reset/confirm` | public, no login | 204, or 400 |
+| `GET /accounts/{id}` | public, console session, self only | 200, or 403 for another id |
+| `GET /accounts/{id}/export` | public, console session, self only | 200 with the export |
+| `DELETE /accounts/{id}` | public, console session, self only | 204, or the 409 of organization-service |
+| `POST /accounts/login` | internal token, auth-service | 200, 401 for a wrong password, 403 while unverified |
+| `POST /accounts/provision` | internal token, the operator | 200 with the id, 400 for a refused request |
+| `POST /accounts/lookup` | internal token, organization-service | 200 with the id, 404 |
+| `GET /accounts` | internal token, nobody calls it | a page of accounts, size capped at 100 |
+| `POST /accounts` | open internal, auth-service | 201, 202, 400 for invalid input, or 503 when mail fails |
+
+`POST /accounts` carries no secret: it is protected only by not being routed. The registration filter at the
+gateway is what keeps it from the public.
+
+### Tables
+
+Schema `accounts`, migrations `V2026.10.02.001` to `V2026.10.15.001`.
+
+| Table | Holds | Notes |
+|---|---|---|
+| `account` | id, name, unique email, Argon2id hash, `email_verified_at`, `created_at` | partial index `account_never_verified` on `created_at` where unverified |
+| `account_token` | SHA-256 of the link, account, purpose, `expires_at`, `created_at` | cascades with the account; index on `expires_at` |
+| `terms_acceptance` | account id, document (`terms` or `privacy`), version, `accepted_at`, channel | append-only by trigger; no foreign key, so erasure of the account leaves it |
+
+### The retention sweep
+
+`AccountRetention` runs daily at 03:41 and erases accounts that never verified their email within 7 days,
+and links past their expiry. That is LGPD art. 15 and 16: the data goes when its purpose ends. Each batch is one
+`DELETE` over rows locked with `FOR UPDATE SKIP LOCKED`, so replicas running the same minute take different
+rows. A run deletes at most `sweep-batch-size` times `sweep-max-batches` rows of each kind and logs one line
+when it deleted anything. Acceptances are not swept: they are kept as evidence on purpose.
+
+| Setting | Default | Limit |
+|---|---|---|
+| `carmona.account.unverified-retention` | `7d` | at least 24 h, the life of the verification link |
+| `carmona.account.sweep-batch-size` | 500 | 1 to 1000 |
+| `carmona.account.sweep-max-batches` | 20 | 1 to 100 |
+| `carmona.account.sweep-cron` | `0 41 3 * * *` | `-` switches the schedule off |
+
+A value outside its limit stops the service at start.
+
+### Mail in production
+
+With the profile `prod`, `MailGuard` stops the start if `CONSOLE_URL` or `CARMONA_MAIL_FROM` names localhost,
+a `.local` host or a loopback address, or if `SPRING_MAIL_HOST`, `SPRING_MAIL_USERNAME` or
+`SPRING_MAIL_PASSWORD` is blank. The message names the setting and never its value. The prod profile also
+requires STARTTLS. Without it a stack could send reset links that point at `localhost`.
+
+### Calls out, metrics and health
+
+- **organization-service**: `findMine` for the export, `removeMember` for the erasure.
+- **auth-service**: `closeSessions`, for the erasure and after a password reset.
+- Both clients have a 1 s connect and 3 s read timeout, a circuit breaker, and a bulkhead of 25 calls.
+  A 4xx from them is an answer and does not open the breaker.
+- account-service publishes no metric of its own, only the standard JVM and HTTP series on port 8081, which is
+  never published or routed. Health is at `/actuator/health` there.
 
 ## Where to look
 
@@ -189,3 +294,5 @@ is an account nobody can log into; leaving it behind would also occupy the addre
 - [AccountTokens.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/AccountTokens.java) — issue and spend, in one statement.
 - [Mailer.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/Mailer.java) — the three emails and the console links.
 - [email_flows.sql](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/resources/db/migration/V2026.10.03.001__email_flows.sql) — the token table and the verified column.
+- [First call](../start/first-call.md) — register, verify, create a key and call the API, step by step.
+- [API reference: sessions, accounts, organizations and keys](../api/reference-console.md) — these routes as a caller sees them.

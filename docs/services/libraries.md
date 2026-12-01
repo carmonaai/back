@@ -13,7 +13,8 @@ wire, so that a caller and the service implementing it compile against one defin
   <title id="lib-title">The seven contract libraries and every service that depends on them</title>
   <desc id="lib-desc">Seven libraries on the left, ten services on the right, with one line per dependency
   and no line running back from a service to a library it does not use. The only library-to-library
-  dependency is the auth contract using the account contract.</desc>
+  dependency is the auth contract using the account contract. Deployment-service and organization-service each
+  use more than their own library.</desc>
   <defs>
     <marker id="lib-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="cmn-arrow" d="M0 0 L10 5 L0 10 z"/></marker>
   </defs>
@@ -37,6 +38,11 @@ wire, so that a caller and the service implementing it compile against one defin
     <path id="lib-hop15" class="cmn-link cmn-link--flow cmn-dash" d="M380 140 H530 V294 H540" marker-end="url(#lib-arrow)"/>
     <path id="lib-hop16" class="cmn-link cmn-link--flow cmn-dash" d="M380 236 H520 V294 H540" marker-end="url(#lib-arrow)"/>
     <path id="lib-hop17" class="cmn-link cmn-link--flow cmn-dash" d="M380 268 H535 V326 H540" marker-end="url(#lib-arrow)"/>
+    <path id="lib-hop18" class="cmn-link cmn-link--flow cmn-dash" d="M380 76 H392 V166 H540" marker-end="url(#lib-arrow)"/>
+    <path id="lib-hop19" class="cmn-link cmn-link--flow cmn-dash" d="M380 108 H412 V160 H540" marker-end="url(#lib-arrow)"/>
+    <path id="lib-hop20" class="cmn-link cmn-link--flow cmn-dash" d="M380 204 H502 V170 H540" marker-end="url(#lib-arrow)"/>
+    <path id="lib-hop21" class="cmn-link cmn-link--flow cmn-dash" d="M380 140 H532 V332 H540" marker-end="url(#lib-arrow)"/>
+    <path id="lib-hop22" class="cmn-link cmn-link--flow cmn-dash" d="M380 236 H525 V320 H540" marker-end="url(#lib-arrow)"/>
   </g>
   <g class="cmn-node cmn-node--entry cmn-node--flow" id="lib-auth" aria-labelledby="lib-auth-label"><rect x="230" y="62" width="150" height="28" rx="10"/><text id="lib-auth-label" x="305" y="76">api/auth</text></g>
   <g class="cmn-node cmn-node--flow" id="lib-account" aria-labelledby="lib-account-label"><rect x="230" y="94" width="150" height="28" rx="10"/><text id="lib-account-label" x="305" y="108">api/account</text></g>
@@ -82,16 +88,19 @@ the one short edge on the left is the only place where a library uses another li
    line from a service back to a library, and no cycle anywhere in the graph.
 2. **`api/auth` is the entry point of this diagram** — the one library that itself depends on another, because
    `AuthController.whoami` returns an `AccountOut` from `api/account`.
-3. **`api/organization` has seven consumers**, the most of any library, because a membership check is needed
-   wherever an organization's data is read or written, and model-service asks whether an owner is closed.
+3. **`api/organization` has seven consumers besides its implementer**, the most of any library, because a membership
+   check is needed wherever an organization's data is read or written, and model-service and deployment-service ask
+   whether an owner is closed. organization-service in turn uses three other contracts: `api/account` to add a member by
+   email, `api/auth` to clear cached keys, and `api/billing` to open a balance.
 4. **`api/usage` and `api/billing` do not depend on each other.** Their *services* do: usage-service reads
    billing's prices to explain a charge, and billing-service reads usage's sealed windows to make one.
 5. **`gateway-service` and `inference-service` have no line at all.** Neither has a library, because no Java
    caller needs its types.
 6. **Each packet travels the line from a library to the service that implements it** — `api/auth` to
    auth-service, `api/organization` to organization-service, and so on for the other five.
-7. **`api/model` has one consumer, model-service, which implements it.** inference-service reads the registry with a client
-   and records of its own, so no line runs from `api/model` to it.
+7. **`api/model` has two users: model-service, which implements it, and deployment-service, which calls it to register
+   and retire an engine.** inference-service reads the registry with a client and records of its own, so no line runs
+   from `api/model` to it.
 
 ## Why a library exists at all
 
@@ -111,7 +120,7 @@ A library module contains:
   constructor are the same declaration;
 - **shared value types the services compute with.** `Role`, `Status` and `Tier` in `api/organization` are closed
   enums over the words the column holds. organization-service and auth-service ask a `Role` what a member may
-  do, and organization-, auth-, batch- and model-service read a status through `Status`. Only
+  do, and organization-, auth-, batch-, deployment- and model-service read a status through `Status`. Only
   organization-service reads a tier through `Tier`; batch-service, usage-service and inference-service keep
   their own set of the three tier words. `Price` is the other kind:
   billing-service bills a window with `Price.cost`, and usage-service explains that same charge to the customer
@@ -123,16 +132,17 @@ It contains no entity, no repository, no `@Service` and no `@SpringBootApplicati
 
 | Library | Interface | Records |
 |---|---|---|
-| `api/account` | `AccountController` | `AccountIn`, `AccountOut`, `AccountExportOut` (with `Membership`), `TokenIn`, `PasswordResetIn`, `PasswordResetConfirmIn` |
+| `api/account` | `AccountController` | `AccountIn`, `AccountOut`, `AccountExportOut` (with `Membership` and `Acceptance`), `TokenIn`, `PasswordResetIn`, `PasswordResetConfirmIn`, `ProvisionIn`, `AccountLookupIn`, `AccountRefOut` |
 | `api/auth` | `AuthController` | `RegisterIn`, `LoginIn`, `TokenOut`, `ApiKeyIn`, `ApiKeyCreatedOut`, `ApiKeyOut`, `ApiKeyPrincipalOut` |
-| `api/organization` | `OrganizationController` | `OrganizationIn`, `OrganizationOut`, `MemberOut`, `TenantOut`; the enums `Role`, `Status`, `Tier` |
+| `api/organization` | `OrganizationController` | `OrganizationIn`, `OrganizationOut`, `MemberIn`, `MemberOut`, `RoleIn`, `AdminIn`, `TenantOut`; the enums `Role`, `Status`, `Tier` |
 | `api/model` | `ModelController` | `ModelIn`, `ModelOut`, `ModelPage`, `ModelLive`, `ModelSpec` (with `ReplicaSpec`, `ReasoningSpec`, `LimitsSpec`, `PrefillSpec`) |
 | `api/deployment` | `DeploymentController` | `DeploymentOut`, `LoadedModelOut`, `MachineOut` |
-| `api/usage` | `UsageController` | `UsageEventIn`, `UsageWindowOut`, `UsageTotalOut`, `UsageSummaryOut` |
-| `api/billing` | `BillingController` | `GrantIn`, `BalanceOut`, `Price`, `Overshoot` |
+| `api/usage` | `UsageController` | `UsageEventIn`, `RefusalRecordIn`, `UsageWindowOut`, `UsageTotalOut`, `UsageSummaryOut`, `RequestPageOut`, `RequestRowOut`, `WindowOut` and the records inside it (`WindowTotalsOut`, `WindowBucketOut`, `PercentilesOut`, `StageOut`, `ThroughputOut`, `RefusedOut`) |
+| `api/billing` | `BillingController` | `GrantIn`, `AdjustmentIn`, `BalanceOut`, `Price`, `Overshoot` |
 
 The split between public and internal is visible in the interfaces themselves. `AuthController` carries both
-`POST /auth/login`, which the gateway routes, and `GET /api-keys/{hash}`, which is internal only;
+`POST /auth/login`, which the gateway routes, and `GET /api-keys/{hash}`, which no route reaches and the gateway
+calls itself;
 `AccountController` carries `POST /accounts`, which auth-service calls, and `POST /accounts/verify-email`,
 which the gateway routes. The library does not mark which is which — the gateway's route table does, and
 [Gateway](gateway.md) lists it.
@@ -178,12 +188,12 @@ their types.**
   to `carmona.batch.inference-url` + `/v1/chat/completions` with the `batch-line` header the gateway would
   otherwise strip. A shared interface would only get in the way of passing a body through untouched.
 - **gateway-service** is in the same position from the other side. It calls auth-service's internal
-  `GET /api-keys/{hash}` and account-service over plain HTTP, with its own `WebClient`, because a gateway filter
+  `GET /api-keys/{hash}` over plain HTTP, with its own `WebClient`, because a gateway filter
   has nothing to gain from a typed client.
 
 The rule that falls out: a library exists where a Java caller and a Java implementation share types, and
-nowhere else. Seven services, seven libraries. `api/model` is the loosest fit: its Java callers today are the tests of model-service,
-which build a Feign client from the interface so that a drift between `ModelResource` and `ModelController` fails the build.
+nowhere else. Seven services, seven libraries. `api/model` is the loosest fit: its one production caller is deployment-service, and the tests of model-service
+build a Feign client from the interface so that a drift between `ModelResource` and `ModelController` fails the build.
 inference-service, the reader of the list, does not use it: it reads the registry with a `WebClient` and records of its own
 (`RegisteredModel`), as it reads usage-service's contract with its own `UsageEvent`. The pair follows the shape of the others, so that
 the contract is written once and the compiler checks the implementer against it ([Model](model.md)).
@@ -232,13 +242,13 @@ tests `ApiKeysTest` and `ApiKeyFormatTest` pin the behaviour.
   upgrade explicit per consumer, at the cost of tracking which service is on which version.
 - **`url` placeholders are per-service configuration.** A service registry or discovery would replace them, and
   would also take away the property a test uses to point a client at a stub.
-- **A change still spans repositories.** One Git repository per module is the user's decision, and its cost
+- **A change still spans repositories.** One Git repository per module is a project decision, and its cost
   lands squarely on the contracts: the more services share a record, the more submodule pointers move together.
 
 ## Where to look
 
 - [AuthController.java](https://github.com/carmonaai/back/blob/main/api/auth/src/main/java/ai/carmona/auth/AuthController.java) — the largest contract, public and internal.
-- [OrganizationController.java](https://github.com/carmonaai/back/blob/main/api/organization/src/main/java/ai/carmona/organization/OrganizationController.java) — the six-consumer contract, in full.
+- [OrganizationController.java](https://github.com/carmonaai/back/blob/main/api/organization/src/main/java/ai/carmona/organization/OrganizationController.java) — the seven-consumer contract, in full.
 - [Price.java](https://github.com/carmonaai/back/blob/main/api/billing/src/main/java/ai/carmona/billing/Price.java) — the one type both sides of the money compute with.
 - [organization/pom.xml](https://github.com/carmonaai/back/blob/main/api/organization/pom.xml) — everything a library module is allowed to depend on.
 - [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml) — the seventeen modules the reactor builds in order.

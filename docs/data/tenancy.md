@@ -69,7 +69,7 @@ keeps one organization out of another's data — and where that separation stops
   <g class="cmn-node cmn-node--flow" id="dten-buckets" aria-labelledby="dten-buckets-label">
     <rect x="300" y="200" width="150" height="56" rx="10"/>
     <text id="dten-buckets-label" x="375" y="220">Rate buckets</text>
-    <text class="cmn-sub" x="375" y="238">rl:{org}:{model}</text>
+    <text class="cmn-sub" x="375" y="238">rl:{org:model}</text>
   </g>
 
   <circle class="cmn-packet cmn-travel" r="5"
@@ -96,7 +96,7 @@ keeps one organization out of another's data — and where that separation stops
 <figcaption>Steps 1 and 2 bring two organizations' API keys to the only public port. Step 3 is the gateway
 throwing away every identity header the clients sent and writing its own; step 4 is inference reading them and
 nothing else. Step 5 is one of the two per-tenant enforcement points a request passes — a rate bucket keyed by
-organization and model; the other is the `cache_salt` on the way to the engine. What is not separated is the
+organization and model; the other is the <code>cache_salt</code> on the way to the engine. What is not separated is the
 engine, its KV cache and the single database behind it.</figcaption>
 </figure>
 
@@ -109,17 +109,17 @@ engine, its KV cache and the single database behind it.</figcaption>
 2. **The gateway resolves each key** through `apikey:{sha256}` in Valkey, and gets back the key id, organization
    id, organization status and tier.
 3. **`IdentityHeadersFilter` strips `id-account`, `id-organization`, `id-api-key`, `tier` and `batch-line`**
-   from the incoming request, then sets them from the principal it authenticated. A client cannot forge them,
+   (and the rest of a fixed list, below) from the incoming request, then sets them from the principal it authenticated. A client cannot forge them,
    because its copies are removed before its own are written.
 4. **Inference reads those headers and nothing else.** Missing or malformed headers are a **401**
    `invalid_api_key` — a request that did not come through the gateway is refused rather than served.
-5. **The rate buckets are keyed by organization and model**: `rl:{org}:{model}:requests|input|output`. One Lua
+5. **The rate buckets are keyed by organization and model**: `rl:{org:model}:requests|input|output`. One Lua
    script refills and takes from all three atomically, with Valkey's own clock, so two organizations never
    share a budget and two replicas never multiply one.
 6. **`cache_salt` is set to the organization id** on the way to vLLM, so each tenant gets its own prefix cache
    and cannot infer another's prompt by timing a request that shares its prefix.
-7. **What is shared stays shared**: one PostgreSQL database with eight schemas, one Valkey, and one engine whose
-   KV cache holds both tenants' conversations at once.
+7. **What is shared stays shared**: one PostgreSQL database with eight schemas, one Valkey, and one engine replica whose
+   KV cache holds both tenants' conversations at once (a model may have several replicas; each has its own cache).
 
 ## What it is
 
@@ -131,7 +131,7 @@ to separate tenants is an organization id, and every place that separation is en
 
 | Header | Set from | Read by |
 |---|---|---|
-| `id-account` | the JWT subject, on console routes | account-service, and every membership check |
+| `id-account` | the JWT subject, on console routes | account, auth, organization, billing, usage and deployment services, and every membership check |
 | `id-organization` | the API key's organization, on `/v1` routes | inference-service, batch-service |
 | `id-api-key` | the API key's id | inference-service, batch-service |
 | `tier` | the organization's tier, from the key lookup | inference-service, batch-service |
@@ -140,9 +140,11 @@ Plus one internal marker, `batch-line: {batchId} {line} {batchCreatedAt}`, which
 runs a line of a batch. It carries the batch's identity and its creation instant so a re-run produces the same
 usage event — and the gateway strips it like the rest, or a client could buy answers at batch prices.
 
-`IdentityHeadersFilter` strips a longer list than it sets: the four identity headers, `batch-line`, `cookie`
-except on the two session endpoints, `forwarded`, every `x-forwarded-*`, and `traceparent`, `tracestate` and
-`baggage`. The smoke test asserts the outcome — a request carrying `id-organization: 00000000-…` and
+`IdentityHeadersFilter` strips a longer list than it sets, a fixed list of 17 names: the four identity headers,
+`batch-line`, `cookie` except on the two session endpoints, `forwarded`, five `x-forwarded-*` names (`for`,
+`host`, `proto`, `port`, `prefix`), `traceparent`, `tracestate`, `baggage`, `x-internal-token` and
+`gateway-held-ms`. The last two are the services' internal secret, which the gateway never holds, and the
+gateway's own timing header. The smoke test asserts the outcome — a request carrying `id-organization: 00000000-…` and
 `tier: enterprise` gets the caller's own tier, and `batch-line: forged` never reaches inference-service.
 
 Services trust these headers completely. That is the design, and it has a matching limit: anything that can
@@ -182,7 +184,7 @@ That is a large win for a customer sending the same system prompt repeatedly —
 request that hits the cache returns its first token measurably sooner. Without a salt, tenant B could learn
 whether tenant A had recently sent a given prefix, one request at a time.
 
-`ChatRequest.upstream()` sets `cache_salt` to `caller.organizationId()` for every vLLM model, next to the
+`ChatRequest.upstream()` sets `cache_salt` to `caller.organizationId()` for every model, next to the
 tier's `priority`. Neither field is in the request's field allowlist, so a client cannot set either; both are
 written into a fresh upstream object built from the allowlisted fields. The salt is the organization id, not a
 secret — it does not need to be one, because its job is to partition the cache, and the organization id is
@@ -198,7 +200,9 @@ time from Valkey rather than from the service, so replicas with drifting clocks 
 comes back.
 
 Inside one tier, the per-organization in-flight cap (`max-in-flight`: trial 2, standard 4, enterprise 16) is
-what stops one organization filling its tier's share of the engine. Ordering between *waiting* organizations is
+what stops one organization filling its tier's share of the engine. It is a lease in Valkey,
+`lease:{model}:org:{org}`, one for each request in flight, so every inference replica counts the same
+organization together. Ordering between *waiting* organizations is
 the virtual token counter — the organization with the lowest tokens served-plus-reserved goes first. That is
 fairness, not isolation: no organization can be starved and none can monopolise, but two organizations on the
 same tier have exactly the same rights.
@@ -208,15 +212,17 @@ same tier have exactly the same rights.
 - **One database.** Eight schemas, one PostgreSQL instance, one application role. Isolation between tenants is
   `WHERE organization_id = ?` in the read paths plus the membership checks above — no row-level security policy
   and no per-tenant role.
-- **One engine.** vLLM serves both organizations from one KV cache and one queue. `cache_salt` partitions the
+- **One engine replica.** vLLM serves both organizations from one KV cache and one queue, for each replica of a model. `cache_salt` partitions the
   prefix cache; priority and the tier caps decide who runs first. Neither is a hard boundary.
-- **One Valkey.** Buckets, flags and the usage stream are keyed by organization, but a single instance holds
-  them, with no per-tenant database or ACL.
+- **One Valkey.** Buckets, leases, flags and the usage stream are keyed by organization, but a single instance
+  holds them, with no per-tenant database or ACL.
 - **The network is the trust boundary.** `id-organization` is trusted because only the gateway is reachable
   from outside. A shared network or a second published port makes the headers forgeable.
 - **A revoked key, a closed or suspended organization and a changed tier reach the gateway at once, unless a delete
-  fails.** auth-service deletes the `apikey:{sha256}` entries in those cases; a failed delete, or a lookup that races
-  it, leaves the old entry to live out its 60 s TTL. Bounded and named, not zero.
+  fails.** auth-service deletes the `apikey:{sha256}` entries in those cases. For a change of an organization's status or
+  tier, organization-service asks it twice, before and after the commit, and answers **503** `cache_eviction_failed` if the second
+  call fails (the change is saved). A delete that failed, or a lookup that raced it, leaves the old entry to live out its 60 s TTL.
+  Bounded and named, not zero.
 - **Batch lines keep the batch's identity**, not the caller's, so a key revoked after a batch was created does
   not stop it. Only credit is checked per line, in `Admission`.
 
@@ -238,8 +244,9 @@ per console request, and console requests do not touch the GPU.
 
 - **A second database or a shared one.** Row-level security policies per organization, or a database per
   tenant, is the upgrade path once hosting is decided.
-- **A second inference-service replica.** The in-flight caps and virtual token counters live in one JVM, so two
-  replicas would each admit up to the tier cap. Shared counters come first.
+- **Fairness across inference replicas.** The in-flight caps are shared leases, but the virtual token counters
+  that order the waiting organizations live in each inference JVM, so two replicas order their own queues
+  alone.
 - **Any new route that takes an organization id and does not check membership.** `usage-service` and
   `billing-service` both do; nothing framework-level enforces it — only the pattern and the tests.
 - **A network between services that is not trusted.** mTLS or signed identity headers replace "the network is

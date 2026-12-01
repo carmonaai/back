@@ -117,10 +117,15 @@ blunt version, internal only, and it is called when the account is erased and wh
 | list | `GET /organizations/{organization}/api-keys` | any member | 200, paged (`size` capped at 100) |
 | rotate | `POST /organizations/{organization}/api-keys/{id}/rotate` | owner, admin | 201, the new secret once |
 | revoke | `DELETE /organizations/{organization}/api-keys/{id}` | owner, admin | 204 |
-| resolve | `GET /api-keys/{hash}` | internal only | 200 with ids, status, tier, expiry |
+| resolve | `GET /api-keys/{hash}` | the gateway, no secret | 200 with ids, status, tier, expiry |
+| evict the cache | `DELETE /api-keys/cache/organizations/{organization}` | organization-service, internal token | 204, also when the organization has no keys |
 
 The key format lives in `ApiKeys`: the prefix, 43 base62 characters (256 random bits), and a 6-character
-base62 CRC32 of those 43. Only the SHA-256 is stored, in `secret_hash`, which is `UNIQUE` — and the last four
+base62 CRC32 of those 43. The prefix is `carmona.keys.prefix`: `cmn_test_` in development and `cmn_live_` in
+production, where `application-prod.yaml` sets it, and the service refuses to start with a prefix that is not
+`cmn_<word>_`. The gateway accepts the prefixes in `carmona.gateway.key-prefixes`: both in development, only
+`cmn_live_` in production, so a `cmn_test_` key gets a 401 there. The two settings must name the same prefix, and
+no code checks that across services. Only the SHA-256 is stored, in `secret_hash`, which is `UNIQUE` — and the last four
 characters are kept as a `hint` so a customer can tell two keys apart in a list without either being
 recoverable. The secret is returned exactly once, on create and on rotate, with `Cache-Control: no-store`.
 
@@ -155,8 +160,12 @@ sequenceDiagram
 4. The new key is issued through the same `create` path, keeping the old key's expiry.
 5. The new secret is in that one response and nowhere else; the response is `no-store`.
 
-Revoking deletes the gateway's cache entry directly (`apikey:{secretHash}`), which is why a revocation takes
-effect at once, bar the two cases listed under *What would change it*. An expiry needs no delete: it travels in the cached value, and the gateway compares it with
+Revoking deletes the gateway's cache entry directly (`apikey:{secretHash}`), and does it twice. The first delete
+runs before the commit, so a Valkey failure fails closed: the exception rolls the transaction back, the key
+stays live and a rotation issues nothing. The second runs after the commit, because a lookup that still read
+the key as active in between would cache it again. That one cannot fail the call, since the commit is done and
+a rotation's new secret exists only in the response. A revocation therefore takes effect at once, bar the two
+cases listed under *What would change it*. An expiry needs no delete: it travels in the cached value, and the gateway compares it with
 the clock on every request.
 
 ## Why it is like this
@@ -192,8 +201,70 @@ integration with them, and the 50-key cap is a property of the tenant.
 - **A revoked key can still work for up to 60 seconds in two rare cases.** The delete after the commit fails (the
   call still succeeds and logs a warning), or a lookup that read the key before the commit caches it again after
   the delete. Either way the entry lives out its 60-second TTL.
-- **Password reset has a per-IP throttle and no per-email one**, so nothing stops many reset mails to one
-  address from many addresses.
+- **Two settings must agree.** The prefix auth-service mints and the prefix the gateway accepts are set in two
+  places. A production stack that mints `cmn_test_` keys would hand customers keys the gateway refuses.
+
+## Reference
+
+### Endpoints
+
+Public means the gateway routes it. Internal-token endpoints need the `X-Internal-Token` header and are not
+routed. Open internal endpoints carry no secret, and are protected only by not being routed.
+
+| Method and path | Kind | Answer |
+|---|---|---|
+| `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401, or 403 while unverified |
+| `POST /auth/register` | public, anonymous, **403 by default** | 202 when `registration-open` is true (400 for invalid input, 503 when the mail fails), else 403 `registration_closed` |
+| `POST /auth/refresh` | public, the cookie | 200 with a new token and cookie, or 401 |
+| `POST /auth/logout` | public, the cookie | 204, cookie expired |
+| `GET /auth/whoami` | public, console session | the account's `AccountOut`, read from account-service |
+| `GET /auth/jwks` | open internal | the public key set the gateway verifies tokens with |
+| `GET /api-keys/{hash}` | open internal | the key's organization, status, tier and expiry |
+| `DELETE /auth/sessions/accounts/{idAccount}` | internal token | every session of the account ends |
+| `DELETE /api-keys/cache/organizations/{organization}` | internal token | 204 |
+| `POST`, `GET`, `DELETE /organizations/{organization}/api-keys...` | public, console session | the table under API keys |
+
+The four `POST /auth/...` session endpoints are guarded at the gateway by `OriginFilter`: a request that sends an
+`Origin` header must send a console origin (`carmona.console.origins`, from `CONSOLE_ORIGINS`), or it gets a 403.
+A request with no `Origin` is not a browser and passes.
+
+The refusals of the API-key endpoints carry a stable `code` in the body:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_name` | the name is not 1 to 64 characters |
+| 400 | `invalid_expires_at` | `expiresAt` is not in the future |
+| 400 | `invalid_page` | `page` below 0 or `size` below 1 |
+| 400 | `invalid_request` | any other malformed request |
+| 403 | `manager_required` | the caller is a member but not an owner or admin |
+| 404 | none | the caller is not a member, or the key is not in the organization |
+| 409 | `organization_not_active` | the organization is not `active` |
+| 409 | `key_limit_reached` | the organization already has 50 live keys |
+
+### Tables
+
+Schema `auth`, migrations `V2026.10.03.001` to `V2026.10.05.001`.
+
+| Table | Holds | Notes |
+|---|---|---|
+| `api_key` | id, organization, name, 4-character hint, `secret_hash` (unique), `created_at`, `revoked_at`, `expires_at` | index on the organization |
+| `session` | id, account, `token_hash`, `created_at`, `last_used_at`, `expires_at` | index on the account |
+
+### Jobs, settings and calls
+
+| Item | Value | Where |
+|---|---|---|
+| session sweep | daily at 03:23, deletes sessions past the idle or the absolute limit | `SessionService` |
+| idle and absolute limits | 7 and 30 days, constants | `SessionService` |
+| access token life | 15 minutes, constant | `JwtService` |
+| `carmona.jwt.private-key` | base64 PKCS#8 DER, from `JWT_PRIVATE_KEY` | `application.yaml` |
+| `carmona.keys.prefix` | `cmn_test_`, and `cmn_live_` under the `prod` profile | `application.yaml`, `application-prod.yaml` |
+| API-key cache at the gateway | 60 seconds, misses included | `ApiKeyAuthenticationManager` |
+
+auth-service calls account-service (the credential check, `findById`, `create`) and organization-service
+(`member`, `tenant`), each with a 1 s connect and 3 s read timeout, a circuit breaker and a bulkhead of 25. A 4xx
+from them passes through, and anything else answers a bare 503. It deletes cache entries in Valkey with a 1 s
+timeout. It publishes no metric of its own; the standard JVM and HTTP series are on the management port 8081.
 
 ## Where to look
 
@@ -202,3 +273,5 @@ integration with them, and the 50-key cap is a property of the tenant.
 - [SessionService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/SessionService.java) — the rotation, the reuse check and the idle and absolute limits; `AuthResource` builds the `Set-Cookie` from what it returns.
 - [ApiKeyService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/ApiKeyService.java) — the cap, the expiry rule and the transactional rotate.
 - [ApiKeys.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/ApiKeys.java) — the key's shape, mirrored by the gateway.
+- [First call](../start/first-call.md) — create a key and use it, step by step.
+- [API reference: sessions, accounts, organizations and keys](../api/reference-console.md) — these routes as a caller sees them.

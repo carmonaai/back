@@ -1,336 +1,207 @@
 # CI and shipping
 
-Work reaches `main` through pull requests against seventeen repositories, and one GitHub Actions workflow in
-`back` decides whether any of them is shippable: it fetches the private modules, builds and tests everything,
-starts the stack and runs the smoke test against it. This page is that workflow, the token it needs, and the
-order the merges have to happen in.
+Two GitHub Actions workflows live in `back`. `ci` proves the code: it builds every module, starts the whole stack and
+runs the smoke test. `docs` builds this site and publishes it. This page says what each one does, step by step, what the
+credentials and repository settings are, and the order in which repositories have to be merged. It describes the files as
+they are today; the files win if they disagree.
 
-<figure class="cmn-figure">
-<div class="cmn-flow" markdown="0">
-<svg viewBox="0 0 760 280" role="img" aria-labelledby="dci-title" aria-describedby="dci-desc"
-     xmlns="http://www.w3.org/2000/svg">
-  <title id="dci-title">The workflow, and the merge order it depends on</title>
-  <desc id="dci-desc">The upper lane is the merge order: a library repository is merged first, then the
-  service that depends on it, then the commit in back that points at both. CARMONAI_TOKEN is a read-only
-  fine-grained token for the seventeen private module repositories. The lower lane is the workflow: checkout,
-  fetch the modules with that token, check that the copies agree, build and test with Maven, write a fresh environment file, start the
-  stack with compose, and run the smoke test.</desc>
+| Workflow | File | Runs on | Does |
+|---|---|---|---|
+| `ci` | `.github/workflows/ci.yaml` | every pull request, and every push to `main`, except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt` | builds, tests, starts the stack, runs `smoke.sh` |
+| `docs` | `.github/workflows/docs.yaml` | a push to `main` or a pull request that changes the docs, and a manual run | builds the site with `--strict` and checks it against the code; a push or a manual run deploys it to GitHub Pages, a pull request does not |
 
-  <defs>
-    <marker id="dci-arrow-flow" viewBox="0 0 10 10" refX="9" refY="5"
-            markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path class="cmn-arrow" d="M0 0 L10 5 L0 10 z"/>
-    </marker>
-  </defs>
+## The `ci` workflow
 
-  <!-- Hops in reading order: 1-2 the merge order, 3-4 how the two lanes connect,
-       5-8 the workflow itself. -->
-  <g id="dci-hops">
-    <path id="dci-hop1" class="cmn-link cmn-link--flow cmn-dash"
-          d="M136 80 H156" marker-end="url(#dci-arrow-flow)"/>
-    <path id="dci-hop2" class="cmn-link cmn-link--flow cmn-dash"
-          d="M276 80 H296" marker-end="url(#dci-arrow-flow)"/>
-    <path id="dci-hop3" class="cmn-link cmn-link--flow"
-          d="M336 108 V120 H71 V176" marker-end="url(#dci-arrow-flow)"/>
-    <path id="dci-hop4" class="cmn-link cmn-link--flow"
-          d="M520 108 V150 H286 V176" marker-end="url(#dci-arrow-flow)"/>
-    <path id="dci-hop5" class="cmn-link cmn-link--flow cmn-dash"
-          d="M126 204 H156" marker-end="url(#dci-arrow-flow)"/>
-    <path id="dci-hop6" class="cmn-link cmn-link--flow cmn-dash"
-          d="M296 204 H326" marker-end="url(#dci-arrow-flow)"/>
-    <path id="dci-hop7" class="cmn-link cmn-link--flow cmn-dash"
-          d="M456 204 H486" marker-end="url(#dci-arrow-flow)"/>
-    <path id="dci-hop8" class="cmn-link cmn-link--flow cmn-dash"
-          d="M606 204 H636" marker-end="url(#dci-arrow-flow)"/>
-  </g>
+One job, `build`, on `ubuntu-latest` (Docker is preinstalled and Testcontainers needs a Linux runner), with a
+30-minute limit and `permissions: contents: read`: the workflow only ever reads. The comment at the top of the file
+states what it is for: a broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it.
+`push` and `pull_request` both ignore changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt`, so a prose-only
+change does not spend the minutes of Testcontainers to prove that no Java changed. The job sets
+`COMPOSE_FILE: compose.yaml:compose.minio.yaml`, so every compose command in it uses both files.
 
-  <g class="cmn-node cmn-node--entry cmn-node--soft" id="dci-library" aria-labelledby="dci-library-label">
-    <rect x="16" y="52" width="120" height="56" rx="10"/>
-    <text id="dci-library-label" x="76" y="72">Library repo</text>
-    <text class="cmn-sub" x="76" y="90">the contract</text>
-  </g>
+There are 15 steps. The first column is the step's name in the Actions log.
 
-  <g class="cmn-node cmn-node--soft" id="dci-service" aria-labelledby="dci-service-label">
-    <rect x="156" y="52" width="120" height="56" rx="10"/>
-    <text id="dci-service-label" x="216" y="72">Service repo</text>
-    <text class="cmn-sub" x="216" y="90">the service</text>
-  </g>
+| # | Step | What it runs | If it fails |
+|---|---|---|---|
+| 1 | checkout | `actions/checkout@v7`, with `persist-credentials: false`, clones `back` with the default token | |
+| 2 | Fetch the modules | asks the GitHub API about every repository in `.gitmodules`, then `git submodule update --init --recursive` | [the token](#the-token-for-the-modules) cannot read a repository |
+| 3 | Check the copies agree | `bash docker/check-copies.sh`, then `bash docker/check-copies-guards.sh` | a copy of the internal-secret guard or a shared spelling drifted |
+| 4 | Check the docs agree with the code | `bash docker/check-docs.sh`, then `bash docker/check-docs-guards.sh` | a number, a name or a link on a page no longer matches the code: [the docs check](#the-docs-check) |
+| 5 | Check the rules, their tests and the dashboards | `bash docker/check-prometheus.sh`, then `bash docker/check-dashboards.sh` | an alert rule, its test or a dashboard is wrong |
+| 6 | setup-java | `actions/setup-java@v6`, Temurin 25, `cache: maven` | |
+| 7 | Build and test | `mvn -B verify` | a compile error or a failed test |
+| 8 | Generate docker/.env | writes 12 keys with fresh random values | |
+| 9 | Create the internal secret | `bash init-secrets.sh` in `docker/` | |
+| 10 | Build the simulated engine | clones `llm-d-inference-sim` at tag `v0.11.4`, then `docker/sim/build.sh` | the source is not exactly that tag |
+| 11 | Check the simulated engine | `bash docker/check-sim-disconnect.sh` | the patched simulator does not stop for a client that hung up |
+| 12 | Start the stack | `docker compose up -d --build --wait` in `docker/` | a container did not become healthy |
+| 13 | Smoke test | `bash smoke.sh` in `docker/` | a check failed: read the first `FAIL` |
+| 14 | Service logs | `docker compose logs --no-color`, only if a step failed after the stack was started | |
+| 15 | Stop the stack | `docker compose down -v`, always, if the stack was started | |
 
-  <g class="cmn-node cmn-node--flow" id="dci-back" aria-labelledby="dci-back-label">
-    <rect x="296" y="52" width="140" height="56" rx="10"/>
-    <text id="dci-back-label" x="366" y="72">back (pointer)</text>
-    <text class="cmn-sub" x="366" y="90">the submodule SHAs</text>
-  </g>
+[Troubleshooting](troubleshooting.md) has a symptom, a cause and a fix for each failure above.
+[Run it on your machine](../start/run-locally.md) is steps 2 to 13 for a laptop.
 
-  <g class="cmn-node cmn-node--accent" id="dci-token" aria-labelledby="dci-token-label">
-    <rect x="496" y="52" width="190" height="56" rx="10"/>
-    <text id="dci-token-label" x="591" y="72">CARMONAI_TOKEN</text>
-    <text class="cmn-sub" x="591" y="90">Contents: read, 15 repos</text>
-  </g>
+### The token for the modules
 
-  <g class="cmn-node cmn-node--flow" id="dci-checkout" aria-labelledby="dci-checkout-label">
-    <rect x="16" y="176" width="110" height="56" rx="10"/>
-    <text id="dci-checkout-label" x="71" y="196">checkout</text>
-    <text class="cmn-sub" x="71" y="214">v7, no creds</text>
-  </g>
+`back` holds 18 git submodules: the 17 Maven modules under `api/`, and `bench/`, the benchmark kit. They are private
+repositories, and `GITHUB_TOKEN`, the token Actions issues, is scoped to the repository the workflow runs in, so it cannot
+read a sibling. `CARMONAI_TOKEN` is a fine-grained token with `Contents: read-only` on the module repositories and on
+`bench`, and not on `back`. CI does not build or run `bench`, but `git submodule update` visits it like the others.
 
-  <g class="cmn-node cmn-node--flow" id="dci-fetch" aria-labelledby="dci-fetch-label">
-    <rect x="156" y="176" width="140" height="56" rx="10"/>
-    <text id="dci-fetch-label" x="226" y="196">fetch modules</text>
-    <text class="cmn-sub" x="226" y="214">fail fast, then init</text>
-  </g>
-
-  <g class="cmn-node cmn-node--flow" id="dci-verify" aria-labelledby="dci-verify-label">
-    <rect x="326" y="176" width="130" height="56" rx="10"/>
-    <text id="dci-verify-label" x="391" y="196">mvn -B verify</text>
-    <text class="cmn-sub" x="391" y="214">after copies check</text>
-  </g>
-
-  <g class="cmn-node cmn-node--flow" id="dci-compose" aria-labelledby="dci-compose-label">
-    <rect x="486" y="176" width="120" height="56" rx="10"/>
-    <text id="dci-compose-label" x="546" y="196">compose up</text>
-    <text class="cmn-sub" x="546" y="214">fresh .env</text>
-  </g>
-
-  <g class="cmn-node cmn-node--flow" id="dci-smoke" aria-labelledby="dci-smoke-label">
-    <rect x="636" y="176" width="110" height="56" rx="10"/>
-    <text id="dci-smoke-label" x="691" y="196">smoke.sh</text>
-    <text class="cmn-sub" x="691" y="214">end to end</text>
-  </g>
-
-  <!-- Payloads -->
-  <circle class="cmn-packet cmn-travel" r="5"
-          style="offset-path: path('M136 80 H156'); --cmn-travel: 0.4s; --cmn-delay: 0s;"></circle>
-  <circle class="cmn-packet cmn-travel" r="5"
-          style="offset-path: path('M276 80 H296'); --cmn-travel: 0.4s; --cmn-delay: 0.1s;"></circle>
-  <circle class="cmn-packet cmn-travel" r="4.5"
-          style="offset-path: path('M336 108 V120 H71 V176'); --cmn-travel: 1.6s; --cmn-delay: 0.35s;"></circle>
-  <circle class="cmn-packet cmn-travel" r="4.5"
-          style="offset-path: path('M520 108 V150 H286 V176'); --cmn-travel: 1.6s; --cmn-delay: 0.6s;"></circle>
-  <circle class="cmn-packet cmn-travel" r="4.5"
-          style="offset-path: path('M126 204 H156'); --cmn-travel: 0.4s; --cmn-delay: 0.9s;"></circle>
-  <circle class="cmn-packet cmn-travel" r="4.5"
-          style="offset-path: path('M296 204 H326'); --cmn-travel: 0.4s; --cmn-delay: 1s;"></circle>
-  <circle class="cmn-packet cmn-travel" r="4.5"
-          style="offset-path: path('M456 204 H486'); --cmn-travel: 0.4s; --cmn-delay: 1.1s;"></circle>
-  <circle class="cmn-packet cmn-travel" r="4.5"
-          style="offset-path: path('M606 204 H636'); --cmn-travel: 0.4s; --cmn-delay: 1.2s;"></circle>
-
-  <!-- Labels -->
-  <rect class="cmn-label-plate" x="110" y="34" width="74" height="16" rx="4"/>
-  <text class="cmn-label" x="147" y="46">depends on</text>
-  <rect class="cmn-label-plate" x="248" y="34" width="76" height="16" rx="4"/>
-  <text class="cmn-label" x="286" y="46">points at</text>
-  <rect class="cmn-label-plate" x="110" y="112" width="150" height="16" rx="4"/>
-  <text class="cmn-label" x="185" y="124">CI reads the pointers</text>
-  <rect class="cmn-label-plate" x="528" y="110" width="150" height="16" rx="4"/>
-  <text class="cmn-label" x="603" y="122">CARMONAI_TOKEN</text>
-  <rect class="cmn-label-plate" x="114" y="158" width="54" height="16" rx="4"/>
-  <text class="cmn-label" x="141" y="170">modules</text>
-  <rect class="cmn-label-plate" x="291" y="158" width="40" height="16" rx="4"/>
-  <text class="cmn-label" x="311" y="170">tests</text>
-  <rect class="cmn-label-plate" x="451" y="158" width="40" height="16" rx="4"/>
-  <text class="cmn-label" x="471" y="170">stack</text>
-  <rect class="cmn-label-plate" x="601" y="158" width="40" height="16" rx="4"/>
-  <text class="cmn-label" x="621" y="170">smoke</text>
-</svg>
-</div>
-<figcaption>The upper lane is the merge order and the token, not a workflow. A library repository is merged
-before the service that depends on it, and the commit in `back` that points at both is merged last — which is
-what step 3 shows CI doing: reading the pointers. Step 4 is the one credential the workflow needs, a
-fine-grained token with `Contents: read` on the seventeen module repositories. The lower lane is the workflow
-in order: checkout without credentials, fetch the modules, check the copies, build and test, write a fresh `.env`, start the
-stack, run the smoke test.</figcaption>
-</figure>
-
-<div class="cmn-legend">
-  <span><i class="is-flow"></i> a step, or a merge, in order (solid)</span>
-  <span><i class="is-accent"></i> a credential (teal outline)</span>
-</div>
-
-1. **A library repository is merged first.** It holds the `XController` Feign interface and the `In`/`Out`
-   records that both the service and its callers compile against.
-2. **Then the service repository**, which depends on that library at `${project.version}`.
-3. **Then the commit in `back`** that moves the submodule pointers. CI's `git submodule update` reads exactly
-   those SHAs, so a pointer merged before its target exists makes a fresh clone unbuildable.
-4. **`CARMONAI_TOKEN` is the read credential** for the seventeen private module repositories —
-   `Contents: read-only`, on the module repos and not on `back`.
-5. **`actions/checkout@v7` with `persist-credentials: false`** clones `back` with the default `GITHUB_TOKEN`,
-   which cannot read the siblings; the fetch step then checks access module by module before initialising.
-6. **`mvn -B verify`** on Temurin 25, after `bash docker/check-copies.sh` and the step that runs `docker/check-prometheus.sh` and `docker/check-dashboards.sh` (the alert rules' tests and the dashboards, [Observability](observability.md#what-checks-the-rules-and-the-dashboards)) have passed, builds all seventeen modules in dependency order and runs the unit tests
-   and the Testcontainers integration tests.
-7. **A generated `.env`, `docker compose up -d --build --wait` and `bash smoke.sh`** — the same three commands
-   this page's sibling tells a person to run, on the CPU engine, with fresh secrets.
-
-## What it is
-
-One workflow, `.github/workflows/ci.yaml`, triggered on every pull request and on every push to `main`. It runs
-on `ubuntu-latest` (Docker is preinstalled and Testcontainers needs a Linux runner), has a 30-minute timeout,
-and declares `permissions: contents: read` — the workflow itself only ever reads. The comment at the top states
-its purpose in terms of what it catches: *a broken migration, a Resource/Feign mismatch or a security
-regression in the smoke test fails it.* Those are the three failure modes that are invisible in a code review
-and obvious in a running stack.
-
-One step between the fetch and the build, `bash docker/check-copies.sh` and then `bash docker/check-copies-guards.sh`,
-keeps the copies equal. The guard of the internal endpoints (`InternalToken`) is copied into five services, because a
-library holds a contract and no behaviour, and a few names are spelled in two or more services (the secret header, the
-API key alphabet and prefix, the Valkey keys `apikey:` and `no_credit:`, the identity headers, the model id shape).
-The first script reads source files only (no JDK, no Docker) and fails, naming the file, when a copy differs or a
-spelling moves, so drift shows in seconds and not as a 401 in the smoke test. The second breaks one thing at a time in
-a scratch copy and shows that each check fails on it.
-
-## Fetching the modules needs a token
-
-`back` holds seventeen git submodules under `api/`, one Git repository per module. They are private, and
-`GITHUB_TOKEN` — the token Actions issues automatically — is scoped to the repository the workflow runs in. It
-cannot read a sibling, so `git submodule update --init --recursive` would fail on the first module.
-`CARMONAI_TOKEN` is a fine-grained personal access token with `Contents: read-only`, granted on the module
-repositories and not on `back`; read-only is the whole permission set.
-
-The step does the access check before it does the clone: it walks every `url` in `.gitmodules`, asks the API for
-each repository, and exits with a `::error::` annotation naming the repository if the answer is not 200.
+Step 2 does the access check before it clones. It walks every `url` in `.gitmodules`, asks the API for each repository, prints
+the status code, and stops with `CARMONAI_TOKEN cannot read <repository> (HTTP <code>)` for the first one that does not
+answer 200:
 
 ```bash
 for repo in $(git config -f .gitmodules --get-regexp '\.url$' | sed -E 's#.*github\.com/(.*)\.git$#\1#'); do
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$repo")
+  echo "$repo: $code"
   [ "$code" = 200 ] || { echo "::error::CARMONAI_TOKEN cannot read $repo (HTTP $code)"; exit 1; }
 done
 ```
 
-A module added to `back` but not to the token's repository list fails here, in about a second, instead of
-minutes later inside a Maven resolution error that says nothing about permissions. That is not hypothetical:
-adding a module is a documented step in the `carmona-new-service` skill precisely because the token has to be
-updated by hand. The clone rewrites the URL rather than passing credentials per command —
-`git config --global url."https://x-access-token:${TOKEN}@github.com/carmonaai/".insteadOf
-"https://github.com/carmonaai/"`, then `git submodule update --init --recursive`, then
-`git config --global --remove-section` on the same key — because `git -c` settings do not reliably reach the
-`git submodule` child processes. Removing it immediately keeps the token out of any later `git config --list`.
+A module added to `back` but not to the token's list fails here, in about a second, instead of minutes later inside a Maven
+error that says nothing about permissions. Adding a repository to the token's list is done in the token's settings on GitHub,
+not in this repository ([Add a service](add-a-service.md#1-the-two-repositories) says when a new module needs this). The clone then rewrites the URL globally,
+`git config --global url."https://x-access-token:${TOKEN}@github.com/carmonaai/".insteadOf "https://github.com/carmonaai/"`,
+runs `git submodule update --init --recursive`, and removes the rewrite with `git config --global --remove-section` on the same key.
+A global setting is used because `git -c` settings may not reach the submodule child processes; removing it at once keeps
+the token out of any later `git config --list`.
 
-`bench`, the benchmark kit for the rented GPU days, is a sixteenth submodule at the root of `back` (`bench/`, its own
-private repository `carmonaai/bench`). CI does not build or run it, but the walk above and `git submodule update`
-visit it like the others, so `CARMONAI_TOKEN` needs `Contents: read-only` on `carmonaai/bench` too; until the
-token is granted it, the fetch step fails with `CARMONAI_TOKEN cannot read carmonaai/bench (HTTP 404)`.
+### The copies check
 
-The two newest module repositories are `carmonaai/model` and `carmonaai/model-service`, the model registry. They are modules like the
-others, so the token needs `Contents: read-only` on both: a token made before they existed does not list them, and the fetch step
-then fails, in about a second, with `CARMONAI_TOKEN cannot read carmonaai/model (HTTP 404)`. Adding a repository to the token's list is
-done in the token's settings on GitHub, not in this repository.
+A library holds a contract and no behaviour, so the guard of the internal endpoints (`InternalToken`) is copied into six
+services, and a few names are spelled in two or more services: the secret header, the API-key alphabet and prefix, the Valkey
+keys, the identity headers and the model id shape. `check-copies.sh` reads source files only, with no JDK and no Docker, and
+fails naming the file when a copy differs or a spelling moved, so drift shows in seconds and not as a 401 in the smoke test.
+`check-copies-guards.sh` breaks one thing at a time in a scratch copy and shows that each check fails on it.
 
-## Build, test, and start the stack
+### The docs check
 
-`actions/setup-java@v6` installs Temurin **25** with `cache: maven`, then `mvn -B verify` runs. Temurin 25 is
-the LTS the project targets and the same JDK the runtime images use; `verify` builds the seventeen modules in
-the order the aggregator's `pom.xml` declares, runs the unit tests on branchy logic, and runs one Testcontainers
-integration test per database service against a pinned Postgres image. There is no `mvn install` and no package
-registry — each service resolves its library from the reactor in the same run.
+The pages state numbers and names that the code owns: how many modules, services and alert rules there are, the API-key prefixes, the
+body caps, the rate limits, the `Retry-After` of a refusal, the names of the alerts. `check-docs.sh` reads each of them from the
+code (a yaml file, a Java constant, `.gitmodules`, the compose file, the rules file) and looks for it on the page that states it,
+never the other way round, so a change in the code that leaves a page behind fails here and not in a review. It checks five things:
 
-The workflow then runs `docker compose up -d --build --wait` and `bash smoke.sh`, both with
-`working-directory: docker`. `--wait` is what makes the next step meaningful: `smoke.sh` immediately issues real
-requests through `localhost:8080`. CI runs the CPU engine — GitHub's runners have no GPU — so `smoke.sh` uses
-its defaults, `MODEL=carmona/qwen3-0.6b ENGINE=llama`. A *Service logs* step then runs only on
-`failure() && steps.stack.outcome != 'skipped'`, and a *Stop the stack* step runs `docker compose down -v` on
-`always()` under the same condition.
+1. every link of the form `.../blob/main/<path>` or `.../tree/main/<path>` that points into this repository finds its path in the checkout;
+2. every alert of `docker/prometheus/rules.yml` is a row and a heading of [Alerts](alerts.md), and every row names a rule;
+3. the counts (modules, services, libraries, compose services, alerts, groups, recording rules) are the ones the code has, on the pages that state them, in digits or in words;
+4. a short list of values that were wrong once, each read from the code and required on the row that states it: the key prefixes, the batch file retention, the two body caps of the gateway, its rate limits, the requests per minute and the calls in flight of each tier, and the `Retry-After` of its refusals;
+5. every page of `docs/` except `docs/internals/` is in the `nav` of `mkdocs.yml`.
 
-## A generated environment file, every run
+The modules are private. In the `ci` workflow they are checked out and everything runs. In the `docs` workflow they are not, so the script prints
+`modules not checked out: the checks that read module code are skipped` and runs the rest: the links outside `api/`, the alerts, the counts and the
+nav. That is the only run a docs-only change gets, because `ci` ignores those changes. `API_DIR` points the script at another checkout of the modules.
+`check-docs-guards.sh` copies the repository and the modules to a scratch folder, makes one break at a time (a dead link, an alert missing from the page,
+a wrong count, a wrong prefix, a page missing from the nav, among others) and shows that the check fails on each one and passes on the untouched copy.
 
-Before the stack starts, the workflow writes `docker/.env` with seven freshly generated secrets — `DB_NAME`,
-`DB_USER`, `DB_PASSWORD`, `VALKEY_PASSWORD`, `ENGINE_API_KEY`, `JWT_PRIVATE_KEY` (from
-`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | grep -v -- ----- | tr -d '\r\n'`) and
-`GRAFANA_ADMIN_PASSWORD`. They exist for one run on an ephemeral runner and are never stored.
+### The rules and the dashboards
 
-**The seventh key was missing until it was noticed here, and CI would have failed without it.**
-`docker/compose.yaml` gained the observability stack after this workflow was last touched, and its `grafana`
-service reads `${GRAFANA_ADMIN_PASSWORD:?set in .env}`. With only six keys written, `docker compose up` stops
-at variable interpolation — *"GRAFANA_ADMIN_PASSWORD: set in .env"* — before a single container starts. The
-repair is the one line that is now in the workflow, matching `docker/.env.example`. This is worth remembering
-as a failure mode rather than a fixed bug: **adding a service that requires a new variable silently breaks
-every environment that generates its own `.env`**, and the compose assertion (`:?`) is what turns that into an
-immediate, readable failure instead of a service that starts with an empty password.
+`check-prometheus.sh` runs `promtool` in the pinned Prometheus image on the config, the rules and `rules.test.yml`, and checks
+that the replicated jobs are discovered by DNS. `check-dashboards.sh` checks the three dashboard files: valid JSON, unique ids,
+every expression parsed by `promtool`, and every `carmona_` metric they name found in the Java source, which is why the modules
+must be fetched first. Neither needs the stack or a `.env`. [Observability](observability.md#what-checks-the-rules-and-the-dashboards)
+says what they prove.
 
-`VLLM_API_KEY` is deliberately *not* generated: only `compose.gpu.yaml` reads it, and CI does not use that
-overlay.
+### The generated environment file
 
-## Starting the stack and running the smoke test
+Step 8 writes `docker/.env` with 12 keys, each fresh on every run and stored nowhere: `DB_NAME`, `DB_USER`, `DB_PASSWORD`,
+`VALKEY_PASSWORD`, `ENGINE_API_KEY`, `JWT_PRIVATE_KEY`, `GRAFANA_ADMIN_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`,
+`STORAGE_BUCKET`, `STORAGE_ACCESS_KEY` and `STORAGE_SECRET_KEY`. The last five are for the MinIO overlay that the batch section
+of `smoke.sh` needs. `VLLM_API_KEY` is not written, because only `compose.gpu.yaml` reads it and CI does not use that overlay.
 
-The workflow then runs `docker compose up -d --build --wait` and `bash smoke.sh`, both with
-`working-directory: docker`. `--wait` is what makes the next step meaningful: `smoke.sh` immediately issues
-real requests through `localhost:8080`. CI runs the CPU engine — GitHub's runners have no GPU — so `smoke.sh`
-uses its defaults, `MODEL=carmona/qwen3-0.6b ENGINE=llama`. A *Service logs* step then runs only on
-`failure() && steps.stack.outcome != 'skipped'`, and a *Stop the stack* step runs `docker compose down -v` on
-`always()` under the same condition, so the volumes go with it.
+This list has been wrong before, and the failure is the one to remember. `compose.yaml` read `GRAFANA_ADMIN_PASSWORD` for a
+while before the workflow wrote it, and `docker compose up` stopped at variable interpolation, with the message
+`set in .env`, before a single container started. Every variable of the compose files is read as `${NAME:?set in .env}`, so
+**a new variable in a compose file that the workflow does not write breaks the stack step for everyone.** The message is
+readable; the cure is one line in step 8.
+
+### The simulated engine
+
+The default engine is not a model. It is upstream's `llm-d-inference-sim` v0.11.4 plus two patches in `docker/sim/`, built into
+a local image that compose never pulls (`pull_policy: never`). Step 10 clones the tag with `--depth 1` into the runner's temp
+folder and passes it to `build.sh` as `SIM_SRC`. `build.sh` hashes the Go sources and refuses any tree that is not exactly
+`v0.11.4`. Step 11 is the patches' own live check: a hang-up stops the generation, usage arrives on every chunk, and the
+timing report appears with its flag and not without it. The simulator's Go tests (`SIM_TEST=1`) are too long for CI and are not run there.
+
+### Starting the stack and the smoke test
+
+Steps 12 and 13 run in `docker/`. `--wait` is what makes the smoke test meaningful: `smoke.sh` sends real requests through
+`localhost:8080` at once. GitHub's runners have no GPU, so the smoke test uses its defaults, `MODEL=carmona/qwen3-4b` and
+`ENGINE=sim`. Step 14 runs only when something failed after the stack started, and step 15 runs
+`docker compose down -v` even then, so the volumes go with the containers and no run inherits another's state.
+
+## The `docs` workflow
+
+`docs.yaml` publishes this site with GitHub's Pages artifact flow: configure, upload, deploy. It does not use
+`mkdocs gh-deploy`. The reason is in the file: commits pushed by a workflow with the default token do not trigger a Pages
+build, so pushing to a `gh-pages` branch from the workflow would publish nothing. The artifact flow deploys the site directly,
+with no second branch and no push.
+
+- **Triggers.** A push to `main` or a pull request that touches `docs/**`, `mkdocs.yml`, `requirements.txt` or the workflow file, and
+  `workflow_dispatch`, so the site can be rebuilt from the Actions tab without an empty commit. A pull request builds and checks and
+  publishes nothing: the Pages steps and the `deploy` job skip on that event, so a broken link in a pull request fails before the merge.
+- **Permissions.** `contents: read`, `pages: write` and `id-token: write`. The last is the token that `deploy-pages` trades for a
+  deployment. Anything not listed is `none`, which is why `contents: read` is written out.
+- **Concurrency.** Group `pages`, `cancel-in-progress: false`: one deployment at a time, and one in flight is never cancelled,
+  because a half-deployed site is a broken site. A pull request has a group of its own, so its run never replaces a deployment that is waiting.
+- **Job `build`.** `actions/checkout@v4` with `fetch-depth: 0`, `actions/setup-python@v5` on Python 3.12 with the pip cache,
+  `pip install -r requirements.txt`, `bash docker/check-docs.sh` ([the docs check](#the-docs-check), without the modules),
+  `actions/configure-pages@v5`, `mkdocs build --strict`, then `actions/upload-pages-artifact@v3` with the folder `site`. `fetch-depth: 0` is not optional: the
+  `git-revision-date-localized` plugin dates every page from its last commit, and a shallow clone has no history to read.
+  `--strict` turns a broken internal link, an unknown anchor or a page missing from the navigation into a failure.
+- **Job `deploy`.** Needs `build`, skips on a pull request, runs in the environment `github-pages` and calls `actions/deploy-pages@v4`.
+- **One repository setting.** *Settings, Pages, Build and deployment, Source* must be **GitHub Actions**. Nothing in the file can
+  set it. The other choice, *Deploy from a branch*, is what `gh-deploy` is for, and the two are mutually exclusive.
+
+`requirements.txt` pins `mkdocs`, `mkdocs-material`, `mkdocs-minify-plugin` and
+`mkdocs-git-revision-date-localized-plugin` to exact versions, so the site builds the same on a laptop and in CI. To check a
+change before you push it, install them and run the command CI runs, `mkdocs build --strict`, with the full git history present.
 
 ## The merge order
 
-Ordering across repositories is the one thing a green workflow cannot prove: each repository's CI passes on
-its own branch while the combination is still broken.
+Ordering across repositories is the one thing a green workflow cannot prove: each repository can pass on its own branch while
+the combination is still broken.
 
-1. **The library repository** (`api/account`, `api/auth`, `api/organization`, `api/usage`, `api/billing`) — it
-   is what the service compiles against.
-2. **The service repository** (`api/account-service`, and so on) — it depends on the library at
-   `${project.version}`.
-3. **`back`'s pointer commit** — the submodule gitlinks. Nothing else in `back` changes when a module changes;
-   the whole repository is an aggregator `pom.xml`, `docker/`, `.github/` and seventeen pointers.
+1. **The library repository** (`api/account`, `api/auth`, `api/organization`, `api/model`, `api/deployment`, `api/usage`,
+   `api/billing`) comes first. It is the contract the service and its callers compile against.
+2. **The service repository** (`api/account-service`, and so on) comes second. It depends on the library at `${project.version}`.
+   `inference-service`, `batch-service` and `gateway-service` have no library.
+3. **The pointer commit in `back`** comes last. It moves the submodule pointers, and nothing else in `back` has to change when a
+   module does.
 
-The reason is mechanical. `git submodule update` checks out the exact commit a pointer names, and Maven
-resolves `ai.carmona:account:1.0.0` from the reactor. A `back` pointer naming a service commit whose library
-commit is not merged yet gives a fresh clone that cannot build, even though every repository is green on its
-own — and the failure appears in CI, not in the PR that caused it. The user's rule sits on top: never push to
-`main`, open a pull request, and merge only when the user says merge.
-
-## The docs workflow
-
-`.github/workflows/docs.yaml` publishes this site, separately and independently of the code workflow. It
-triggers on a push to `main` touching `docs/**`, `mkdocs.yml`, `requirements.txt` or the workflow itself, and
-on `workflow_dispatch` so the site can be rebuilt from the Actions tab without an empty commit. Its
-`concurrency` group is `docs` with `cancel-in-progress: false` — cancelling a `gh-deploy` halfway leaves a
-half-pushed `gh-pages` branch, which is a broken site rather than a slow one.
-
-The job checks out with `fetch-depth: 0`, installs Python 3.12 and `requirements.txt`, runs
-`mkdocs build --strict`, and publishes with `mkdocs gh-deploy --force`. `fetch-depth: 0` is not optional: the
-`git-revision-date-localized` plugin dates every page from its last commit, and a shallow clone has no history
-to read. `--strict` turns a broken internal link, an unknown anchor or a missing nav page into a failure, so a
-page cannot silently disappear from the published site.
-
-Two repository settings are needed and neither is in the file, which the workflow's own header says:
-**Settings → Actions → General → Workflow permissions** must be *Read and write*, or the push to `gh-pages` is
-refused, and **Settings → Pages → Source** must be *Deploy from a branch*, branch `gh-pages`, folder `/`.
+The reason is mechanical. The fetch step checks out the exact commit a pointer names, and Maven resolves the libraries from the reactor
+of the same run: there is no `mvn install` and no package registry. A pointer that names a service commit whose library commit
+is not merged yet gives a fresh clone that cannot build, even though every repository is green on its own, and the failure
+appears in CI of `back`, not in the pull request that caused it.
 
 ## Why it is like this
 
-**One workflow, not one per module.** Seventeen repositories with seventeen workflows would be seventeen places to
-keep a Java version in step. The integration test is what actually needs to run, and only `back` can run it —
-it is the only repository that sees all seventeen modules at once.
+**One workflow, not one per module.** 17 modules with 17 workflows would be 17 places to keep a Java version in step. The
+integration test that matters needs all the modules at once, and only `back` sees them all.
 
-**The full stack, on every pull request.** Starting sixteen containers and running about 800 lines of smoke test
-takes minutes, and it is the only check that catches a broken migration, a route predicate that no longer
-matches its path, or a filter that stopped stripping a header.
+**The full stack on every pull request.** Starting the stack and running `smoke.sh` takes minutes. It is the only check that
+catches a broken migration, a route predicate that no longer matches its path, or a filter that stopped stripping a header.
 
-**Fresh secrets rather than repository secrets, and `persist-credentials: false`.** Nothing pins CI to a
-credential that has to be rotated, no run inherits another run's state, and the one long-lived secret is a read
-token that cannot write anything.
+**Fresh secrets, and `persist-credentials: false`.** No run depends on a stored secret that has to be rotated, no run inherits another
+run's state, and the one long-lived secret is a read-only token.
 
 ## What would change it
 
-- **Any new service that requires a variable.** The `GRAFANA_ADMIN_PASSWORD` omission above is the worked
-  example: the workflow generates its own `.env`, so a variable added to `compose.yaml` and not to that block
-  breaks the stack step for everyone. A check that compares the variables compose interpolates against the
-  ones the workflow writes would catch it at the source.
-- **A published library.** Services resolve their library from the reactor, which is why the merge order is
-  strict. A package registry would make a pointer commit independently buildable, at the cost of a publishing
-  step — the plan rejected GitHub Packages because cross-repo reads need a classic token.
-- **GPU coverage in CI.** GitHub's runners have no GPU, so `bench.sh` and `batch-bench.sh` are not run there.
-- **A second person.** `CARMONAI_TOKEN` is one person's fine-grained token; a GitHub App installation token
-  would not expire with their account.
+- **A variable check.** The generated `.env` and the compose files agree by hand. A check that compares the variables compose
+  interpolates with the ones step 8 writes would catch the failure above at the source.
+- **A published library.** Libraries resolve from the reactor, which is why the merge order is strict. A package registry would
+  make a pointer commit buildable on its own, at the cost of a publishing step.
+- **GPU coverage.** The runners have no GPU, so `bench.sh` and `batch-bench.sh` do not run in CI.
+- **A token that does not belong to one account.** `CARMONAI_TOKEN` is a fine-grained token, so it belongs to the account that made it
+  and stops working with it. A GitHub App installation token would not.
 
 ## Where to look
 
-- [ci.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/ci.yaml) — the whole workflow, 125
-  lines, including the generated `.env` this page flags.
-- [docs.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/docs.yaml) — the site build and
-  the two repository settings it needs.
-- [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml) — the seventeen modules in dependency order,
-  which is the merge order written down.
-- [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules) — the repositories the token has to
-  be able to read.
-- [smoke.sh](https://github.com/carmonaai/back/blob/main/docker/smoke.sh) — what the workflow is actually
-  asserting, in about 600 lines.
+- [ci.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/ci.yaml): the whole `ci` workflow.
+- [docs.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/docs.yaml): the site build and its one setting.
+- [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 17 modules in dependency order, the order the reactor builds them in.
+- [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules): the 18 repositories the token must read.
+- [check-docs.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs.sh) and [check-docs-guards.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs-guards.sh): the docs check and the proof that it can fail.
+- [smoke.sh](https://github.com/carmonaai/back/blob/main/docker/smoke.sh): what step 13 asserts.

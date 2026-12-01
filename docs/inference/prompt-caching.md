@@ -128,21 +128,20 @@ tokens were read back.</figcaption>
    names, and retrieved snippets that differ per turn. Nothing per-request above the shared part.
 4. **One organization, one model name, one `cache_salt` per cache.** The platform sets the salt from the
    organization, so every API key of one organization shares one cache, and two organizations do not share one,
-   even for an identical prompt. A model name is one engine, and a second name is a second, cold cache. The
-   same happens when the alias `carmona/chat-standard` moves to another backing model, which is announced in
-   advance.
+   even for an identical prompt. A model name is the id of one registry entry, which is one engine, and a
+   second name is a second, cold cache. There is no alias: a name does not move to another backing model.
 5. **Check it.** Send the same request twice and read `usage.prompt_tokens_details.cached_tokens` on the
    second; a streaming request must send `stream_options.include_usage` to receive it. Then change one line at
    the start of the prompt and one at the end and compare. On a standard prefix cache the start loses almost
    everything and the end almost nothing; whether this engine does the same on a hybrid model is not yet
-   measured `[UNVERIFIED]`, and [What Day A settles](#what-day-a-settles) says what each outcome would mean. The
+   measured `[UNVERIFIED]`, and [what the first measured run settles](prompt-caching-measurement.md) says what each outcome would mean. The
    cache is best effort: it is empty after an engine restart, old blocks are evicted under memory pressure,
-   and the first request after the daily GPU window opens is cold by design (the
+   and the first request after an engine start is cold (the
    [runbook](../operations/running.md) warms it with the customer's own prefix).
 6. **A change anywhere in the prompt invalidates the cache at least from the first changed block to the end.** Only full
    blocks are cached, so the last partial block of a prompt is always computed ([vLLM design page][vllm]). Our
    block size is **not yet measured** `[UNVERIFIED]`: about 1,056 tokens is expected for Qwen3.6 from reading
-   vLLM's source, and a Day A probe reads the real figure.
+   vLLM's source, and a probe of the first measured run reads the real figure.
 
 [vllm]: https://docs.vllm.ai/en/latest/design/prefix_caching/
 [recipe]: https://recipes.vllm.ai/Qwen/Qwen3.6-35B-A3B
@@ -152,11 +151,12 @@ layers keep a fixed-size recurrent state instead of per-token keys and values, a
 model is off by default and called experimental by [vLLM's own recipe for this model][recipe] `[DOC]` (read
 2026-10-24: "currently experimental in "align" mode"). So **whether the cache works on this model at all, and
 how it behaves for a change in the middle of a prompt, are not yet measured** `[UNVERIFIED]`. The six rules
-hold either way: they are what any prefix cache needs. See [What Day A settles](#what-day-a-settles).
+hold either way: they are what any prefix cache needs. See [what the first measured run settles](prompt-caching-measurement.md).
 
 ## A worked example
 
-The same clinic prompt twice, abbreviated, with the same tools and the same history. In both, the history keeps
+The same clinic prompt twice, abbreviated, with the same tools and the same history. The model name
+`carmona/chat-standard` is a placeholder: use the id of an entry in your model list (`GET /v1/models`). In both, the history keeps
 its old timestamps, stored as they were sent. In the first, everything that repeats is on top and everything
 that varies is in the last turn.
 
@@ -210,8 +210,7 @@ the tokens plus extras such as LoRA ids, multimodal hashes and the cache salt ([
 
 **Money.** Cached input is priced apart. `Price.cost` charges `(input − cached) × input price + cached × cached
 input price + output × output price`, where cached tokens are a subset of the input, and rounds once per window
-([Money](../data/money.md)). The only prices seeded today are placeholders for the two prototype models (0.25
-against 0.50 BRL per million for a cached against an input token of `carmona/qwen3-4b`). They say nothing about
+([Money](../data/money.md)). The only prices seeded today are placeholders for the two prototype models, and they say nothing about
 the commercial price card, which is set separately and which this page does not quote.
 
 **Time.** A cold 32,000-token prompt takes seconds of prefill on the target card, at a prefill speed that is
@@ -233,7 +232,7 @@ which is the number that shows the operator what the layout is worth. A customer
 | `carmona_engine_prefix_cache_hit_ratio` | the engine's own hit ratio per scrape, from its counters | exists in `Metrics` |
 | `carmona_inference_prompt_cache_tokens_total{model,mode,result}` | prompt tokens served from the cache (`hit`) and the rest (`miss`) | exists |
 | Recording rules `prompt_cache:hit_ratio_15m`, `prompt_cache:hit_ratio_30m`, `prompt_cache:tokens_rate_15m`, `prompt_cache:tokens_30m` | the hit ratio over 15 and 30 minutes, and the measured-token rate and count behind it, per `model` and `mode` | exists |
-| Alert `PromptCacheHitRatioLow` | the 30-minute hit ratio is under 0.30 with real traffic behind it; informational; what to do when it fires is in [Metering what runs](../operations/observability.md#the-prometheus-and-grafana-stack) | exists |
+| Alert `PromptCacheHitRatioLow` | the 30-minute hit ratio is under 0.30 with real traffic behind it; informational; what to do when it fires is in [Alerts](../operations/alerts.md#promptcachehitratiolow) | exists |
 
 The counter is added once per engine run, and only when the engine's final usage chunk was seen and the prompt was
 not empty: that chunk is the only one that carries `cached_tokens`, so a request cut before it would count as
@@ -241,7 +240,7 @@ a miss for lack of news and bias the ratio down. It does not replace `carmona_in
 stays the billing count, estimates included. The hit ratio is `sum(rate(...{result="hit"})) /
 sum(rate(...))`. The series appears with the first measured request, and the rules and the alert stay silent
 while it does not exist, when traffic is below a floor, when no prompt token was measured in the last 5 minutes,
-and when the engine contract check says prefix caching is off. The 0.30 threshold and the floor are placeholders that Day A tunes. The rules are in
+and when the engine contract check says prefix caching is off. The 0.30 threshold and the floor are placeholders that the first measured run tunes. The rules are in
 [`rules.yml`](https://github.com/carmonaai/back/blob/main/docker/prometheus/rules.yml). Metrics carry `model`
 and `mode` only, never an organization, so this is a fleet number; one customer's ratio is read from its usage
 events. If the engine's own ratio is high and the request-level one is near zero, check that the engine runs
@@ -263,51 +262,17 @@ with `--enable-prompt-tokens-details` `[INFER]`.
 
 - **Promise a hit ratio.** There is no minimum, no latency promise for a cached request, and a hit still waits
   for its queue and for the tokens after the match.
-- **Keep the cache across restarts.** The cache lives in the engine's GPU memory. A restart empties it, the
-  daily window destroys the card, and the first request of the day is cold. Eviction is least recently used,
+- **Keep the cache across restarts.** The cache lives in the engine's GPU memory. A restart, or any stop of the engine, empties it, and the first request after the engine starts is cold. Eviction is least recently used,
   under memory pressure ([vLLM design page][vllm]); we promise no minimum lifetime.
 - **Show where a prompt first differs from the last one.** A diagnostic for that is planned, behind a measured
   trigger, and not built.
 
-## What Day A settles
+## What is still to be measured
 
-Day A is the first measured day on the rented card, run from `bench/RUNBOOK-DAY-A.md`. Three probes run in the
-step where prefix caching is on, and each prints a verdict.
-
-| Probe | Verdict | What changes on this page |
-|---|---|---|
-| `bench/workload/probe_prefix_divergence.py`: change one place at 1, 10, 50, 90 and 99 percent of a 32k prefix | `exact_prefix` | nothing; the cost of a change is everything after its block |
-| | `all_or_nothing` | rule 3 becomes absolute: per-request text inside the shared part costs all of it |
-| | `early_bust` | a change loses more than the blocks after it; the measured loss replaces "from the first changed block" |
-| | `no_cache` | the contract still holds for any engine, but this page's cost and capacity claims lose their premise |
-| `bench/workload/probe_burst_cold.py`: 8 identical cold 32k requests at once | `computed_n_times` | add burst advice: send one request, wait for its first token, then send the rest |
-| | `partial` | burst advice only if the probe's `single_flight_priming` answer is `yes`; otherwise none |
-| | `deduplicated` | no burst advice |
-| `bench/perf/probe_decode_roofline.py`: decode speed at 1 to 32 streams | `kernel_path_suspect`, `memory_bound_as_modelled`, `above_model` | nothing in the layout; it says whether the decode ceiling used to size a card can be trusted |
-
-The divergence probe also estimates the block size of rule 6. The probes print the verdict words above.
-
-## What the hit ratio is worth
-
-A card that serves long prompts spends its time on prefill, so how many such requests it can take scales as
-1 / (1 − hit ratio): every token read back is a token not computed. The table is that arithmetic and nothing
-else.
-
-| Prompt cache hit ratio | Share of the prompt still computed | Prefill capacity, against hit ratio 0 |
-|---|---|---|
-| 0 | 100% | 1x |
-| 0.4 | 60% | 1.7x |
-| 0.6 | 40% | 2.5x |
-| 0.9 | 10% | 10x |
-| 0.97 | 3% | 33x |
-
-**This is an upper bound from prefill alone, pending Day A.** The hit ratios are unmeasured on this engine, and
-if the cache does not work on this model the ratio is 0 and the first row applies. The table also leaves out
-the limits that bite first in the top rows: peak simultaneity, cold-start bursts, the time decode takes, and
-above all the cache's own memory, which holds only a limited number of long prefixes at once. Past that number
-old prefixes are evicted, the hit ratio falls, and the top rows are out of reach. The layout on this page
-decides which row a customer is on; it does not lift those limits. Figures for a particular card are not
-published here.
+Two things on this page rest on a first run against a real GPU engine that has not happened yet: how the cache
+behaves when a prompt changes in the middle, and what a hit ratio is worth. Both are on
+[Prompt caching: what the first measured run settles](prompt-caching-measurement.md), with the probes and what each
+verdict would change here.
 
 ## Why it is like this
 
@@ -326,14 +291,14 @@ that [Tenancy](../data/tenancy.md) closes.
 
 ## What would change it
 
-- **The Day A verdicts**, above. They are the only open facts on this page.
+- **The verdicts of the first measured run**, on [their own page](prompt-caching-measurement.md). They are the only open facts here.
 - **A second engine replica.** The cache belongs to one replica, so requests of one prompt family would have to
   reach the same one or each replica warms its own copy. There is no prefix-aware routing yet
-  ([Routing responses](routing.md)).
+  ([Which replicas may take work](replicas.md)).
 - **A customer under about 80 percent in the first month** would justify the diagnostic of where a prompt first
   differs.
 - **A cache that survives restarts** is not built: a cold long prefill is seconds of GPU `[UNVERIFIED]`, so
-  losing the cache at each window start costs one slow answer, not money. Active prefixes that no longer fit in
+  losing the cache at each engine start costs one slow answer, not money. Active prefixes that no longer fit in
   the cache's memory, or restarts that cost customers more than one slow request a day, would reopen it.
 
 ## Where to look

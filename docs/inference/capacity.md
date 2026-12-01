@@ -116,8 +116,8 @@ the model is completely full.</figcaption>
    refused.
 5. **Trial is refused at every moment on this chart.** That is not an accident of the example: with a ceiling
    of `C/2` = 2, trial is only ever admitted while the model is nearly idle.
-6. **A refusal is immediate for the tiers that do not pay.** Trial, flex and batch get their 429 in 9–16 ms at
-   p95; standard and enterprise may wait 1.5 s for a slot first.
+6. **A refusal is immediate for the tiers that do not pay.** Trial, flex and batch get their 429 without
+   waiting (9–16 ms at p95 in the bench before the Valkey leases); standard and enterprise may wait 1.5 s for a slot first.
 
 ## The numbers, and where they came from
 
@@ -128,76 +128,83 @@ the model is completely full.</figcaption>
 | 4 | 157 | 801 ms | 100% |
 | 8 | 159 | 4,033 ms | 10% |
 
-Measured with `vllm bench serve` against the RTX 3050 6 GB, one model, through the gateway. The reading is
+Measured with `vllm bench serve` against one consumer GPU, one model, through the gateway. The reading is
 blunt: throughput stops improving between four and eight, and everything the eighth request adds is waiting.
 So `C = 4` — the highest concurrency that still holds goodput at 100% — and `q = 2`, a queue just deep enough
 to absorb the gap between two steps without letting the wait run away. Both are written into
 `application-gpu.yaml` as `slots: 4` and `queue: 2`, and the enterprise ceiling is `C + q = 6`.
 
 With three tiers running at once, the exit check came out at enterprise goodput 98%, TTFT p95 253–351 ms,
-TPOT p95 22 ms, and trial refused in 9–16 ms at p95.
+TPOT p95 22 ms, and trial refused in 9–16 ms at p95 (from the first GPU bench, run when the in-flight caps were still in
+memory; the Valkey leases came after it and have not been benched).
 
 **What is per model.** `slots`, `queue` and the KV budget were always per model, and per replica. A model with
 another window or other hardware has its own `C` and `q`, and its entry no longer starts without them: `slots`,
-`queue`, `context-window` and `max-output` are required, with no default. Since round AM the limits of a tier, the
+`queue`, `context-window` and `max-output` are required, with no default. The limits of a tier, the
 timeouts and the prefill allowance can be per model too, each falling back to the global key. A model's
 `tiers.<tier>` replaces that tier's per-minute budgets and `max-in-flight` for that model alone; the tier's
 ceiling is still the global fraction of that model's own `C` and `q`. No number on this page is a number for any
-other model: [Adding a model](../services/inference.md#adding-a-model) says what to set for one that has not been
+other model: [Adding a model](../services/inference-add-a-model.md) says what to set for one that has not been
 benched, and what to measure before it serves customers.
 
 ## Why it is like this
 
 **The tier ceiling is a threshold on the whole model, not a reserved block.** `tierCap(model, tier)` is
-compared against the model's total in-flight count, so "trial 0.5·C" means *trial may enter while the model is
+compared against the model's total in-flight count, summed over every replica's leases in Valkey (the sorted sets
+`lease:{<model id>}:<replica number>`; [why leases](../decisions/0001-slot-leases-in-shared-store.md)), so "trial 0.5·C" means *trial may enter while the model is
 below half of C* — not *trial owns half the slots*. The effect is the one that matters: enterprise always has
 somewhere to go, because everything below it stops being admitted before enterprise does. The cost is that
 trial traffic is served only in the model's quiet moments, which is exactly what a trial tier is for.
 
 **`C` is a measurement, not a decision.** It is the highest concurrency that kept goodput at 100% on this GPU,
-and the comment in `application-gpu.yaml` says so. Reading it off a spec sheet — "6 GB, so six requests" —
-would have produced a number that makes the eighth request wait four seconds for a token.
+and the comment in `application-gpu.yaml` says so. Reading it off a spec sheet would give a number that the engine may not sustain. As an example with round numbers, not a
+measurement: a card with 8 GB "so eight requests" could be set to 8, while goodput holds at 100% only up to 4, and
+every request above 4 waits for its first token.
 
 **`q` is headroom, not a queue we run.** `queue: 2` is never something the service sends to the engine by
 itself: it is added to `C` to make the enterprise ceiling of six, and it is part of the slack the reconciler
-allows when it compares token counts. The waiting it permits happens inside the engine, whose own queue
-(`--max-num-queued-reqs 8`) is deeper than the service's number. A deeper service ceiling would only move the
-wait into a place the client cannot see.
+allows when it compares token counts. The waiting it permits happens inside the engine, whose own limit
+(`--max-num-queued-reqs 6`, which counts running and waiting requests) is the same six. A deeper service ceiling
+would only move the wait into a place the client cannot see.
 
 **The enterprise ceiling deliberately exceeds `C`.** Six against `--max-num-seqs 4` means an enterprise
 request can be admitted into the engine's own queue, where it waits a step or two rather than getting a 429.
 That is the trade enterprise is paid for: a little waiting instead of a refusal.
 
-**The per-organization cap is the second line, and today it never fires.** `max-in-flight` is 2, 4 and 16 for
-the three tiers, and the tier ceiling is checked first: for `carmona/qwen3-4b` the ceilings are 2, 3 and 6.
-Since every organization cap is at or above its tier's ceiling, no organization can reach its own cap while
-the tier ceiling is doing the work. It is a limit waiting for a bigger engine, and it is worth saying so
-rather than implying it is load-bearing.
+**The per-organization cap is the second line, and on this model's numbers it does not fire.** `max-in-flight`
+is 2, 4 and 16 for the three tiers, and the tier ceiling is checked first: for `carmona/qwen3-4b` the ceilings
+are 2, 3 and 6. Since every organization cap is at or above its tier's ceiling, no organization can reach its own
+cap while the tier ceiling is doing the work. On a model with more slots the ceilings rise above the cap and it
+starts to bind, so it is a limit waiting for a bigger engine and not one that carries load today.
 
 **Flex is a lane, not a tier.** `service_tier: "flex"` takes the same ceiling as a batch line — half the model
 — keeps the organization's own rate buckets, and runs at priority 30 behind every interactive tier. It is
-priced at half the sync rate and refused with `resource_unavailable` when there is no spare capacity. The
-deal is explicit: cheap, and first to be shed.
+billed in its own mode with its own price rows, and refused with `resource_unavailable` when there is no spare
+capacity. The deal is explicit: cheaper, and first to be shed. The price rows are data, not code, so the ratio to
+the sync price is not fixed on this page.
 
 **A refusal is cheap and it says when to come back.** All three refusals — buckets, tier ceiling,
-organization cap — carry `retry-after` in whole seconds and `retry-after-ms` with the exact figure, so an SDK
-that honours the millisecond header does not back off by a second for a wait of 40 ms.
+organization cap — carry `retry-after` in whole seconds (at least 1) and `retry-after-ms`. A bucket refusal
+gives the exact figure, so an SDK that honours the millisecond header does not back off by a second for a wait of
+40 ms. A refusal for capacity tells 1000 ms ([admission](../requests/admission.md#what-admission-answers)).
 
 ## What would change it
 
-- **The in-flight counters are one JVM's memory.** A second replica of inference-service would double every
-  ceiling on this page, because each replica would count only its own requests. Shared counters come before
-  a second replica, not with it.
-- **The engine's queue is looser than the service's `q`.** `compose.gpu.yaml` starts vLLM with
-  `--max-num-queued-reqs 8` while `application-gpu.yaml` declares `queue: 2`. The service's ceiling is the one
-  that binds, so nothing is wrong today — but they are two numbers describing one queue and they should
-  agree.
-- **Every number here comes from a laptop's consumer GPU.** They size the prototype's caps and prove the
+- **The in-flight counters are slot leases in Valkey, shared by every replica.** A second replica of
+  inference-service does not double a ceiling. If Valkey does not answer, each replica admits its slots divided by
+  `expected-replicas`, so a wrong `expected-replicas` is the number to check when the ceilings look off in an
+  outage.
+- **The engine's limit and the service's must agree.** `compose.gpu.yaml` starts vLLM with
+  `--max-num-queued-reqs 6`, which is the `slots` 4 plus the `queue` 2 of `application-gpu.yaml`. A change to
+  one of them without the other puts two numbers on one queue.
+- **Every number here comes from one consumer GPU.** They size the prototype's caps and prove the
   pipeline. A production `C` has to be re-measured on the hardware that will serve customers.
 - **The virtual token counter is in-process.** It orders waiters within one replica; across replicas the
-  equivalent is DRR or flow control in a router, which does not exist here.
+  equivalent is DRR or flow control in a router, which does not exist here. The leases keep the ceilings fleet-wide,
+  but the order of waiters is per replica.
 - **`metrics` reports the ceiling per tier** as `carmona_inference_capacity`, so a dashboard can show how
-  close each tier is to its line — but only for the replica that served the request.
+  close each tier is to its line. The in-flight gauge of a replica counts the leases that replica holds, so the
+  fleet's figure is the sum over its replicas.
 
 ## Where to look
 
@@ -212,5 +219,5 @@ that honours the millisecond header does not back off by a second for a wait of 
 - [`Metrics.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Metrics.java)
   — the in-flight gauge and the capacity gauge a dashboard reads.
 
-**Back to:** [Batching and response routing](batching.md) for why one model serves four requests at once at
-all, and [Routing responses](routing.md) for what happens to a stream while it waits.
+**Back to:** [Why there is no batcher in Java](batching.md) for why one model serves four requests at once at
+all, and [How a token finds its client](routing.md) for what happens to a stream while it waits.

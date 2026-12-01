@@ -140,17 +140,18 @@ is minted on the way in, the log line is written on the way out.</figcaption>
 3. **The URL must not carry a credential.** A query string matching `cmn_`, `key` or `token` (case
    insensitive) is refused with 400 `credentials_in_url`.
 4. **A POST must state its size.** No `Content-Length` is 411 `length_required`; more than the cap is 413
-   `request_too_large`: 4 MB (`carmona.gateway.request-body.max-size`) for every `/v1` request, 32 MB
-   (`chat-max-size`) for `POST /v1/chat/completions` only. The same filter that would have streamed a chunked
+   `request_too_large`: 4 MB (`carmona.gateway.request-body.max-size`) for every `/v1` request except a chat POST, 32 MB
+   (`chat-max-size`) for `POST /v1/chat/completions`. The values are in the [configuration reference](../operations/configuration.md#gateway-service). The same filter that would have streamed a chunked
    body cannot be trusted to stop one, which is why the length is required rather than measured.
 5. **It passes, and the key is resolved** by the API-key security chain — [step 2](identity.md) — and the
    gateway forwards the request to inference-service without the `Authorization` header.
 6. **When the exchange ends, one line is written** to the access log with the request id, method, path
-   without its query string, status, duration, peer address and whatever ids are known — refusals included.
+   without its query string, status, duration, client address (the TCP peer, or the last `X-Forwarded-For` entry
+   when the request came from a trusted proxy) and whatever ids are known — refusals included.
 
 ## Why it is like this
 
-**These checks run before authentication, at `Ordered.HIGHEST_PRECEDENCE`.** They read headers and the URL
+**These checks run before authentication, one step after the access log at the head of the chain.** They read headers and the URL
 only, so they cost nothing and can refuse a flood without a Valkey lookup or a call to auth-service. The
 alternative — authenticate first, then look at the request — makes a malformed body fund an authentication
 round trip.
@@ -199,8 +200,9 @@ never a header, a body or a query string.
 - **The 4 MB cap is a ceiling that a file upload would hit.** `POST /v1/files` shares it today; OpenAI
   allows 200 MB, so object storage and a larger limit are a prerequisite for a real Files API, not a
   tweak.
-- **A second replica of the gateway** multiplies its in-memory flood brake by the number of replicas. The
-  `/v1` checks here are stateless and would be unaffected.
+- **A second replica of the gateway** shares the flood brake, which is Valkey-backed (`rl:gw:*`); only when
+  Valkey is down does each replica fall back to its own local buckets. The `/v1` checks here are stateless and
+  would be unaffected.
 
 ## Where to look
 

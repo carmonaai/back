@@ -1,0 +1,189 @@
+# API reference: routes and the inference API
+
+Every route the gateway exposes, and the three inference routes in full. The other groups have their own pages:
+[sessions, accounts, organizations and keys](reference-console.md), [balance, usage and deployments](reference-usage.md)
+and [files and batches](reference-batch.md). How credentials, errors and limits work is on the [overview](index.md);
+this page does not repeat it.
+
+The examples use two shell variables: `G` for the gateway (`http://localhost:8080` locally), `KEY` for an API key
+and `TOKEN` for a console access token.
+
+## All routes
+
+"Key" is an API key. "Token" is a console access token. "Member" means the token's account belongs to the
+organization in the path; anyone else gets 404.
+
+| Method and path | Caller | Success | Page |
+|---|---|---|---|
+| `GET /v1/models` | Key | 200 | this page |
+| `GET /v1/models/{id}` | Key | 200 | this page |
+| `POST /v1/chat/completions` | Key | 200 | this page |
+| `POST /v1/files` | Key | 200 | [batch](reference-batch.md) |
+| `GET /v1/files/{id}` | Key | 200 | [batch](reference-batch.md) |
+| `GET /v1/files/{id}/content` | Key | 200 | [batch](reference-batch.md) |
+| `DELETE /v1/files/{id}` | Key | 200 | [batch](reference-batch.md) |
+| `POST /v1/batches` | Key | 200 | [batch](reference-batch.md) |
+| `GET /v1/batches/{id}` | Key | 200 | [batch](reference-batch.md) |
+| `POST /v1/batches/{id}/cancel` | Key | 200 | [batch](reference-batch.md) |
+| `POST /auth/register` | Nobody | 202 | [console](reference-console.md) |
+| `POST /auth/login` | Nobody | 200 | [console](reference-console.md) |
+| `POST /auth/refresh` | Refresh cookie | 200 | [console](reference-console.md) |
+| `POST /auth/logout` | Refresh cookie | 204 | [console](reference-console.md) |
+| `GET /auth/whoami` | Token | 200 | [console](reference-console.md) |
+| `POST /accounts/verify-email` | Nobody | 204 | [console](reference-console.md) |
+| `POST /accounts/password-reset` | Nobody | 202 | [console](reference-console.md) |
+| `POST /accounts/password-reset/confirm` | Nobody | 204 | [console](reference-console.md) |
+| `GET /accounts/{id}` | Token, own account | 200 | [console](reference-console.md) |
+| `GET /accounts/{id}/export` | Token, own account | 200 | [console](reference-console.md) |
+| `DELETE /accounts/{id}` | Token, own account | 204 | [console](reference-console.md) |
+| `POST /organizations` | Token | 201 | [console](reference-console.md) |
+| `GET /organizations` | Token | 200 | [console](reference-console.md) |
+| `GET /organizations/{id}` | Member | 200 | [console](reference-console.md) |
+| `DELETE /organizations/{id}` | Owner | 204 | [console](reference-console.md) |
+| `POST /organizations/{org}/api-keys` | Owner or admin | 201 | [console](reference-console.md) |
+| `GET /organizations/{org}/api-keys` | Member | 200 | [console](reference-console.md) |
+| `POST /organizations/{org}/api-keys/{id}/rotate` | Owner or admin | 201 | [console](reference-console.md) |
+| `DELETE /organizations/{org}/api-keys/{id}` | Owner or admin | 204 | [console](reference-console.md) |
+| `GET /billing/organizations/{id}/balance` | Member | 200 | [usage](reference-usage.md) |
+| `GET /usage/organizations/{id}/summary` | Member | 200 | [usage](reference-usage.md) |
+| `GET /organizations/{org}/deployments` | Member | 200 | [usage](reference-usage.md) |
+| `GET /organizations/{org}/deployments/{name}` | Member | 200 | [usage](reference-usage.md) |
+| `GET /usage/organizations/{org}/deployments/{name}/requests` | Member | 200 | [usage](reference-usage.md) |
+| `GET /usage/organizations/{org}/deployments/{name}/requests/{requestId}` | Member | 200 | [usage](reference-usage.md) |
+| `GET /usage/organizations/{org}/deployments/{name}/window` | Member | 200 | [usage](reference-usage.md) |
+
+Thirty-six routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
+batch, which is the case in production for now. A role is the one the organization gives the account: `owner`,
+`admin` or `member`. An API key reaches no console route, and a token reaches no `/v1` route.
+
+## GET /v1/models
+
+Lists the models the caller's organization may use: the public ones and the ones registered by that
+organization.
+
+```bash
+curl -s "$G/v1/models" -H "Authorization: Bearer $KEY"
+```
+
+Response 200:
+
+```json
+{"object":"list","data":[{"id":"carmona/qwen3-4b","object":"model","created":1790812800,
+  "owned_by":"carmona","context_window":4096,"max_output_tokens":1024}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | The model id, the value to send as `model`. A model of an organization is `org-<organization id>/<name>`; the local stack's public model is `carmona/qwen3-4b` |
+| `object` | `model` |
+| `created` | Unix seconds: the model entry's creation time |
+| `owned_by` | `carmona` |
+| `context_window` | Most tokens a request may hold |
+| `max_output_tokens` | The cap on `max_tokens`, and what a request that names none gets |
+| `reasoning_efforts` | Only for a model that lists levels of reasoning: the levels `reasoning_effort` accepts, in order |
+
+Errors: the credential errors of the [overview](index.md). The ids and numbers above are the local stack's; a
+deployment lists its own.
+
+## GET /v1/models/{id}
+
+One model, in the same shape. The id contains a slash, and may be sent raw (`/v1/models/carmona/qwen3-4b`) or
+with the slash encoded (`%2F`), which is how the OpenAI SDKs send it.
+
+```bash
+curl -s "$G/v1/models/carmona/qwen3-4b" -H "Authorization: Bearer $KEY"
+```
+
+Response 200: the object shown above. A model that does not exist, and one that belongs to another
+organization, are the same answer: 404 `model_not_found`.
+
+## POST /v1/chat/completions
+
+Runs a chat completion on a model. The body is OpenAI's, restricted to what the service honours.
+
+```bash
+curl -s "$G/v1/chat/completions" -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"carmona/qwen3-4b","messages":[{"role":"user","content":"Say hi."}],"max_tokens":16}'
+```
+
+### Request fields
+
+| Field | Type | Rule |
+|---|---|---|
+| `model` | string | Required in practice: a missing or unknown id is 404 `model_not_found` |
+| `messages` | array | Required, not empty (400 `invalid_messages`). Each `content` is a string, null, or an array of parts that all have `"type":"text"` (400 `unsupported_content` otherwise: no images, audio or files) |
+| `stream` | boolean | Default `false`. `true` streams (see the [overview](index.md#streaming)) |
+| `stream_options.include_usage` | boolean | Default `false`. Streaming only: adds the usage chunk |
+| `max_tokens`, `max_completion_tokens` | integer | `max_completion_tokens` wins if both are sent. From 1 to the model's `max_output_tokens`, else 400 `invalid_max_tokens`. Absent means the model's cap |
+| `service_tier` | string | `auto` or `default` (the normal [lane](../reference/glossary-customers-and-capacity.md)) or `flex` (the batch lane: batch prices, lower priority, and only the model's spare capacity, so it is refused at once, 429 `resource_unavailable`, when there is none). Anything else, a non-string included, is 400 `unsupported_service_tier` |
+| `reasoning_effort` | string | For a model that lists levels: one of its `reasoning_efforts`, else 400 `invalid_reasoning_effort`. Absent means the model's default level. A model that lists none ignores the field |
+| `n` | integer | Only 1. Anything else is 400 `unsupported_n` |
+| `temperature`, `top_p`, `stop`, `presence_penalty`, `frequency_penalty`, `seed` | | Passed to the engine as sent |
+| `tools`, `tool_choice`, `parallel_tool_calls` | | Passed to the engine as sent |
+
+Refused with 400 `unsupported_parameter`: `response_format` other than `{"type":"text"}`, `logprobs` other
+than `false`, `top_logprobs`, `logit_bias`. A JSON `null` counts as not sent. Other fields, such as `user`,
+`metadata`, `top_k` and `min_p`, are ignored without an error, and so are any the engine's own API has that
+this service does not list: the engine never sees them. The `model`, `n`, `max_tokens` and `stream` the engine
+receives are the service's own, not the client's.
+
+The tier sets the request's scheduling priority, and each organization's prompt cache is separate. A client
+cannot change either.
+
+### Response
+
+200 with `Content-Type: application/json` and an `X-Request-Id` header. The body is the engine's own answer, in
+OpenAI's chat completion shape:
+
+| Field | Meaning |
+|---|---|
+| `id`, `object`, `created`, `model` | As OpenAI; `model` is the id you sent |
+| `choices[].message` | `role` and `content`, and `tool_calls` when the model called a tool. A model that thinks also has its reasoning under both `reasoning` and `reasoning_content` |
+| `choices[].finish_reason` | `stop`, `length`, `tool_calls` and the engine's other words |
+| `usage.prompt_tokens`, `usage.completion_tokens`, `usage.total_tokens` | What the request is billed on. `completion_tokens` includes thinking tokens |
+| `usage.prompt_tokens_details.cached_tokens` | Input tokens served from the prompt cache, when the engine reports it |
+| `usage.completion_tokens_details.reasoning_tokens` | The part of `completion_tokens` that was thinking, when the engine reports it |
+
+The service removes the engine's internal timing report from the body and passes the rest as it came.
+
+### Streamed response
+
+With `"stream": true` the answer is `text/event-stream`. Each `data:` line is a `chat.completion.chunk` whose
+`choices[0].delta` holds the next piece, and the last line is `data: [DONE]`.
+
+```bash
+curl -sN "$G/v1/chat/completions" -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"carmona/qwen3-4b","messages":[{"role":"user","content":"Count to five."}],"max_tokens":16,"stream":true,"stream_options":{"include_usage":true}}'
+```
+
+Without `include_usage` no chunk has a `usage` field. With it, every chunk has `"usage": null` except the last,
+which has `"choices": []` and the usage.
+
+### Status codes
+
+| Status | Meaning |
+|---|---|
+| 200 | Done (or streaming started) |
+| 400 | The request is not valid: see the field rules above, and `invalid_json` for a body that is not a JSON object |
+| 401, 402, 403, 503 | Credential errors, in the [overview](index.md#what-a-bad-credential-gets) |
+| 404 | `model_not_found` |
+| 411 | `length_required`: a POST with no `Content-Length` |
+| 413 | `request_too_large` or `context_length_exceeded` |
+| 429 | A limit: `rate_limit_exceeded`, `model_busy`, `resource_unavailable` or `gateway_busy` |
+| 500, 502 | `internal_error`; `engine_error` (the engine failed or sent no answer) or `bad_gateway` |
+| 503 | `engine_unavailable`, `engine_timeout`, `server_busy`, `inference_unavailable` or `server_draining` |
+| 504 | `upstream_timeout` |
+
+The gateway's own 429 and 503 answers carry `Retry-After` and `Retry-After-Ms`; a 503 from inference-service always carries `Retry-After: 5`, and `Retry-After-Ms` too when no engine replica may take work. The full lists of codes are in the
+[overview](index.md#codes-the-gateway-writes) and [here](index.md#codes-inference-service-writes).
+
+## Where to look
+
+- [`ChatRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java):
+  which request fields are read, passed on or refused.
+- [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java):
+  the three inference routes and the model object.
+- [`application.yaml` of the gateway](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/resources/application.yaml):
+  the route table.

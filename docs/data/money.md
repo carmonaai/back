@@ -146,9 +146,9 @@ in the usage summary with a cost of 0 (not null, which would read as "unpriced")
 writes no ledger entry for it and sets nothing aside. It is a rule and not price rows because a row can be forgotten or
 superseded; the price trigger and the seeded rows are untouched ([Model](../services/model.md)).
 
-The seeded prices are **placeholders, not commercial ones**, in BRL per million tokens (input / cached input /
-output): `carmona/qwen3-0.6b` sync 0.10 / 0.05 / 0.40, `carmona/qwen3-4b` sync 0.50 / 0.25 / 2.00, and half
-of each for the `batch` mode.
+The rows the first migration seeds are **placeholders, not commercial prices**; a deployment sets its own by
+inserting new rows. A model has one row set for the `sync` mode and one for `batch`, and a charge needs a row
+for both its model and its mode.
 
 ## Rounding happens once, per window
 
@@ -156,7 +156,7 @@ of each for the `batch` mode.
 (organization, model, mode) per window, after the tokens of every API key in that window have been summed.
 Rounding per event and then adding would accumulate a fraction of a micro-BRL per request, and the balance
 would stop being the sum of anything anyone can reconstruct. Cached input is a subset of input, not an
-addition: the formula charges `(input − cached) × input_price + cached × cached_price`, and the
+addition: the formula charges `(input − cached) × input_price + cached × cached_price + output × output_price`, and the
 `cached_input_tokens BETWEEN 0 AND input_tokens` check constraint keeps that subtraction from needing a guard.
 What keeps the cached share high is the customer's prompt layout, which is on
 [Prompt caching](../inference/prompt-caching.md).
@@ -168,16 +168,19 @@ was thinking, and the formula never reads that figure. Nothing adds it to output
 reconciliation, which compares the engine's generated-token counter with `output_tokens`. A model's reasoning share
 therefore changes what the customer reads, not what the customer pays.
 
-The honest edge is the customer summary, which prices per (model, mode, UTC day) rather than per window,
-because one row per 5-minute window is 267k rows a month at the prototype's window size. Per-day rounding can
-differ from the per-window charge by under one micro-BRL, and a price that changed inside a day misprices that
-day's earlier tokens. The ledger stays exact either way; the summary is an explanation, not the books.
+The honest edge is the customer summary, which prices one row per (UTC hour, API key, model, mode) rather than
+per window, because one row per window is far too many to add up for a month (compose's 10-second windows make
+it thousands per model). Whatever the summary is grouped by (model, day, hour or API key), it is summed from
+those rows. Rounding an hour-and-key row can differ from the per-window charge by under one micro-BRL, and a
+price that changed inside an hour misprices that hour's earlier tokens. The ledger stays exact either way; the
+summary is an explanation, not the books.
 
 ## The ledger is append-only, enforced by the database
 
 `ledger_entry` and `price` carry `BEFORE UPDATE OR DELETE … FOR EACH ROW` and `BEFORE TRUNCATE … FOR EACH
 STATEMENT` triggers calling `refuse_change()`, which raises. A correction is a new entry of type `refund` or
-`adjustment`, never an edit. The trigger is on the table, so it applies to a migration, a `psql` session and a
+`adjustment`, never an edit; an entry that would leave the balance below zero is refused unless the caller
+says it may. The trigger is on the table, so it applies to a migration, a `psql` session and a
 future service alike — a convention that only holds in Java is not a guarantee.
 
 **What it does not protect.** The trigger runs for the application's own database user, which can
@@ -185,7 +188,9 @@ future service alike — a convention that only holds in Java is not a guarantee
 mistakes and not against a determined operator. And a trigger cannot tell a correct entry from an incorrect
 one — a wrong amount, inserted once, is append-only history forever, which is what the reconciliation is for.
 `idempotency_key` is `UNIQUE` and the insert is `ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`, so a
-replayed key writes nothing; a usage entry's key is `usage:{organizationId}:{model}:{mode}:{windowStart}`.
+replayed key writes nothing; a usage entry's key is `usage:{organizationId}:{model}:{mode}:{windowStart}`, a grant's is
+`grant:{organizationId}:{key}` and an adjustment's is `adjust:{organizationId}:{key}`, so the three never meet.
+The entry types the table allows are `grant`, `usage`, `refund`, `adjustment` and `top_up`.
 
 ## The balance moves in the same transaction
 
@@ -233,17 +238,17 @@ grant and a flag can disagree for a moment, which is why the customer-facing bal
 
 - **A shared database, or a second role.** Two roles turn "append-only by convention plus a trigger" into
   "append-only because the writer cannot do anything else".
-- **A price change that must apply mid-day.** The summary prices per UTC day, so a mid-day change misprices
-  that day's earlier tokens *in the summary*. Per-window pricing is the upgrade.
-- **A payment rail.** Credit arrives from a staff grant (`POST /billing/grants`, idempotent by
-  `idempotencyKey`, at most R$1,000,000 a call); the PSP choice is an open decision.
+- **A price change that must apply mid-hour.** The summary prices per UTC hour, so a change inside an hour
+  misprices that hour's earlier tokens *in the summary*. Per-window pricing is the upgrade.
+- **A payment rail.** Credit arrives from a staff grant (`POST /billing/grants`, type `grant` or `top_up`,
+  idempotent by `idempotencyKey`, at most R$1,000,000 a call); the PSP choice is an open decision.
 - **More than a hundred windows behind.** `MAX_WINDOWS_PER_RUN = 100` bounds one debit run, so a backlog
   drains over several runs rather than in one long transaction.
 
 ## Where to look
 
 - [billing V2026.10.03.001](https://github.com/carmonaai/back/blob/main/api/billing-service/src/main/resources/db/migration/V2026.10.03.001__create_tables.sql)
-  — the four tables, the seeded placeholder prices, and both triggers.
+  — the first tables, the seeded placeholder rows, and both triggers.
 - [Price.java](https://github.com/carmonaai/back/blob/main/api/billing/src/main/java/ai/carmona/billing/Price.java)
   — the unit, `cost()`'s rounding, and `at()`, the rule both services share.
 - [BillingService.java](https://github.com/carmonaai/back/blob/main/api/billing-service/src/main/java/ai/carmona/billing/BillingService.java)

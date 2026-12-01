@@ -133,7 +133,7 @@ end the request.</figcaption>
   <span><i></i> a refusal (neutral line, outlined node)</span>
 </div>
 
-1. **The key's shape is checked first, with no I/O.** `cmn_` or `cmn_test_`, then 43 base62 characters,
+1. **The key's shape is checked first, with no I/O.** A prefix this deployment issues (`cmn_live_`, and `cmn_test_` too in development), then 43 base62 characters,
    then a 6-character base62 CRC32 of those 43. A typo, a truncated key or a random string fails here and
    costs nothing — not a cache lookup, not an auth-service call.
 2. **SHA-256 of the key becomes the cache key.** The key itself is never stored, in Valkey or anywhere
@@ -191,8 +191,9 @@ found was once real.
 
 ## What would change it
 
-- **A production environment has to refuse `cmn_test_` keys.** Today `ApiKeyFormat` accepts both prefixes;
-  the plan is that production refuses the test prefix before any lookup, and today it does not.
+- **The test prefix is refused by a profile, not by the code.** The production profile accepts `cmn_live_` only;
+  a deployment that starts without `SPRING_PROFILES_ACTIVE=prod` keeps the development default, which accepts
+  `cmn_test_` too, and nothing fails at startup.
 - **The cache TTL bounds a failed delete.** A revoked key, a closed organization and the operator's change of tier or
   status delete the cached entries at once; when that delete fails, the old entry lives out the 60 s. Shortening
   the TTL trades auth-service load for a smaller window there.

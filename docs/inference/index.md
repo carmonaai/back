@@ -1,6 +1,6 @@
 # Inference
 
-How a token gets made here: two engines behind one service, with no batcher, nothing of ours holding a
+How a token gets made here: an engine, or a list of engine replicas, behind one service, with no batcher, nothing of ours holding a
 request in front of the model, and no database anywhere on the path.
 
 ## What it is
@@ -105,16 +105,17 @@ queue.</figcaption>
    is written to for as long as the answer takes.
 2. **inference-service admits it** against the rate buckets and the in-flight caps, and forwards the body it
    built to the engine. It holds no batch of its own.
-3. **The engine owns the running set.** vLLM starts with `--max-num-seqs 4` and `--max-num-queued-reqs 8`, so
-   at most four requests are generating at once and anything past that waits inside the engine, not with us.
+3. **The engine owns the running set.** vLLM starts with `--max-num-seqs 4` and `--max-num-queued-reqs 6` (running
+   and waiting together, so two may wait), and anything past that is refused. The default stack runs a simulator
+   in place of the GPU engine, with 4 running and 8 waiting (`--max-waiting-queue-length=8`).
 4. **Every step, the engine rebuilds its batch.** It finishes the requests that are done, admits whichever
    queued requests fit in the KV cache, runs one forward pass, and emits one token per running request.
-5. **A step takes about as long as a token.** TPOT p95 measured 24 ms on the RTX 3050, so a stream producing
+5. **A step takes about as long as a token.** TPOT p95 measured 21 to 24 ms on one consumer GPU, so a stream producing
    tokens at 46 tok/s at one request is doing one step every ~22 ms.
 6. **Each token goes back down the same connection**, through the relay, to the client that asked for it —
    four requests being served at once produce four interleaved streams, not one batch result.
 
-## The four pages here
+## The five pages here
 
 <div class="grid cards" markdown>
 
@@ -122,14 +123,14 @@ queue.</figcaption>
 
     ---
 
-    [Batching and response routing](batching.md) sets static batching side by side with the iteration-level
+    [Why there is no batcher in Java](batching.md) sets static batching side by side with the iteration-level
     batching the engine actually does, and names the one case where a Java batcher would be needed.
 
 -   **How responses find their way back**
 
     ---
 
-    [Routing responses](routing.md) follows one engine stream back to the one client waiting for it, and the
+    [How a token finds its client](routing.md) follows one engine stream back to the one client waiting for it, and the
     retry that is only allowed before the first byte.
 
 -   **Where the limits live**
@@ -146,6 +147,13 @@ queue.</figcaption>
     [Prompt caching](prompt-caching.md) gives the six-rule layout contract that keeps the start of a prompt
     identical, what the platform measures about it and what it does not promise.
 
+-   **Which replica takes a request**
+
+    ---
+
+    [Which replicas may take work](replicas.md) explains the health gate, the drain and how a request picks one
+    of a model's replicas.
+
 </div>
 
 ## The model of how inference works here
@@ -159,12 +167,12 @@ for 1,024 occupy the same slot in the running set but cost wildly different amou
 are in tokens per minute, the reservation is in `max_tokens`, and the metrics are TTFT and the gap between
 tokens rather than requests per second.
 
-**The engine's queue is short and the refusal is early.** `--max-num-queued-reqs` is 8 while `maxInFlight` for
-enterprise alone is 16, so most of the queueing that can happen, happens in our admission, where the client
-gets a 429 with a retry delay. What reaches the engine is already bounded, which is why TTFT p95 stayed at
+**The engine's queue is short and the refusal is early.** `--max-num-queued-reqs` is 6, the enterprise ceiling,
+so what can wait is two requests, and the rest of the queueing that can happen, happens in our admission, where
+the client gets a 429 with a retry delay. What reaches the engine is already bounded, which is why TTFT p95 stayed at
 253–351 ms with three tiers running at once.
 
-**The engine is told two things about a request and nothing else.** `priority` from the tier (enterprise 0,
+**The engine gets two hints of our own on every request.** `priority` from the tier (enterprise 0,
 standard 10, trial 20, batch and flex 30 — vLLM runs lower values first) and `cache_salt` set to the
 organization id. The second one is not a performance knob: without it, one tenant could measure how warm
 another tenant's prefix cache is by watching its own first-token latency.
@@ -186,8 +194,7 @@ the GPU and not of a connection pool to Postgres.
 **The rejected alternative is a hand-written batcher, and it was rejected on measurement, not taste.** The
 design this project started from assembles a batch of up to 100 requests or waits 40 ms after the first one,
 then runs the GPU once. That is correct for a model server that processes one batch at a time. vLLM, SGLang
-and TensorRT-LLM do not: they batch at every generated token, which is worth 2–4× the throughput of static
-batching, and a Java batcher in front of them would add a 40 ms delay to every request and change nothing
+and TensorRT-LLM do not: they batch at every generated token, and a Java batcher in front of them would add a 40 ms delay to every request and change nothing
 about how the GPU works. See [Batching](batching.md).
 
 **No Redis tier queues on the interactive path.** Three priority queues, one per tier, is the design that goes
@@ -200,25 +207,26 @@ point from the other side — at 4 concurrent requests the engine produced 157 o
 801 ms; at 8 it produced 159 tok/s with TTFT p95 at 4,033 ms. The second request does not add throughput, it
 adds waiting.
 
-**`C` is where goodput stops being 100%, and it is measured, not chosen.** From the bench on the RTX 3050:
+**`C` is where goodput stops being 100%, and it is measured, not chosen.** From the bench on one consumer GPU:
 100% goodput at 1, 2 and 4 concurrent requests, 10% at 8. So `slots: 4` in `application-gpu.yaml`, with
 `queue: 2` on top to absorb a burst without letting the wait run away.
 
 ## What would change it
 
 - **A model server that does not batch** would need a batcher in Java. There is none in the stack today:
-  both engines batch.
-- **More than one GPU** changes the question from "which batch" to "which replica", and that routing does not
-  exist yet: one engine endpoint per model in configuration.
+  vLLM batches, and the simulator only imitates it.
+- **More than one GPU** changes the question from "which batch" to "which replica". That choice exists: a model
+  has a list of replicas, and a request takes a slot on the better of two random ones
+  ([Which replicas may take work](replicas.md)). What does not exist is routing by queue depth or by prefix.
 - **A longer context window** would move the limit from `--max-num-seqs` to the KV cache, and `C` would have
   to be re-measured rather than re-derived.
-- **The engine numbers here were measured on a laptop's consumer GPU**, so they size the prototype's caps and
+- **The engine numbers here were measured on one consumer GPU**, so they size the prototype's caps and
   prove the pipeline; they are not prices and not a production SLO.
 
 ## Where to look
 
 - [`InferenceApplication.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/InferenceApplication.java)
-  — the whole surface: two routes.
+  — the whole surface: three routes (`GET /v1/models`, `GET /v1/models/{*id}`, `POST /v1/chat/completions`).
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java)
   — where a request becomes a stream and a stream becomes an event.
 - [`Engine.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Engine.java)

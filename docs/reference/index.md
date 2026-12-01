@@ -7,7 +7,7 @@ of every claim named.**
 
 This section is the argument behind the platform rather than a description of it. The rest of the site tells
 you what the code does — [The shape of the system](../architecture/topology.md) is the shortest way in — and
-these four pages tell you why it does that, which alternatives were weighed and dropped, what is still not
+these pages tell you why it does that, which alternatives were weighed and dropped, what is still not
 built, and what the project means by a word like *goodput* or *settlement*. It is the section to land on when a
 mechanism elsewhere in the site makes you ask "why is it like that?".
 
@@ -18,7 +18,7 @@ mechanism elsewhere in the site makes you ask "why is it like that?".
   <title id="ref-title">A question, the four reference pages, and the file behind them</title>
   <desc id="ref-desc">A question enters from the left and travels to one of four pages — decisions,
   abandoned ideas, known gaps or the glossary — depending on what is being asked. Each of those pages is then
-  checked against the repository: the plan, the review and the working logs. The solid hops carry the
+  checked against the repository: the code, the tests and the comments. The solid hops carry the
   question; the dotted hops carry a page's claim to the file that backs it.</desc>
 
   <defs>
@@ -83,7 +83,7 @@ mechanism elsewhere in the site makes you ask "why is it like that?".
   <g class="cmn-node cmn-node--soft" id="ref-repository" aria-labelledby="ref-repository-label">
     <rect x="470" y="24" width="270" height="232" rx="10"/>
     <text id="ref-repository-label" x="605" y="132">The repository</text>
-    <text class="cmn-sub" x="605" y="152">the plan, the review, the logs</text>
+    <text class="cmn-sub" x="605" y="152">the code, the tests, the comments</text>
   </g>
 
   <!-- One packet per page, in reading order: the question travelling to its answer. -->
@@ -99,7 +99,7 @@ mechanism elsewhere in the site makes you ask "why is it like that?".
 </div>
 <figcaption>A question enters once, and which page it lands on depends on what is being asked: why something
 is the way it is, what was rejected, what is missing, or what a word means. Every page is then checked
-against the repository — the plan, the review and the working logs — which is what the dotted hops stand for.
+against the repository — the code, the tests and the comments — which is what the dotted hops stand for.
 Those carry no packet, because reading a file is not a hop through the system.</figcaption>
 </figure>
 
@@ -110,7 +110,7 @@ Those carry no packet, because reading a file is not a hop through the system.</
 
 1. A question arrives — usually "why is it like that?", and usually while reading another section of the site.
 2. It lands on one of four pages: the decision record, the abandoned ideas, the gaps, or the glossary.
-3. Each page is checked against the repository: the plan, the review of it and the working logs of each phase.
+3. Each page is checked against the repository: the code, the tests and the `ponytail:` comments that name each shortcut's limit.
 4. Where those sources disagree — and they do, because some are dated snapshots — the page says which one it
    followed instead of quietly picking the tidier claim.
 
@@ -138,7 +138,7 @@ Those carry no packet, because reading a file is not a hop through the system.</
 
     [Known gaps](gaps.md) is the honest list, ranked by what blocks a paying customer, with each gap labelled
     a defect, a deliberate deferral or unbuilt scope. When a note and the code disagree,
-    [which notes to trust](status.md) says which one lags and which claims it got wrong.
+    [which notes to trust](status.md) says which one wins and which claims it got wrong.
 
 -   **What does that word mean?**
 
@@ -149,26 +149,26 @@ Those carry no packet, because reading a file is not a hop through the system.</
 
 </div>
 
+Three more pages belong to the record. [What is not built](not-built.md) lists what the code does not do and what was left out on purpose. [Architecture decisions](../decisions/index.md) holds one file for each large decision. The [changelog](../changelog.md) lists what changed, round by round. The decisions with a record of their own are dated in [Architecture decisions](../decisions/index.md); most rows of the decision log carry no date. The decision log, the gaps and the glossary are each split over several pages, and each first page links the others.
+
 ## How to read the record
 
 Three conventions hold across the four pages, and they are what make the section worth reading rather than
 skimming:
 
-- **A decision carries its reason and its rejected alternative.** "Batch files live in Postgres" is a fact.
-  "Batch files live in Postgres because object storage needs the hosting decision first, and the ceiling is a
-  4 MB upload" is a decision — and only the second one tells you when to revisit it.
+- **A decision carries its reason and its rejected alternative.** "The Batch API is hidden in production" is a fact.
+  "The Batch API is hidden in production because it was listed with the launch's non-goals" is a decision —
+  and only the second one tells you when to revisit it.
 - **A gap carries its kind as well as its fix.** A defect is a bug. A deliberate deferral is a decision with a
   trigger. Unbuilt scope is a product that does not exist. Calling all three "future work" hides the one row
   that actually blocks launch.
-- **A claim carries its source.** Every page in this section ends with the two to five files it was read from,
-  as paths in the repository, and the plan and the review are linked where they are used.
+- **A claim carries its source.** Where a page names the files it was read from, they are paths in the repository.
 
 ## Why it is like this
 
 The project keeps its own memory, and this section is that memory rewritten for someone who has the
-repository open. The memory itself lives in four places: the "Phase N built" blocks at the top of the
-inference plan, one working log per phase, the `ponytail:` comments that name each shortcut's ceiling, and
-the pitfalls list that every new service is built against. Nothing here is a reconstruction from memory or
+repository open. The memory itself lives in the code and its tests, the `ponytail:` comments that name each
+shortcut's ceiling, and the pitfalls list that every new service is built against. Nothing here is a reconstruction from memory or
 from a summary — if a page could not be traced to a file, it was not written.
 
 Two habits follow from that, and they are the reason this section can be trusted with the uncomfortable
@@ -183,20 +183,11 @@ parts:
 ## What would change it
 
 These pages change when the code does. Each of them names its own triggers: a gap leaves the list when its
-fix lands, a deferred shortcut moves up when its ceiling is reached, and a decision that is reversed is edited
-in place with the ceiling it hit kept beside it. Two specific edits are already visible — the output bucket
+fix lands, a deferred shortcut moves up when its ceiling is reached, and a row of the decision log that is reversed is edited
+in place with the ceiling it hit kept beside it (an [architecture decision record](../decisions/index.md) is never edited: a reversal gets a new one). Two specific edits are already visible — the output bucket
 now reserves `max_tokens` at admission, and usage events now go through a durable Valkey stream — and both are
 recorded with their dates rather than silently corrected.
 
 ## Where to look
 
-- [inference-plan.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/inference-plan.md) — §12 the decisions, §13 the backlog, and one deviation block per phase at the top.
-- [plan-review-2026-10-02.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/plan-review-2026-10-02.md) — the second planning pass, topic by topic, with the sources each finding was read from.
-- [observability.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/observability.md) — the metrics contract, the SLOs, and a gaps section that names its own holes.
-- [templates.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-new-service/references/templates.md) — the conventions for a new service, and "Pitfalls already hit", read before debugging anything.
-- [revenue-leaks-progress.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/revenue-leaks-progress.md) — the working log of the two leaks that were found, ranked first, and fixed.
-
-The four pages were written from those files plus the handoff the project wrote for its next engineer at the
-end of phase 7a. The plan, the review and the logs are files in `back`; the handoff is not, so it is named
-here rather than linked — and because some of these notes are behind the code, [which notes to trust](status.md)
-records where each one lags and which claims it got wrong.
+The pages were written from the repository: the code, its tests and the `ponytail:` comments that name the limit of each shortcut. A note can be behind the code, so [which notes to trust](status.md) says which one wins and records claims that were once wrong.

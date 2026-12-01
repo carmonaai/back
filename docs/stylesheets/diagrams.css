@@ -17,6 +17,13 @@
   margin: 1.8rem 0 0.6rem;
 }
 
+/* Narrow screens: keep the drawing at a readable size and scroll inside the figure,
+   never the page. */
+@media (max-width: 600px) {
+  .cmn-flow { overflow-x: auto; }
+  .cmn-flow svg { min-width: 600px; }
+}
+
 .cmn-flow svg {
   display: block;
   width: 100%;
@@ -162,7 +169,9 @@
 .cmn-legend i.is-money   { color: var(--cmn-money);  border-top-style: dashed; }
 .cmn-legend i.is-async   { color: var(--cmn-quiet);  border-top-style: dotted; }
 
-.cmn-figure {
+.md-typeset figure.cmn-figure {
+  display: block;
+  width: 100%;          /* Material shrink-wraps figure (fit-content): the drawing would scale to ~480px */
   margin: 1.8rem 0 2.2rem;
 }
 
@@ -177,4 +186,14 @@
 .md-typeset .mermaid {
   margin: 1.8rem 0;
   text-align: center;
+}
+
+/* ---- code in table cells ------------------------------------------------- */
+/* An identifier (a route, an alert name, a property) never breaks mid-word.
+   The table scrolls sideways inside its own wrapper; prose cells still wrap. */
+.md-typeset td code,
+.md-typeset th code {
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
 }

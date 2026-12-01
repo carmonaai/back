@@ -1,10 +1,9 @@
 # How to write a page for the Carmona site
 
-You are writing one section of a documentation site that explains a real production-shaped platform. Five
-writers work in parallel, so this file is the shared contract: follow it exactly and the pages will read as
-one site.
+You are writing a page of a documentation site that explains a real production-shaped platform. Many people
+write pages, so this file is the shared contract: follow it and the pages read as one site.
 
-Read `FACT-SHEET.md` before you write. **Write from it.** If a page needs a fact it does not contain, open
+Read [the fact sheet](fact-sheet.md) before you write. **Write from it.** If a page needs a fact it does not contain, open
 the source file and read it — never invent a number, a class name, an endpoint or a behaviour.
 
 ---
@@ -24,7 +23,7 @@ ask "why is it like that?" after every sentence they read.
 - **Honest about limits.** If something is a prototype shortcut, or a gap, say so in the same voice as the rest.
   This project's credibility rests on not overselling; a page that hides a ceiling is off-brand.
 - **No marketing.** No "seamless", "powerful", "cutting-edge", "blazing fast", "robust solution". Numbers
-  instead: "TTFT p95 253 ms at 4 concurrent requests".
+  instead: "the first token must arrive within 30 s", with the code line read.
 - Second person for the reader ("you send"), first person plural only for the project ("we chose"). Never
   "one might consider".
 
@@ -44,7 +43,7 @@ of Markdown is the target: dense, not padded.
 ## Visuals — the part that must be beautiful
 
 Each page carries **exactly one hero diagram** plus, where it genuinely helps, one supporting Mermaid diagram.
-The hero is hand-authored inline SVG using the shared classes — read `VISUAL-SPEC.md` and copy an example
+The hero is hand-authored inline SVG using the shared classes — read [the visual spec](visual-spec.md) and copy an example
 from it. The rules that matter most:
 
 - The hero diagram is an **animated flow**: it shows how a request or data moves, not a static org chart.
@@ -54,7 +53,7 @@ from it. The rules that matter most:
 - The diagram must state its entry point and its direction so a reader knows where to start.
 
 Mermaid is for **sequence and state**, and must be themed for dark mode: start the block with the init line
-shown in `VISUAL-SPEC.md`. Do not fight Mermaid's layout — if a diagram needs precise placement, make it SVG.
+shown in the visual spec. Do not fight Mermaid's layout — if a diagram needs precise placement, make it SVG.
 
 ## Code references
 
@@ -62,21 +61,56 @@ shown in `VISUAL-SPEC.md`. Do not fight Mermaid's layout — if a diagram needs 
 - Link to files rather than quoting long excerpts. When quoting, quote fewer than 15 lines and only when the
   reader must see the exact shape.
 - Endpoints: show the method and path (`POST /v1/chat/completions`).
-- Numbers carry units and, where it matters, the conditions they were measured under ("output tok/s at 4
-  concurrent requests on an RTX 3050").
+- Numbers carry units and, where it matters, the conditions they were measured under ("the default is 30 s; a model can set its own"). A measurement names its conditions ("on one consumer GPU"),
+  never the machine.
 
 ## Linking
 
-Relative links between pages, no trailing `.md`: `[Admission](../requests/admission.md)` →
-`[…](../requests/admission.md)`. MkDocs resolves these; a broken one fails `--strict`, which is how the site
+Relative links between pages, with the `.md` ending: `[Admission](../requests/admission.md)`. MkDocs
+resolves these; a broken one fails `--strict`, which is how the site
 is verified. Link to source files on GitHub with an absolute URL, as above.
 
 ## Do not
 
 - Do not invent a diagram of a mechanism you have not read the code for.
 - Do not restate the fact sheet wholesale; use the parts your page needs.
-- Do not add a page, rename a page, or change `mkdocs.yml` — the navigation is fixed and owned by the
-  orchestrator. If a page seems to be missing, say so in your report instead.
+- Do not add, rename or remove a page without putting it in the nav in the same change (`mkdocs.yml`). The
+  strict build refuses a page that is in neither the nav nor `not_in_nav`.
 - Do not add a dependency, a plugin, or a font from a CDN.
 - Do not use emoji as section markers or bullet points.
 - Do not write "TODO", "coming soon", or a placeholder of any kind. If something is unbuilt, state it as a gap.
+
+---
+
+## Rules of the documentation round
+
+These rules came out of the audit of this site. They bind every page, and where they differ from the page shape
+above (which is the shape of an explanation page), they win.
+
+**One kind per page.** Each page is a tutorial, a how-to, a reference or an explanation. If a page needs two,
+split it.
+
+- **Tutorial.** You follow it from the top, once, and you end with something that works. Numbered steps, no
+  choices. Tell: it starts "you will" and ends with a check.
+- **How-to.** One goal, for a reader who knows the basics. Steps in order, each pitfall beside its step. Tell:
+  the title is a verb and there is no theory.
+- **Reference.** Something to look up: routes, settings, metrics, alerts, in a fixed order, with no story.
+  Tell: you read one row and leave.
+- **Explanation.** Why it is built this way: the mechanism, the alternatives, the ceiling. Tell: it answers "why".
+
+**A decision record is one file** in `docs/decisions/`, named `NNNN-short-title.md`, in the format of the
+existing ones: a front matter with `status` and `date`, then context, considered options, decision outcome with
+its consequences, and more information. It goes into the table in `docs/decisions/index.md` and into the nav. A
+decision without its date and its reason stays a row in the decision log.
+
+**No number, name, default, status code or path without its code line read.** Open the file, read the line,
+write the value. A figure from a note, a log or another page is not a source. When the code and a note
+disagree, the code wins.
+
+**The site is public.** Never write: a customer or company name, the business plan, a price or a margin, the
+name or the tasks of the owner, what a paid benchmark cost, hardware somebody rents or owns, a machine path, the
+name of a session or an agent, a round or task id that means nothing to an outside reader, usage numbers, the
+value of an environment variable, a secret or a token. Environment variable names are fine.
+
+**A page over about 3,000 words is split**, along the reader's questions, with a link from the first page to
+the others. **A new page goes into the nav in the same change**, where a reader would look for it.

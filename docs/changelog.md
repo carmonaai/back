@@ -1,0 +1,65 @@
+# What changed
+
+**The rounds of work that landed on `main`, newest first, one short paragraph each.**
+
+Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
+
+## 2026-11-18, what one request leaves behind
+
+Request records (2026-11-15 to 2026-11-18 by commit date; the decisions are dated 2026-11-14) make a deployment's traffic readable. The usage event carries a request's moments (passed on, understood, engine call, first token, last token), the engine's own timing report in three lengths, the reasoning tokens and the time to the first answer token, and a refusal for an organization's own deployment leaves a best-effort record of its own. usage-service answers the reads that sit on those records: a deployment's requests, one request by its id, and a window of numbers that is refused above 1,500,000 records. The gateway passes on how long it held a request in `gateway-held-ms`, and the simulated engine sends vLLM's per-request timing report. The dashboards and alert rules grew with it, and the stack now has 24 alert rules ([Alerts](operations/alerts.md)). See [ADR 0007](decisions/0007-request-records-live-in-the-usage-events-table.md) and [ADR 0008](decisions/0008-refusal-records-are-kept-apart-and-best-effort.md).
+
+## 2026-11-15, the deployment service joins the stack
+
+The deployment pair (`deployment` library and `deployment-service`) is added to the compose stack with its own secret, a Prometheus job and a `ServiceDown` test, and the gateway routes the two deployment reads and a deployment's requests to it. The repository now has 17 modules. usage-service stores the request record's thirteen fields, with their migration and two indexes. See [Deployment](services/deployment.md) and [ADR 0006](decisions/0006-the-deployment-has-a-service-of-its-own.md).
+
+## 2026-11-14, the architecture review
+
+Fourteen review tasks change the structure and not the behaviour. Status and tier become value types, the lane of a request (interactive, flex or batch line) is decided once, the billing window grid has one origin so it stays on the UTC grid in any database session, the credit flag is converged in one loop, and the walk down a failure's causes is written once. One check that CI runs, `docker/check-copies.sh`, keeps the copies of the internal-secret guard equal ([ADR 0010](decisions/0010-no-shared-module-for-the-internal-secret.md)). A request with no tier still throws a `NullPointerException` in three places, left alone because fixing it changes behaviour ([gap 47](reference/gaps.md)).
+
+## 2026-11-13, a model registry, and fixes from a check on the running stack
+
+model-service is added. A model can now be registered while the system runs, and inference-service reads the list every few seconds and tells its leases, its meters and its engine contract check when a model appears, changes or is retired. An organization's own model is priced at 0 per token. The same day that check leads to two fixes in inference-service: a refused oversized body is read to its end and thrown away before its 413 is sent, and a 200 from the engine that is empty, is not JSON or has no `choices` is a 502 that nobody is billed for. See [Model](services/model.md) and [ADR 0004](decisions/0004-models-registered-while-the-system-runs.md).
+
+## 2026-11-12, any model by settings
+
+A model is now settings alone. One that lacks slots, queue, context window or a maximum output within it does not start, and nothing in the backend is named after a model ([ADR 0003](decisions/0003-any-model-by-settings.md)). The request-size limit follows the models' context windows, and the gateway's cap is a setting, 4 MB for every `/v1` request and 32 MB for chat completions. A model can set its own tier limits, timeouts, prefill allowance and message roles, and a client can choose the reasoning level a model lists. Reasoning tokens and the time to the first output are stored with each usage event. Request bodies are held against a byte budget, and a models file can be mounted into the stack.
+
+## 2026-10-24, prompt caching, and repairs to CI
+
+The prompt cache counter is published, with a recording of the hit ratio, the alert `PromptCacheHitRatioLow`, two panels on the SLO dashboard and a [prompt caching page](inference/prompt-caching.md) with the layout contract for prompts. CI is repaired after the MinIO images it used were deleted (the stack now uses a maintained fork), the simulator pin is the same on Windows and Linux, and gateway tests no longer depend on the operating system. The benchmark kit is added as a module.
+
+## 2026-10-23, drains and fleet drills
+
+inference-service gains the gates, guard, health checks, drain and engine contract check of its fleet work. Compose gets an optional fleet overlay with two named simulators, and the smoke test drains every engine replica, expects `engine_unavailable` while drained and checks that a running stream finishes. The alert set grows to twenty, with rules for replica health, an overdue drain, the engine contract and the request guard, each with promtool cases. vLLM now waits for streams on shutdown.
+
+## 2026-10-17, links
+
+Every link points at the `carmonaai` GitHub organization.
+
+## 2026-10-15, the project is renamed Carmona
+
+The package becomes `ai.carmona`, and the config keys, environment variables, metrics, model ids and the cookie follow the new name. The same day the MVP backend steps are pointed at: an internal secret file for billing, organization, account and auth with a smoke check and a CI step, and a required `created` date on every model.
+
+## 2026-10-14, simulator fleet and MinIO overlay
+
+The stack gets a simulator fleet profile, a pinned tools image, scorecard checks and a MinIO overlay. Engines are GPU-only, and development and CI run a simulated engine ([ADR 0002](decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)).
+
+## 2026-10-06, the documentation site
+
+The documentation site is published with MkDocs Material, and a second commit adds the two pages it lacked.
+
+## 2026-10-05, fairness, observability and the gateway contract
+
+Admission fairness, observability, the gateway contract, money visibility and the API key lifecycle are reworked.
+
+## 2026-10-04, revenue leaks closed, and flex
+
+Usage becomes durable in compose and a crash check is added. Flex processing lands in inference-service with a smoke check, and a one-page demo console is added for recording walkthroughs.
+
+## 2026-10-03, inference, billing, fairness and the Batch API
+
+The inference skeleton with usage metering, and vLLM on a GPU with the smoke test on both engines. billing-service with credit grants and a 402 when an organization is out of credit. Admission and fairness with a three-tier bench. The Batch API in batch-service, with batch prices. Erasure on close, data export, the access log and request ids, and console sessions with the email flows.
+
+## 2026-10-02, CI, the compose stack and key authentication
+
+CI, the aggregator build, the compose stack, the smoke test and the first module repositories. Organizations, organization-owned API keys, Valkey and `/v1` key authentication.
