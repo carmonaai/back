@@ -1,6 +1,6 @@
 # Configuration reference
 
-This page lists the settings an operator can change, service by service. Look a property up, read its default and what it does. To start the stack, read [Running it locally](running.md). Every default was read from the service's `application.yaml` or the Java class that binds it; where the two differ, both are given.
+This page lists the settings an operator can change, service by service. Look a property up, read its default and what it does. To start the stack for the first time, read [Run it on your machine](../start/run-locally.md); for the GPU overlay and models, [Running it locally](running.md); when a start fails, [Troubleshooting](troubleshooting.md). Every default was read from the service's `application.yaml` or the Java class that binds it; where the two differ, both are given.
 
 ## How a value is chosen
 
@@ -120,7 +120,7 @@ Read [Account](../services/account.md).
 | `carmona.account.sweep-cron` | | `0 41 3 * * *` | When the sweep runs: every day at 03:41. `-` switches it off. |
 | `carmona.mail.from` | `CARMONA_MAIL_FROM` | a local placeholder sender | The sender of verification and reset mail. In production its host must not be `localhost`, end in `.local` or be a loopback address, or the service does not start. |
 | `carmona.console.url` | `CONSOLE_URL` | `http://localhost:3000` | Where the links in the mails point. The same rule as `carmona.mail.from` holds in production. |
-| `spring.mail.host` | `MAIL_HOST` | none | The SMTP host. Compose points it at Mailpit. |
+| `spring.mail.host` | `MAIL_HOST` | none; the yaml has no default, so the service does not start without it | The SMTP host. Compose points it at Mailpit. |
 | `spring.mail.port` | `MAIL_PORT` | `1025` | The SMTP port. |
 | `spring.mail.properties.mail.smtp.*timeout` | | connect 2000 ms, read 3000 ms, write 3000 ms | Bounds a mail send. |
 | SMTP login and TLS | `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, `SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH`, `SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE` | unset | The provider's SMTP settings in production. The password is a secret, set in the environment. The prod profile also sets `starttls.required` to `true`. |
@@ -200,6 +200,8 @@ These are read by the compose files in `docker/`, not by a service. Secrets are 
 | `GATEWAY_REPLICAS` | `1` | Gateway containers. |
 | `GATEWAY_PORTS` | `127.0.0.1:8080:8080` | The one published port. |
 | `ENGINE_REPLICAS` | `1` | Simulator containers. |
+| `ENGINE_IMAGE` | `carmona/llm-d-inference-sim:v0.11.4-disconnect.2` | The simulator image. Set it to swap in another one, for example upstream's own (then run `SIM_STOCK=1 bash smoke.sh`). |
+| `RECONCILE_EVERY` | `1h` | How often inference-service compares the engine's token counters with the stored usage (`carmona.inference.reconcile-every`). |
 | `ENGINE_MAX_REQUEST_BODY_MB` | `4` | The largest body the simulator takes. Raise it to the largest body you send. |
 | `REGISTRY_MAX_CONTEXT_WINDOW` | `131072` | One ceiling for model-service and inference-service. |
 | `DB_NAME`, `DB_USER` | none | Database name and user, from `docker/.env`. See `docker/.env.example` for every name. |

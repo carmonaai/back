@@ -107,7 +107,8 @@ The gateway waits only for what its row lists. It has routes to `billing`, `usag
 ## Environment variable names
 
 Names only. The values are yours, and `docker/.env` is not in git. Every name in the first table is read as `${NAME:?set in .env}`
-and compose refuses to start without it.
+and compose refuses to start without it. What a setting changes inside a service is in the
+[configuration reference](configuration.md#variables-of-the-compose-stack).
 
 | Name | Read by |
 |---|---|

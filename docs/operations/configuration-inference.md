@@ -1,6 +1,6 @@
 # Configuration of inference-service
 
-This page is part of the [configuration reference](configuration.md); that page explains how a value is chosen and lists the shared settings. The yaml here has the most settings. Read [Inference service](../services/inference.md) for the meaning of the model list and [Admission](../requests/admission.md) for how the limits act. `InferenceProperties` has no code default for the first table: the yaml value is the only default. A missing duration, `expected-replicas` or model list stops the start.
+This page is part of the [configuration reference](configuration.md); that page explains how a value is chosen and lists the shared settings. The yaml here has the most settings. Read [Inference service](../services/inference.md) for the meaning of the model list and [Admission](../requests/admission.md) for how the limits act. `InferenceProperties` has no code default for the first table: the yaml value is the only default. The service does not start when `ttft-timeout`, `idle-timeout`, `response-timeout`, `usage-claim-after`, `reconcile-every`, `scrape-every` or `lease-ttl` is under one second (`admission-wait` is not checked: 0 means refuse at once), when `expected-replicas` is under 1, or when the model list is empty.
 
 ### Limits, timeouts and leases
 

@@ -14,7 +14,7 @@ MinIO, Prometheus, Grafana and a script host. The only port open on your compute
 | Git | the code is a repository with 18 submodules | needs read access to the private module repositories (step 1) |
 | Docker with Compose v2 | the stack, the engine build and the Testcontainers tests | the overlays use `!reset` and `!override`; the model overlay was checked on Compose 2.39.2 |
 | JDK 25 or newer, Maven | the jars | every `pom.xml` compiles with `--release 25`; CI uses Temurin 25 |
-| bash, curl, openssl, tar, patch, sha256sum | the scripts and the commands below | on Windows, use Git Bash |
+| bash, curl, openssl, tar, patch, sha256sum, awk, sed, grep | the scripts and the commands below | on Windows, use Git Bash |
 | A network connection | Maven, Go modules and base images are downloaded | the first run is slow; CI gives the whole job 30 minutes |
 
 Docker must be running before step 2: the integration tests start their own PostgreSQL containers.
@@ -172,7 +172,7 @@ services:
   mailpit:    { ports: ["127.0.0.1:8025:8025"] }
 ```
 
-Then start with it added. Compose recreates only the three:
+Then start with it added. Compose recreates those three. A service that waits for one of them (account waits for Mailpit) may be recreated too:
 
 ```bash
 docker compose -f compose.yaml -f compose.minio.yaml -f compose.ports.yaml up -d --wait
@@ -206,7 +206,9 @@ removes it.
 
 ## Where to go next
 
+- Send your first request with the stack you just started: [Your first call](first-call.md). The routes are in [The Carmona API](../api/index.md).
 - The same stack on a GPU, a model list from a file, the registry and the daily GPU window: [Running it locally](../operations/running.md).
+- What each setting does and its default: [Configuration reference](../operations/configuration.md).
 - What is in `docker/`: [Scripts, compose files and ports](../operations/scripts.md).
 - Something failed: [Troubleshooting](../operations/troubleshooting.md).
 - How CI runs these steps: [CI and shipping](../operations/ci.md).
