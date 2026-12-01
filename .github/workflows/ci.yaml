@@ -59,6 +59,14 @@ jobs:
           bash docker/check-copies.sh
           bash docker/check-copies-guards.sh
 
+      # The documentation says numbers and names that the code owns (counts, key prefixes, limits, Retry-After, alert names, links into
+      # this repository, the nav). Each is read from the code here and looked for on its page, so a drift fails now and not in a review.
+      # The modules are fetched above; docs.yaml runs the same script without them. The guards script proves each check can fail.
+      - name: Check the docs agree with the code
+        run: |
+          bash docker/check-docs.sh
+          bash docker/check-docs-guards.sh
+
       # The alert rules' own unit tests (promtool in the pinned Prometheus image) and the dashboards: valid JSON, unique ids, every expression parsed by promtool, and every
       # carmona_ metric they name found in the Java (so it needs the modules fetched above). No stack, no .env, no secret; a container that is removed is all it leaves.
       - name: Check the rules, their tests and the dashboards

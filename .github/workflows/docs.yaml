@@ -23,6 +23,14 @@ on:
       - mkdocs.yml
       - requirements.txt
       - .github/workflows/docs.yaml
+  # A pull request builds the site strictly and runs the drift check, and publishes nothing: the Pages steps and the deploy job
+  # below skip on this event.
+  pull_request:
+    paths:
+      - docs/**
+      - mkdocs.yml
+      - requirements.txt
+      - .github/workflows/docs.yaml
   workflow_dispatch:
 
 # Least privilege, and exactly the set GitHub's Pages starter workflow uses:
@@ -36,9 +44,10 @@ permissions:
   pages: write
   id-token: write
 
-# One deployment at a time, and never cancel one in flight: a half-deployed site is a broken site.
+# One deployment at a time, and never cancel one in flight: a half-deployed site is a broken site. A pull request has a group of its
+# own, so its run never replaces a deployment that is waiting.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: false
 
 env:
@@ -61,8 +70,14 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
+      # The modules are private and are not fetched here, so the script says so and runs the checks that need no module code.
+      # ci.yaml runs the whole of it.
+      - name: Check the docs agree with the code
+        run: bash docker/check-docs.sh
+
       - name: Configure Pages
         id: pages
+        if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
 
       # --strict turns a broken internal link, an unknown anchor or a missing nav page into a failure, so a
@@ -73,11 +88,13 @@ jobs:
         run: mkdocs build --strict
 
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: site
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
