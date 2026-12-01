@@ -6,7 +6,7 @@ organization's status. A caller who is not a member gets 404, the same as for an
 exist, and that 404 comes before any check of your parameters.
 
 The routes answer `application/problem+json` (see the [overview](index.md#errors)). A 400 on a parameter has the
-code `invalid_request`. A service behind the one you called that did not answer is a bare 503.
+code `invalid_request`, except a missing or unreadable `from` or `to` on the summary route: that 400 has `title` and `status` and no `code`. A service behind the one you called that did not answer is a bare 503.
 
 Variables used below: `G` the gateway, `TOKEN` an access token, `ORG` an organization id, `DEP` a deployment name.
 Times are ISO-8601 instants in UTC; money is in micro-BRL (1 BRL is 1,000,000).
@@ -196,7 +196,7 @@ is in no number. The Refused count is best effort: a 0 means none was recorded.
 
 | Status | `code` | Where |
 |---|---|---|
-| 400 | `invalid_request` | A bad parameter on any usage or deployment read |
+| 400 | `invalid_request` | A bad parameter on a usage or deployment read (not a missing or unreadable `from` or `to` on the summary: that 400 has no `code`) |
 | 404 | `deployment_not_found` | One deployment |
 | 404 | `request_not_found` | One request |
 | 503 | `read_timeout`, `server_busy` | The reads of a deployment's requests and window |

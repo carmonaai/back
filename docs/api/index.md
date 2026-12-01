@@ -105,8 +105,8 @@ message:
 
 `message` is a fixed text that Carmona writes. The one exception is a 4xx from the model engine, which comes back with the engine's own error object (see the codes below). `code` is the stable word to program against. `param` is
 always `null` from the gateway and absent from inference-service and batch-service. The gateway's own 429 and 503
-carry `Retry-After` and `Retry-After-Ms` (seconds, and milliseconds), 5 seconds when nobody chose a value. The 503
-that inference-service sends passes through with `Retry-After: 5` only.
+carry `Retry-After` and `Retry-After-Ms` (seconds, and milliseconds), 5 seconds when nobody chose a value. A 503
+from inference-service always has `Retry-After: 5`, and `Retry-After-Ms` too when no engine replica may take work.
 
 **The console services** (account, auth, organization, billing, usage, deployment) answer
 `application/problem+json`:
