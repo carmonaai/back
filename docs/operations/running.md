@@ -41,8 +41,8 @@ streams it holds on a restart; by default it aborts them.
 
 `C = 4` comes from `--max-num-seqs`: four concurrent requests is where output throughput stops rising and TTFT
 p95 is still 801 ms. Eight measured 159 output tok/s against 157 at four — the same throughput with a TTFT p95
-of 4,033 ms and 10% goodput. The engine's port is not published, and `smoke.sh` asserts that: on the GPU stack
-it curls `localhost:8000` and fails if anything answers.
+of 4,033 ms and 10% goodput. The engine's port is not published, and `smoke.sh` asserts that: it
+curls `localhost:8000` and fails if anything answers.
 
 ## The model list from a file
 

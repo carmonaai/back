@@ -197,7 +197,7 @@ management ports follow, and the only host binding in the whole compose file is 
 
 ## How work ships
 
-One GitHub Actions workflow in `back`, on every pull request and every push to `main`: fetch the private module repositories with `CARMONAI_TOKEN`, check that the copies agree (`docker/check-copies.sh`), check the alert rules and the dashboards, run `mvn -B verify`, generate a fresh `.env` and the
+One GitHub Actions workflow in `back`, on every pull request and every push to `main` (except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt`): fetch the private module repositories with `CARMONAI_TOKEN`, check that the copies agree (`docker/check-copies.sh`), check the alert rules and the dashboards, run `mvn -B verify`, generate a fresh `.env` and the
 secret files, build and check the simulated engine, bring the stack up, run `smoke.sh`, and dump the container logs when something
 failed. The docs site has its own workflow.
 Both are described in [CI and shipping](ci.md).

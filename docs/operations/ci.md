@@ -7,7 +7,7 @@ they are today; the files win if they disagree.
 
 | Workflow | File | Runs on | Does |
 |---|---|---|---|
-| `ci` | `.github/workflows/ci.yaml` | every pull request, and every push to `main` | builds, tests, starts the stack, runs `smoke.sh` |
+| `ci` | `.github/workflows/ci.yaml` | every pull request, and every push to `main`, except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt` | builds, tests, starts the stack, runs `smoke.sh` |
 | `docs` | `.github/workflows/docs.yaml` | a push to `main` that changes the docs, and a manual run | builds the site with `--strict`, deploys it to GitHub Pages |
 
 ## The `ci` workflow

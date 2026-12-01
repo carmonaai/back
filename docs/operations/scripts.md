@@ -77,7 +77,7 @@ container use `http://gateway:8080`.
 
 ## The services of the default stack
 
-"Waits for" is `depends_on` with `condition: service_healthy`, except where it says started. Every service reports readiness on
+"Waits for" is `depends_on` with `condition: service_healthy`, except where it says started. Every Java service reports readiness on
 `/actuator/health/readiness` of its management port, read from inside the container with bash's `/dev/tcp`, because the JRE
 images have no curl.
 
