@@ -39,6 +39,7 @@ and what it refuses to.
     <path id="topo-hop6" class="cmn-link cmn-link--flow cmn-dash" d="M260 110 H440" marker-end="url(#topo-arrow-flow)"/>
     <path id="topo-hop7" class="cmn-link cmn-link--flow cmn-dash" d="M260 110 V182 H308" marker-end="url(#topo-arrow-flow)"/>
     <path id="topo-hop8" class="cmn-link cmn-link--flow cmn-dash" d="M260 110 V182 H460" marker-end="url(#topo-arrow-flow)"/>
+    <path id="topo-hop11" class="cmn-link cmn-link--flow cmn-dash" d="M260 110 V146 H648 V134" marker-end="url(#topo-arrow-flow)"/>
     <path id="topo-hop9" class="cmn-link cmn-link--flow cmn-dash" d="M378 204 V224" marker-end="url(#topo-arrow-flow)"/>
     <path id="topo-hop10" class="cmn-link cmn-link--flow cmn-dash" d="M448 182 H545 V224" marker-end="url(#topo-arrow-flow)"/>
   </g>
@@ -71,6 +72,10 @@ and what it refuses to.
     <rect x="440" y="88" width="120" height="44" rx="10"/><text id="topo-billing-label" x="500" y="105">Billing</text>
     <text class="cmn-sub" x="500" y="120">schema billing</text>
   </g>
+  <g class="cmn-node cmn-node--flow" id="topo-deployment" aria-labelledby="topo-deployment-label">
+    <rect x="572" y="88" width="152" height="44" rx="10"/><text id="topo-deployment-label" x="648" y="105">Deployment</text>
+    <text class="cmn-sub" x="648" y="120">schema deployments</text>
+  </g>
   <g class="cmn-node cmn-node--flow" id="topo-inference" aria-labelledby="topo-inference-label">
     <rect x="308" y="160" width="140" height="44" rx="10"/><text id="topo-inference-label" x="378" y="177">Inference</text>
     <text class="cmn-sub" x="378" y="192">no database</text>
@@ -102,10 +107,10 @@ and what it refuses to.
 </svg>
 </div>
 <figcaption>The gateway is inside the boundary and is the only way in: it fans out to the console
-services (steps 2–4), to the metering and money pair (steps 5–6) and to the `/v1` lane (steps 7–8); step 9
-is the engine call. The picture leaves out deployment-service, which the gateway also reaches (see the table
-below). Where two edges share a segment they are drawn on top of each other, so a line
-appears to pass behind a service rather than through it.</figcaption>
+services (steps 2–4), to the metering and money pair (steps 5–6), to deployment-service (see the table
+below) and to the `/v1` lane (steps 7–8); step 9 is the engine call. The picture leaves out model-service, which
+has no gateway route. Where two edges share a segment they are drawn on top of each other, so a line
+appears to pass behind a service rather than through it. The edge to deployment-service runs in the gap between the two rows.</figcaption>
 </figure>
 
 <div class="cmn-legend">
