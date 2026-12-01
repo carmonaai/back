@@ -156,8 +156,10 @@ and `services/libraries.md` (services, libraries and repositories).
 ## Before you push
 
 Run `mvn verify` from the root, then `check-copies.sh`, `check-copies-guards.sh`, `check-prometheus.sh` and
-`check-dashboards.sh` from `docker/`, then `docker compose up -d --build --wait` and `bash smoke.sh` there. CI runs the
-same steps, and a broken migration, a Resource and Feign mismatch or a changed copy fails it.
+`check-dashboards.sh` from `docker/`, then `docker compose up -d --build --wait` and `bash smoke.sh` there. The stack
+needs three things first: `docker/.env`, the internal secret file from `bash init-secrets.sh`, and the simulated engine
+image (compose aborts without the first two). [Running it locally](running.md) and [CI](ci.md) explain them. CI does the
+same, and a broken migration, a Resource and Feign mismatch or a changed copy fails it.
 
 ## Pitfalls already hit
 

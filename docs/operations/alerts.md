@@ -97,7 +97,7 @@ The thirteen recording rules and 24 alerts are 37 rules, and `docker/prometheus/
 
 **Means:** more than 5% of the requests counted in `carmona_inference_requests_total` ended with `outcome="error"`.
 **First look:** split the counter by `code`. A `code` other than `none` is a refusal at admission (429 and the like), and `none` is a request that reached the engine and failed. The HTTP statuses of the second kind are in `http_server_requests_seconds_count{job="inference"}`.
-**Usual cause:** for `none`, a 502 or 503 is the engine or the connection pool and a 500 is a defect in inference-service. A 503 `engine_unavailable` has two sources with two messages: the health gate ("No engine replica is available; retry shortly.", with `retry-after`) and the engine connection ("The model engine is unavailable; try again shortly.").
+**Usual cause:** under a refusal code, `engine_unavailable` is the health gate ("No engine replica is available; retry shortly.", with `retry-after`). Under `none`, a 502 or 503 is the engine or the connection pool (the 503 reads "The model engine is unavailable; try again shortly.") and a 500 is a defect in inference-service.
 **Fix:** read the engine panels (running, waiting, cache) and the service log; for refusals go to `PayingTierRefusals` and `QueueWaitHigh`.
 
 ### PayingTierRefusals

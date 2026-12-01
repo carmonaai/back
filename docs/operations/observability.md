@@ -320,8 +320,8 @@ Named rather than papered over. An empty panel that says so is a finding; a subs
 
 - **A window read after a database restart.** The window read of a deployment's numbers refuses a window of more than 1,500,000
   records (`carmona.usage.numbers.record-limit`, answered `over_limit`) and every statement is cut at 5 s (`statement_timeout=5000`
-  in usage-service's URL, a cut part is named `timeout`). The [Metering page](../services/metering.md#the-window-read) has the
-  measurements: the first read after a restart, with empty buffers, can pass the 5 s.
+  in usage-service's URL, a cut part is named `timeout`). Both limits are named in the
+  answer, so a cut is visible.
 - **Tracing.** No service has a tracing library on its classpath. The `request_id` above is the only thread between the
   gateway's access line and a service's log, and the gateway strips `traceparent`, `tracestate` and `baggage` from inbound requests.
 - **Per-service p95 and p99.** Micrometer publishes `http_server_requests_seconds` with `_count`, `_sum` and `_max` but no
