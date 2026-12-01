@@ -13,7 +13,7 @@ Admission used to count requests in flight in each inference-service JVM's memor
 
 - **Slot leases in the shared cache store (Valkey).** Time-limited claims, taken atomically with the same Lua pattern as the rate buckets. Tier shares, fair ordering and the bounded wait stay in Java.
 - **Pin each engine replica to one inference-service replica.** Counters stay exact in memory, but it needs membership and failover logic that a replica death exercises daily.
-- **An external router that owns slots and flow control** (llm-d scheduler, Gateway API Inference Extension). Closer to how the large vendors do it (a router plus per-replica concurrency) and it gives cache-aware routing for free, but it needs Kubernetes and a large dependency for a one-person team.
+- **An external router that owns slots and flow control** (llm-d scheduler, Gateway API Inference Extension). Closer to how the large vendors do it (a router plus per-replica concurrency) and it gives cache-aware routing for free, but it needs Kubernetes and a large dependency for a small team.
 
 ## Decision outcome
 

@@ -9,8 +9,8 @@ A decision is added here only when its date and its reason are on record. A deci
 | No. | Decision | Date | Status |
 |---|---|---|---|
 | [0001](0001-slot-leases-in-shared-store.md) | In-flight capacity is shared across replicas through slot leases in Valkey | 2026-10-07 | accepted |
+| [0002](0002-gpu-engines-only-simulator-for-dev-and-ci.md) | Engines are GPU-only; development and CI run a simulated engine | 2026-10-07 | accepted |
 | [0009](0009-the-batch-api-is-built-and-hidden-in-production.md) | The Files and Batch API is built, and hidden in production | 2026-10-11 | accepted |
-| [0002](0002-gpu-engines-only-simulator-for-dev-and-ci.md) | Engines are GPU-only; development and CI run a simulated engine | 2026-10-14 | accepted |
 | [0003](0003-any-model-by-settings.md) | A model is an entry of settings, and nothing in the backend is named after one model | 2026-11-12 | accepted |
 | [0004](0004-models-registered-while-the-system-runs.md) | Models are registered while the system runs, by a service of their own | 2026-11-13 | accepted |
 | [0005](0005-a-deployments-name-is-its-model-id.md) | A deployment's name is its model id, and never changes | 2026-11-14 | accepted |

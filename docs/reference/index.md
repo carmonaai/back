@@ -149,6 +149,8 @@ Those carry no packet, because reading a file is not a hop through the system.</
 
 </div>
 
+Three more pages belong to the record. [What is not built](not-built.md) lists what the code does not do and what was left out on purpose. [Architecture decisions](../decisions/index.md) holds one file for each large decision. The [changelog](../changelog.md) lists what changed, round by round. The decision log, the gaps and the glossary are each split over several pages, and each first page links the others.
+
 ## How to read the record
 
 Three conventions hold across the four pages, and they are what make the section worth reading rather than

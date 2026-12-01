@@ -25,7 +25,4 @@ The records and the numbers built on them are described in [ADR 0007](../decisio
 - **Cost per request.** The price of a model an organization registered itself is 0 per token (`Price`, ids that start with `org-`), and the backend knows no GPU price.
 - **More than one loaded model per deployment.** A deployment's name is its one model id ([ADR 0005](../decisions/0005-a-deployments-name-is-its-model-id.md)).
 - **Grouping deployments into a project.**
-
-## Later work with no start
-
-Four further initiatives were named after the request-records work and have no design yet: a GPU resource explorer, alerts and SLO monitoring, advanced cost analytics and a timeline of a deployment's events. Each starts with its own design note, and none is scheduled.
+- **A recording of real vLLM responses to test the simulator against.** [ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md) asks for it. No recorded fixtures exist; the vLLM engine on the GPU overlay is the ground truth.
