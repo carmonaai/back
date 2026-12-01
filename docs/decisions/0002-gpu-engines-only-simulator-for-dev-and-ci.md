@@ -26,6 +26,6 @@ Chosen: remove the CPU engine. The default compose stack, the smoke test and the
 
 ## More information
 
-- Date: decided 2026-10-07, in the second pass, and built on 2026-10-09. The first commit on `main` that names it is from 2026-10-14, so that is when it reached `main`.
+- Date: decided 2026-10-07, and built on 2026-10-09. The first commit on `main` that names it is from 2026-10-14, so that is when it reached `main`.
 - Code: the engine is vLLM, always ([InferenceProperties.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/InferenceProperties.java)).
 - [Running it locally](../operations/running.md) says what the default stack runs.

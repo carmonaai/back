@@ -153,37 +153,15 @@ why this is a postponed design rather than a mistake.
 | Separate database roles, instead of triggers on the ledger | Real privilege separation: an application role with INSERT and SELECT only, so a bug cannot rewrite history | Two roles to create and keep in sync in every environment that has a single database user today. The trigger refuses UPDATE, DELETE and TRUNCATE with no grant management at all | A shared database, or a production environment with duties actually split |
 | The video's three Redis tier queues | A queue we control, with the tiers' progress visible from the edge | A second scheduler whose opinion can disagree with the engine's. vLLM prioritises its own waiting queue, and a waiting request cannot preempt a running one anyway | An engine that cannot prioritise, or several replicas that need one shared queue |
 | Gatling or k6 as the load tool | A familiar harness with scenarios, thresholds and reports | Neither can see time to first token: Gatling's SSE timer stops at HTTP 200 and k6 needs an extension — and TTFT is the number the whole SLO rests on. The bench uses curl workers instead, and `vllm bench serve` for the engine alone. [Observability](../operations/observability.md) explains why TTFT is the number that matters | A load tool whose server-sent-event timing is trustworthy |
-| `vllm bench serve` against the running compose stack | The engine's own tool, with goodput measurement built in, driven through the gateway | A second Python and torch process on the same VM: two of them ran the 7.6 GB Docker VM out of memory, hung WSL and got vLLM OOM-killed. It is used against the engine before the stack starts, and never beside it | A machine with memory to spare |
+| `vllm bench serve` against the running compose stack | The engine's own tool, with goodput measurement built in, driven through the gateway | A second Python and torch process on the same machine: two of them ran it out of memory and got vLLM OOM-killed. It is used against the engine before the stack starts, and never beside it | A machine with memory to spare |
 | Publishing the shared libraries to GitHub Packages | Versioned artifacts, instead of `mvn install` from the aggregator | Cross-repository reads need a classic token, and a published `1.0.0` cannot be republished, so every mistake becomes a version bump | An outside consumer of one of the libraries |
 | A pepper on the API-key hash, and bcrypt on the key itself | Defence against an attacker who already reads the database, and slowness against guessing | A pepper cannot be rotated without reissuing every key the customer holds, and a 256-bit random secret cannot be guessed at any speed | A stored-secret compromise that a plain SHA-256 would not have survived |
 | A token-family table for refresh-token reuse | Family-level revocation, and a record of how far a stolen cookie reached | Another table and another state machine for a signal that one row per login already gives: a known session id with the wrong hash ends every copy of it | Several devices per session, or per-device revocation |
 | A `flex` mode of its own in the usage schema | A flex price and a flex report, separate from the Batch API | New CHECK constraints, new price rows and a migration for a lane that is priced exactly like batch | Flex needs a price or a report apart from batch |
-| Per-window pricing in the customer usage summary | Exact agreement, window by window, between the summary a customer reads and the charge in the ledger | Thousands of priced rows per model per month. The ceiling of the per-day version: a price that changes inside a day misprices that day's earlier tokens, by under 1 micro-BRL per window, while the ledger charge itself stays exact | A price history that needs bounding, or a customer who notices |
+| Per-window pricing in the customer usage summary | Exact agreement, window by window, between the summary a customer reads and the charge in the ledger | Thousands of priced rows per model per month. The ceiling of the per-hour version that was built: a price that changes inside an hour misprices that hour's earlier tokens, by under 1 micro-BRL per hour and key row, while the ledger charge itself stays exact | A price history that needs bounding, or a customer who notices |
 | `last_used_at` written on the request path | A customer knowing which key is safe to delete | A database write on every request, on the one path where a database call is allowed only for a key that is not cached | A throttled writer fed by usage events, which needs no new data: `UsageEvent` already carries `api_key_id` |
 | A Redis key holding each model's capacity zone | One shared view of how full a model is, readable from outside the JVM | A cache write per request for a number that can be derived. No zone is stored. Since [ADR 0001](../decisions/0001-slot-leases-in-shared-store.md) the in-flight count is itself a set of slot leases in Valkey, which every replica can read | Nothing is needed: the leases are the shared view |
 | `--reasoning-budget 0` to silence Qwen3's thinking | Answers with no reasoning tokens in them, from a flag | Nothing — it did not work in the llama.cpp build of the CPU engine that ADR 0002 removed. Thinking is turned off, on an engine that accepts it, with `--chat-template-kwargs '{"enable_thinking":false}'` instead | An engine build where the flag does what it says |
-
-## The free GPU, option by option
-
-The plan assumed a free or near-free GPU until the development machine's own GPU proved to be enough. The
-comparison is kept here because it is the question that comes back the moment that GPU is not enough,
-and because "free" turned out to be a terms-of-service question more often than a price one.
-
-| Option | What it offered | Why it was rejected | What would bring it back |
-|---|---|---|---|
-| Colab | A free T4 in a notebook, immediately | Colab's FAQ bans web services and proxies on every runtime, so serving through a tunnel puts the account at risk | A provider whose terms allow serving |
-| Kaggle | Two T4s for a limited session | Kaggle's rules ban "server farming", which leaves private serving a grey area | Written permission, or a paid tier |
-| Modal | A monthly free credit, T4 and L4, vLLM serving documented, a fixed HTTPS URL, proxy auth | Useful credits need a card on file; logs, images and volumes stay in the US; proxy auth is the only guard on `/pause` and `/update_weights`, which vLLM's own key does not cover | The development GPU stops being enough, and a paid plan with a DPA is in place |
-| Lightning AI | A monthly allowance of interruptible GPU-hours, publishes a port | The free tier needs written consent for commercial use | A paid plan |
-| Hugging Face ZeroGPU, Studio Lab, GCP trial | Free or cheap compute with a notebook | None of them can run our own server | An option that can |
-| A P100 anywhere | A cheap, widely available card | vLLM needs compute capability 7.5 or above | A newer card |
-
-The development machine won, and it still runs the prototype: one consumer GPU shared with the desktop, synthetic data
-only, `cmn_test_` keys, nothing reachable beyond `localhost` — [Running it locally](../operations/running.md)
-is the whole environment. Before real customer data reaches **any** GPU,
-the checklist is the same whichever option is chosen: a paid plan with the provider, the provider's DPA as a
-sub-operator named in ours, ANPD standard contractual clauses if the GPU is abroad, the canary check passing
-on that provider including its log store, and a signed customer DPA and acceptable-use policy.
 
 ## Why it is like this
 
@@ -193,11 +171,9 @@ on that provider including its log store, and a signed customer DPA and acceptab
 - **A "later" without a trigger is a "never".** Every row above ends with something observable, so a future
   engineer can tell whether the world has changed without re-reading the whole plan.
 - **Nothing here was rejected for being hard.** The Java batcher was rejected because it would have added
-  latency and bought nothing. The free GPUs were rejected over terms and jurisdiction, not money. The
-  database roles were rejected because they cost more to keep in sync than the trigger they would replace.
-- **Two of these were one decision away from being built.** The batcher was the starting design, and the plan
-  assumed a free cloud GPU for weeks. Both are harmless only because the reason and the trigger were written
-  down at the moment of the decision.
+  latency and bought nothing. The database roles were rejected because they cost more to keep in sync than the trigger they would replace.
+- **One of these was a decision away from being built.** The batcher was the starting design. It is harmless
+  only because the reason and the trigger were written down at the moment of the decision.
 
 ## What would change it
 

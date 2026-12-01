@@ -1,8 +1,7 @@
 # Visual spec — how to draw a diagram for this site
 
-This is the operational half of `work/research/visual-design-rules.md` (906 lines, every rule sourced). Read
-that file if you want the reasoning or the WCAG clause behind a rule. **This file is what you follow.** The
-30-rule card there is the normative version; the numbers below are the same numbers.
+This file is the rule set for every figure on the site: each rule is a requirement taken from WCAG 2.2 or another
+specification, or house style, and is marked as such. **This file is what you follow.**
 
 Two labels, used the same way as in the research file:
 
@@ -229,11 +228,6 @@ and another on the next; parallax; a diagram that invents its own geometry.
 
 ## 10. Checking your work
 
-The palette's contrast was computed, and you can recompute it:
-
-```bash
-node work/research/contrast-check.mjs
-```
-
-Every pair it prints must pass. If you introduce a colour, add it to `tokens.css` for **both** schemes and
+The palette's contrast was computed with the WCAG 2.2 relative-luminance formula, and you can recompute any pair
+the same way. Every pair must pass. If you introduce a colour, add it to `tokens.css` for **both** schemes and
 check it there.

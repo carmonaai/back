@@ -3,7 +3,7 @@
 What an organization has left, what it used, and how its deployments are doing. Every route here takes an
 access token, and any member of the organization may read: the role does not matter, and neither does the
 organization's status. A caller who is not a member gets 404, the same as for an organization that does not
-exist, and that 404 comes before any check of your parameters.
+exist, and that 404 comes before the service's own checks of your parameters (a value out of range, a rule broken). A value that does not parse, or a missing `from` or `to` on the summary, is refused first, as a 400.
 
 The routes answer `application/problem+json` (see the [overview](index.md#errors)). Every 400 has the code `invalid_request`: a value out of range, a rule broken, a parameter that does not parse (a bad number or time in `limit`, `size`, `bucket`, `from` or `to`) and a parameter the route needs and did not get (`from` on requests and window, `bucket` on window). The one exception is a missing `from` or `to` on the summary route: that is a 400 with `title` and `status` and no `code`. A service behind the one you called that did not answer is a bare 503.
 
@@ -155,7 +155,8 @@ curl -s "$G/usage/organizations/$ORG/deployments/$DEP/requests/$REQUEST_ID" -H "
 batch line or another deployment's request).
 
 Two 503s come from the read. `read_timeout`: a statement took over 5 seconds. `server_busy`, with `Retry-After: 2`: four
-reads of the service are already running. This applies to the list and the window as well.
+reads of the service are already running. `server_busy` applies to the list and the window as well; `read_timeout` does
+not apply to the window, which reports a cut part as `timeout` in `notComputed` inside a 200.
 
 ## GET /usage/organizations/{org}/deployments/{name}/window
 
@@ -198,6 +199,7 @@ is in no number. The Refused count is best effort: a 0 means none was recorded.
 | 400 | `invalid_request` | A value out of range, a rule broken, or a parameter that is missing or does not parse (`limit`, `size`, `bucket`, `from`, `to`) on a usage or deployment read. Only a missing `from` or `to` on the summary is a 400 with no `code` |
 | 404 | `deployment_not_found` | One deployment |
 | 404 | `request_not_found` | One request |
-| 503 | `read_timeout`, `server_busy` | The reads of a deployment's requests and window |
+| 503 | `read_timeout` | The list of a deployment's requests and one request |
+| 503 | `server_busy` | The list, one request and the window |
 
 A 404 for a caller who is not a member has no code.

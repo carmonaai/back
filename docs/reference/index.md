@@ -7,7 +7,7 @@ of every claim named.**
 
 This section is the argument behind the platform rather than a description of it. The rest of the site tells
 you what the code does — [The shape of the system](../architecture/topology.md) is the shortest way in — and
-these four pages tell you why it does that, which alternatives were weighed and dropped, what is still not
+these pages tell you why it does that, which alternatives were weighed and dropped, what is still not
 built, and what the project means by a word like *goodput* or *settlement*. It is the section to land on when a
 mechanism elsewhere in the site makes you ask "why is it like that?".
 
@@ -18,7 +18,7 @@ mechanism elsewhere in the site makes you ask "why is it like that?".
   <title id="ref-title">A question, the four reference pages, and the file behind them</title>
   <desc id="ref-desc">A question enters from the left and travels to one of four pages — decisions,
   abandoned ideas, known gaps or the glossary — depending on what is being asked. Each of those pages is then
-  checked against the repository: the plan, the review and the working logs. The solid hops carry the
+  checked against the repository: the code, the tests and the comments. The solid hops carry the
   question; the dotted hops carry a page's claim to the file that backs it.</desc>
 
   <defs>
@@ -83,7 +83,7 @@ mechanism elsewhere in the site makes you ask "why is it like that?".
   <g class="cmn-node cmn-node--soft" id="ref-repository" aria-labelledby="ref-repository-label">
     <rect x="470" y="24" width="270" height="232" rx="10"/>
     <text id="ref-repository-label" x="605" y="132">The repository</text>
-    <text class="cmn-sub" x="605" y="152">the plan, the review, the logs</text>
+    <text class="cmn-sub" x="605" y="152">the code, the tests, the comments</text>
   </g>
 
   <!-- One packet per page, in reading order: the question travelling to its answer. -->
@@ -99,7 +99,7 @@ mechanism elsewhere in the site makes you ask "why is it like that?".
 </div>
 <figcaption>A question enters once, and which page it lands on depends on what is being asked: why something
 is the way it is, what was rejected, what is missing, or what a word means. Every page is then checked
-against the repository — the plan, the review and the working logs — which is what the dotted hops stand for.
+against the repository — the code, the tests and the comments — which is what the dotted hops stand for.
 Those carry no packet, because reading a file is not a hop through the system.</figcaption>
 </figure>
 
@@ -110,7 +110,7 @@ Those carry no packet, because reading a file is not a hop through the system.</
 
 1. A question arrives — usually "why is it like that?", and usually while reading another section of the site.
 2. It lands on one of four pages: the decision record, the abandoned ideas, the gaps, or the glossary.
-3. Each page is checked against the repository: the plan, the review of it and the working logs of each phase.
+3. Each page is checked against the repository: the code, the tests and the `ponytail:` comments that name each shortcut's limit.
 4. Where those sources disagree — and they do, because some are dated snapshots — the page says which one it
    followed instead of quietly picking the tidier claim.
 
@@ -138,7 +138,7 @@ Those carry no packet, because reading a file is not a hop through the system.</
 
     [Known gaps](gaps.md) is the honest list, ranked by what blocks a paying customer, with each gap labelled
     a defect, a deliberate deferral or unbuilt scope. When a note and the code disagree,
-    [which notes to trust](status.md) says which one lags and which claims it got wrong.
+    [which notes to trust](status.md) says which one wins and which claims it got wrong.
 
 -   **What does that word mean?**
 
@@ -149,7 +149,7 @@ Those carry no packet, because reading a file is not a hop through the system.</
 
 </div>
 
-Three more pages belong to the record. [What is not built](not-built.md) lists what the code does not do and what was left out on purpose. [Architecture decisions](../decisions/index.md) holds one file for each large decision. The [changelog](../changelog.md) lists what changed, round by round. The decision log, the gaps and the glossary are each split over several pages, and each first page links the others.
+Three more pages belong to the record. [What is not built](not-built.md) lists what the code does not do and what was left out on purpose. [Architecture decisions](../decisions/index.md) holds one file for each large decision. The [changelog](../changelog.md) lists what changed, round by round. The decisions with a record of their own are dated in [Architecture decisions](../decisions/index.md); most rows of the decision log carry no date. The decision log, the gaps and the glossary are each split over several pages, and each first page links the others.
 
 ## How to read the record
 
@@ -167,9 +167,8 @@ skimming:
 ## Why it is like this
 
 The project keeps its own memory, and this section is that memory rewritten for someone who has the
-repository open. The memory itself lives in four places: the dated blocks at the top of
-the inference plan, one working log per phase, the `ponytail:` comments that name each shortcut's ceiling, and
-the pitfalls list that every new service is built against. Nothing here is a reconstruction from memory or
+repository open. The memory itself lives in the code and its tests, the `ponytail:` comments that name each
+shortcut's ceiling, and the pitfalls list that every new service is built against. Nothing here is a reconstruction from memory or
 from a summary — if a page could not be traced to a file, it was not written.
 
 Two habits follow from that, and they are the reason this section can be trusted with the uncomfortable
@@ -191,4 +190,4 @@ recorded with their dates rather than silently corrected.
 
 ## Where to look
 
-The pages were written from the repository: the code, the plan and its dated blocks, one working log for each phase, and the `ponytail:` comments that name the limit of each shortcut. Some of those notes are behind the code, so [which notes to trust](status.md) records where each one lags and which claims it got wrong.
+The pages were written from the repository: the code, its tests and the `ponytail:` comments that name the limit of each shortcut. A note can be behind the code, so [which notes to trust](status.md) says which one wins and records claims that were once wrong.

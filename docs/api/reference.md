@@ -116,7 +116,7 @@ curl -s "$G/v1/chat/completions" -H "Authorization: Bearer $KEY" \
 | `stream` | boolean | Default `false`. `true` streams (see the [overview](index.md#streaming)) |
 | `stream_options.include_usage` | boolean | Default `false`. Streaming only: adds the usage chunk |
 | `max_tokens`, `max_completion_tokens` | integer | `max_completion_tokens` wins if both are sent. From 1 to the model's `max_output_tokens`, else 400 `invalid_max_tokens`. Absent means the model's cap |
-| `service_tier` | string | `auto` or `default` (the normal lane) or `flex` (the batch lane: batch prices, lower priority, and only the model's spare capacity, so it is refused at once, 429 `resource_unavailable`, when there is none). Anything else, a non-string included, is 400 `unsupported_service_tier` |
+| `service_tier` | string | `auto` or `default` (the normal [lane](../reference/glossary-customers-and-capacity.md)) or `flex` (the batch lane: batch prices, lower priority, and only the model's spare capacity, so it is refused at once, 429 `resource_unavailable`, when there is none). Anything else, a non-string included, is 400 `unsupported_service_tier` |
 | `reasoning_effort` | string | For a model that lists levels: one of its `reasoning_efforts`, else 400 `invalid_reasoning_effort`. Absent means the model's default level. A model that lists none ignores the field |
 | `n` | integer | Only 1. Anything else is 400 `unsupported_n` |
 | `temperature`, `top_p`, `stop`, `presence_penalty`, `frequency_penalty`, `seed` | | Passed to the engine as sent |

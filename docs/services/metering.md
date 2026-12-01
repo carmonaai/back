@@ -275,8 +275,8 @@ failure rate readable.
 
 ## What would change it
 
-- **The summary prices per UTC day, not per billing window.** That is a shortcut with a known ceiling: a price
-  that changed inside a day misprices that day's earlier tokens, and per-day rounding can differ from the
+- **The summary prices per UTC hour and API key, not per billing window.** That is a shortcut with a known ceiling: a price
+  that changed inside an hour misprices that hour's earlier tokens, and the rounding of an hour-and-key row can differ from the
   per-window charge by under one micro-BRL. The ledger itself stays exact. Pricing per window, with a cursor,
   is the upgrade.
 - **The relay is a Valkey stream, not Kafka**, which carries one consumer comfortably. A second consumer of

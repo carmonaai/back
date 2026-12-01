@@ -221,4 +221,6 @@ log, the access log and a database dump for a canary string to prove it.
 - [`Admission.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Admission.java)
   — `settle`, and the `charged` flag on the permit.
 
+The event does not stop here: [Metering](../services/metering.md) stores it and seals a five-minute window, and [Money](../data/money.md) prices the window into a ledger entry and sets the `no_credit` flag.
+
 **Next:** [Inference](../inference/index.md) takes the engine itself apart — the box that produced those tokens.

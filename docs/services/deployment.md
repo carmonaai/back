@@ -7,6 +7,8 @@ operator rented for it and, one line for each connect, what its engines loaded. 
 through it; any member of the organization reads the deployments through the gateway. The engine's address and key are never kept
 here: [model-service](model.md) is the only place that holds them, and this service passes them on.
 
+A model and a deployment are not the same thing. A model is the name a caller sends in `model`, kept as a registry entry in model-service. A deployment is an organization's serving unit (machines plus the loaded model) in deployment-service, and its name is the model id `org-<organization id>/<name>`: one deployment is one owned model, and the loaded model behind it can change.
+
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
 <svg viewBox="0 0 760 310" role="img" aria-labelledby="dep-title" aria-describedby="dep-desc"

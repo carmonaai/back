@@ -1,7 +1,7 @@
 # How to write a page for the Carmona site
 
 You are writing a page of a documentation site that explains a real production-shaped platform. Many people
-and agents write pages, so this file is the shared contract: follow it and the pages read as one site.
+write pages, so this file is the shared contract: follow it and the pages read as one site.
 
 Read [the fact sheet](fact-sheet.md) before you write. **Write from it.** If a page needs a fact it does not contain, open
 the source file and read it — never invent a number, a class name, an endpoint or a behaviour.

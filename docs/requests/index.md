@@ -1,6 +1,6 @@
 # The path of a request
 
-One request, five steps, from the socket to the last token. This section follows a single
+One request, six steps, from the socket to the last token. This section follows a single
 `POST /v1/chat/completions` with `stream: true` all the way through, and each page is one step of it.
 
 The example request, used on every page of this section:
@@ -21,15 +21,15 @@ follow [Your first call](../start/first-call.md); the routes and fields a client
 
 ## What it is
 
-Five steps, run by two services, in a fixed order: the gateway checks the socket and resolves the caller,
+Six steps, run by two services, in a fixed order: the gateway checks the socket and resolves the caller,
 then inference-service admits the request, relays the engine's answer, and settles what it cost. No step can
-be skipped and none of them writes to a database.
+be skipped and none of them writes to Postgres (the last one writes a Valkey stream).
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
 <svg viewBox="0 0 760 280" role="img" aria-labelledby="rq-idx-title" aria-describedby="rq-idx-desc"
      xmlns="http://www.w3.org/2000/svg">
-  <title id="rq-idx-title">One streaming request through five steps</title>
+  <title id="rq-idx-title">One streaming request through six steps</title>
   <desc id="rq-idx-desc">A client posts a chat completion to the gateway, which assigns a request id and
   runs the socket checks; the gateway resolves the API key against Valkey and the organization's credit
   flag; inference-service admits the request against rate buckets and slot leases; it calls the engine
@@ -166,11 +166,13 @@ request has ended — after the buckets are settled, never before.</figcaption>
 5. **The request ends — ok, in error, or cancelled** — and that outcome decides what is billed. The buckets
    are corrected with the real counts before the usage event is written.
 6. **The usage event waits in a Valkey stream** until a relay delivers it to usage-service. It carries ids
-   and token counts, never the prompt or the answer.
+   and token counts, never the prompt or the answer. From there usage-service stores it and seals a five-minute
+   window ([Metering](../services/metering.md)), and the window is priced into a ledger entry
+   ([Money](../data/money.md)).
 
 ## Why it is like this
 
-The five steps are not five services. Two services do the work, and the steps are the moments where the
+The six steps are not six services. Two services do the work, and the steps are the moments where the
 request changes hands or changes state — which is also where it can be refused.
 
 - **The socket is checked before the caller is identified.** A malformed body or a key in the query string

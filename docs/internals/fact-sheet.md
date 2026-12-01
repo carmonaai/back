@@ -243,4 +243,4 @@ service. The full list is on [Known gaps](../reference/gaps.md) and [What is not
 ## Which note to trust
 
 When a working note and the repository disagree, the repository wins. [Status: which note to
-trust](../reference/status.md) says which notes lag.
+trust](../reference/status.md) says which note wins.

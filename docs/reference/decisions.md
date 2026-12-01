@@ -5,7 +5,7 @@ open.**
 
 ## What it is
 
-This is the decision log: the choices that bind the platform, grouped by area, each with the reason it was made and the alternative that was turned down. The large decisions also have a file of their own under [Architecture decisions](../decisions/index.md), and a row links there when it does. A date in brackets is the day the decision is recorded; a row without one is older than the dated record or has no date on file. A decision written down without its reason is useless to the
+This is the decision log: the choices that bind the platform, grouped by area, each with the reason it was made and the alternative that was turned down. The large decisions also have a file of their own under [Architecture decisions](../decisions/index.md), and a row links there when it does. A date in brackets is the day the decision is recorded; a row without one is older than the dated record or has no date on file. The decisions with a record of their own are dated in [Architecture decisions](../decisions/index.md), and the [changelog](../changelog.md) dates the rounds. A decision written down without its reason is useless to the
 next engineer, so every row here carries one. The last section lists what is *not* decided, and says so
 plainly rather than leaving a silent default in the code.
 
@@ -17,7 +17,7 @@ plainly rather than leaving a silent default in the code.
   <desc id="dec-desc">Five areas — product, billing rules, identity, engineering and the prototype — each
   send a decided question down into one record that keeps the decision, the reason and the rejected
   alternative. Three questions sit below the record still open: the payment provider, the retention periods,
-  and the legal entity with its LGPD questions. Nothing has travelled along those three dotted lines.</desc>
+  and the LGPD questions. Nothing has travelled along those three dotted lines.</desc>
 
   <defs>
     <marker id="dec-arrow-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6"
@@ -85,7 +85,7 @@ plainly rather than leaving a silent default in the code.
   </g>
   <g class="cmn-node cmn-node--soft" id="dec-legal" aria-labelledby="dec-legal-label">
     <rect x="500" y="196" width="200" height="56" rx="10"/>
-    <text id="dec-legal-label" x="600" y="216">Legal entity and LGPD</text>
+    <text id="dec-legal-label" x="600" y="216">The LGPD questions</text>
     <text class="cmn-sub" x="600" y="234">open · blocks real data</text>
   </g>
 
@@ -110,7 +110,7 @@ no packet travels their dotted lines — the page marks them as undecided instea
 1. The record is grouped into five areas, and each area can be read on its own.
 2. Every decided question travels into one record that keeps the decision, the reason, and the rejected alternative together.
 3. Three questions never arrive — they are still open, and the page labels them as open rather than letting a default stand in for a decision.
-4. The payment provider waits for the first customer who pays; the retention periods wait for counsel; the legal entity and its LGPD questions wait for any outside user at all.
+4. The payment provider waits for the first customer who pays; the retention periods wait for counsel; the LGPD questions wait for any outside user at all.
 5. A decision that is later reversed is edited in place, not deleted: the ceiling it hit is the part the next engineer needs most.
 
 ## Where the areas are
@@ -160,9 +160,9 @@ The log is split over three pages so that each stays short. The areas are the sa
 
 | Decision | Why | Rejected alternative |
 |---|---|---|
-| Local only: one developer machine, synthetic data, no outside users, no legal entity; hosting deferred | Nothing real is at stake while the shape is still moving, and hosting is a decision with legal consequences — [Running it locally](../operations/running.md) says what the stack actually is | Renting a cloud GPU and a hosted environment first — see [Abandoned ideas](abandoned.md) |
-| The engine is the development machine's own consumer GPU | It costs nothing and it is already there; the numbers it produces size the prototype's caps | A free cloud GPU, every option of which was rejected for a stated reason |
-| vLLM runs with `--gpu-memory-utilization 0.78` and `--kv-cache-dtype fp8` | a GPU that also drives a desktop loses about 1 GB of VRAM to it, and CUDA under WSL2 costs about 0.9 GiB more; with bf16 the KV cache could not hold one 4096-token request. Ceiling: the effect of an FP8 KV cache on Portuguese quality is unmeasured | 0.90 utilisation, which refuses to start; bf16 KV, which cannot serve a full-length request |
+| Local only: synthetic data, no outside users; hosting deferred | Nothing real is at stake while the shape is still moving, and hosting is a decision with legal consequences — [Running it locally](../operations/running.md) says what the stack actually is | Renting a cloud GPU and a hosted environment first — see [Abandoned ideas](abandoned.md) |
+| The engine runs on one local GPU | It needs no hosting, and the numbers it produces size the prototype's caps | A cloud GPU from the start |
+| vLLM runs with `--gpu-memory-utilization 0.78` and `--kv-cache-dtype fp8` | A GPU that is also used by other programs on the machine has less memory than its size says, and 0.90 refuses to start; with bf16 the KV cache could not hold one 4096-token request. Ceiling: the effect of an FP8 KV cache on Portuguese quality is unmeasured | 0.90 utilisation, which refuses to start; bf16 KV, which cannot serve a full-length request |
 
 ## Still open
 
@@ -172,7 +172,7 @@ Nothing below has been chosen, and each blocks a named thing. Two further decisi
 |---|---|---|
 | Payment provider, and an NFS-e invoicing provider | Taking money from anyone: credit today comes from a staff grant | Efí (Pix-native, webhooks over mTLS), Mercado Pago (HMAC-signed webhooks) and Stripe (Pix, invite-only) all sign their webhooks; Asaas sends only a token. Whichever is chosen, the webhook is a hint and the charge is re-fetched before credit is given |
 | Retention periods for accounts, usage, batches and the access log | Any promise made in a customer contract | To confirm with counsel. The access log is already kept 184 days for Marco Civil art. 15, usage partitions 90 days, batch files 7 days as shipped (`carmona.batch.file-retention`) |
-| Legal entity, and the LGPD questions around it | Any outside user at all | Whether Carmona counts as a small agent (which doubles an incident deadline unless the processing is high-risk), whether inference is high-risk processing, and the Marco Civil access-log duty: all three are counsel questions, not engineering ones |
+| The LGPD questions | Any outside user at all | Whether Carmona counts as a small agent (which doubles an incident deadline unless the processing is high-risk), whether inference is high-risk processing, and the Marco Civil access-log duty: all three are counsel questions, not engineering ones |
 
 ## Why it is like this
 

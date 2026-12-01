@@ -156,7 +156,7 @@ for both its model and its mode.
 (organization, model, mode) per window, after the tokens of every API key in that window have been summed.
 Rounding per event and then adding would accumulate a fraction of a micro-BRL per request, and the balance
 would stop being the sum of anything anyone can reconstruct. Cached input is a subset of input, not an
-addition: the formula charges `(input − cached) × input_price + cached × cached_price`, and the
+addition: the formula charges `(input − cached) × input_price + cached × cached_price + output × output_price`, and the
 `cached_input_tokens BETWEEN 0 AND input_tokens` check constraint keeps that subtraction from needing a guard.
 What keeps the cached share high is the customer's prompt layout, which is on
 [Prompt caching](../inference/prompt-caching.md).

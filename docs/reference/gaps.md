@@ -150,7 +150,7 @@ One caveat about the sources. The ranked list the first draft started from is a 
 |---|---|---|---|
 | 1 | **No payment rail.** Credit enters the system only through `POST /billing/grants`, an internal, idempotent staff call; there is no way for a stranger to pay | unbuilt scope, and an open decision | Choose a PSP and an NFS-e provider, then treat the webhook as a hint and re-fetch the charge before crediting the balance — [Billing](../services/billing.md) has the current grant path |
 | 2 | **No customer console.** The only UI in the repository is `demo/`, a one-page console used to record the walkthrough videos; nothing lets a customer mint a key, rotate it, read usage or see a balance | unbuilt scope | A console single-page app on the same origin as the console API — the endpoints behind it exist and are already routed, and [Money](../data/money.md) describes what they return |
-| 3 | **No legal entity, DPA, acceptable-use policy, ROPA or named data-protection contact, and no decided retention periods** | unbuilt scope, waiting on counsel and on an operator decision | The plan's "before real customer data reaches any GPU" checklist, plus a retention decision per data class |
+| 3 | **No DPA, acceptable-use policy, ROPA or named data-protection contact, and no decided retention periods** | unbuilt scope, waiting on counsel and on an operator decision | The plan's "before real customer data reaches any GPU" checklist, plus a retention decision per data class |
 | 4 | **No Alertmanager, so nothing pages anybody.** Prometheus evaluates the rules and Grafana shows their firing state; no destination has been chosen | deliberate deferral | Pick a destination. The rules, the metrics and the on-demand `GET /actuator/reconcile` already exist — [Observability](../operations/observability.md) explains them and [Alerts](../operations/alerts.md) lists each rule |
 | 7 | **No Kubernetes, so no rolling deploy and no availability target that means anything.** The stack runs one replica of each service by default; `INFERENCE_REPLICAS` and `GATEWAY_REPLICAS` start several in compose, which is what the fleet drills use | unbuilt scope, platform decision deferred | The phase-7 decision: Kubernetes with KEDA autoscaling and nginx at the edge. The observability half is already provisioned from files in `docker/` |
 | 8 | **Tracing is not wired.** No `micrometer-tracing`, no OpenTelemetry agent or collector, no backend; the request id (header and access log line) is the only correlation | deliberate deferral that became permanent | The OTel Java agent in each image with `OTEL_EXPORTER_OTLP_ENDPOINT` and a 0.1 sampler, body and header capture off — and a backend to look at |
@@ -173,7 +173,7 @@ One caveat about the sources. The ranked list the first draft started from is a 
 
 These rows, 22 to 28 and 30 to 47, are on [Known gaps: recorded ceilings](gaps-ceilings.md). They are a ceiling, a deferral or a defect that blocks nothing today, and each has its fix and its trigger.
 
-## 4 · Closed since the last pass
+## 4 · Closed rows
 
 The numbers above are ids: a row that closed keeps its number and leaves the list, so a link to "row 6" still means the same thing. These are the ones this page used to carry and the code has since closed.
 

@@ -2,8 +2,8 @@
 
 ## What it is
 
-The project's architecture follows a course reference, with six rules that **win wherever they conflict with
-it**: Argon2id instead of a bare hash, RS256 with a locally verified JWKS instead of a symmetric token
+The project's architecture follows six rules that **win wherever they conflict with
+a simpler default**: Argon2id instead of a bare hash, RS256 with a locally verified JWKS instead of a symmetric token
 checked on every request, a timeout plus a breaker plus a bulkhead on every service-to-service call, paged
 collections with a maximum, pinned and non-root containers, and a management port that is never published
 and never routed. This page is the concrete evidence for each one, in the order a request meets them; a seventh rule, the shared secret of the internal endpoints, is the last section.
