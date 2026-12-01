@@ -98,7 +98,7 @@ fires on what, and what to do about it, is on [Alerts](alerts.md).
 <figcaption>Step 1 is inference-service's own indicators on `:8081/actuator/prometheus`; step 2 is Prometheus
 scraping them every 15 s; step 3 is the rule file, evaluated every 60 s; step 4 is Grafana drawing the
 provisioned dashboards and listing the Prometheus alert rules. The second input is the engine's own `/metrics`,
-scraped directly, so the queue-depth alert does not depend on inference-service.
+scraped directly. The queue-depth alert reads it, but also inference-service's queue-places gauge, so it is quiet while that is not published.
 Step 5 is where it stops: a firing rule reaches no destination, because none has been chosen.</figcaption>
 </figure>
 
@@ -124,9 +124,10 @@ Step 5 is where it stops: a firing rule reaches no destination, because none has
 
 Two halves that fail independently. The **service** half is Micrometer in the services, publishing timers with explicit
 histogram buckets, counters and gauges. The **stack** half is Prometheus, Grafana and a rules file, all provisioned from
-`docker/`. The stack half works when the service half publishes nothing: the engine's own counters
+`docker/`. The stack half works when the service half publishes nothing, with one exception: the engine's own counters
 (`vllm:num_requests_running`, `vllm:num_requests_waiting`, `vllm:kv_cache_usage_perc`) are scraped from the engine itself, and
-the rules in the `engine` group read them.
+the rules in the `engine` group read them. The exception is `EngineQueueSustained`, which also needs the
+`carmona_engine_queue_places` gauge of inference-service and stays quiet without it.
 
 ## The metrics Carmona publishes
 

@@ -124,7 +124,7 @@ the routes in its `application.yaml`:
 - `metadata` with `connect-timeout: 1000` and a `response-timeout`.
 
 Timeouts nest: the route's `response-timeout` must exceed the worst case of the service behind it, retries included.
-The routes are 15000 ms, and the window read of usage-service has 30000 because it runs several statements in turn.
+Most routes are 15000 ms (the default floor), and the window read of usage-service has 30000 because it runs several statements in turn.
 
 Done when: a request through the gateway reaches the service and the management port does not.
 
@@ -134,7 +134,7 @@ Three edits, and the third is the one that is forgotten:
 
 1. In `docker/prometheus/prometheus.yml` add a job named like the service. One replica is a static target
    (`targets: ["<name>:8081"]`). A service with several replicas uses `dns_sd_configs`, and
-   `docker/check-prometheus.sh` fails if a replicated service is scraped by a static name.
+   `docker/check-prometheus.sh` checks this for a fixed list of jobs only (`inference`, `gateway`, `engine`, `vllm`): add the new job to the `for j in` loop, or a static target passes unnoticed.
 2. In `docker/prometheus/rules.yml` add the name to the `job=~` regex of `ServiceDown`. Without it
    `up{job="<name>"} == 0` matches no rule, and a dead service is silent.
 3. In `docker/prometheus/rules.test.yml` add a case like "ServiceDown names deployment-service when it stops answering",

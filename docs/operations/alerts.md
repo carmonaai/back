@@ -48,11 +48,11 @@ rules read are explained on [Observability](observability.md).
 | [`RefusalRecordsLost`](#refusalrecordslost) | `refusal-records` | a refusal record was lost (`buffer_full` or `post_failed`) in the last 10 minutes | - | info |
 | [`PromptCacheHitRatioLow`](#promptcachehitratiolow) | `prompt-cache` | under 30% of the measured prompt tokens, over 30 minutes, came from the prefix cache | 15m | info |
 
-`rules.yml` has eleven groups. Seven hold alerts, as above. `inference-slo` holds four recording rules (`ttft:p95_5m`,
+`rules.yml` has eleven groups. Ten hold alerts, as above. Only `inference-slo` holds none: it holds four recording rules (`ttft:p95_5m`,
 `ttft:goodput_5m`, `itl:p95_5m`, `first_output:p95_5m`), `engine` five (`engine:requests_running`, `engine:requests_waiting`,
 `engine:requests_waiting_total`, `engine:queue_places`, `engine:cache_usage`) beside `EngineQueueSustained`, and `prompt-cache`
 four (`prompt_cache:tokens_rate_15m`, `prompt_cache:hit_ratio_15m`, `prompt_cache:hit_ratio_30m`, `prompt_cache:tokens_30m`).
-The thirteen recording rules and 24 alerts are 37 rules, and `docker/rules.test.yml` has 111 test cases for them.
+The thirteen recording rules and 24 alerts are 37 rules, and `docker/prometheus/rules.test.yml` has 111 test cases for them.
 
 ## Is it up
 
