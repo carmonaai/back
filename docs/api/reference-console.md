@@ -1,0 +1,283 @@
+# API reference: sessions, accounts, organizations and keys
+
+The console routes that manage who you are and what you own. They answer `application/problem+json` (see the
+[overview](index.md#errors)); a `code` is listed where the route has one. The inference routes are on the
+[routes page](reference.md).
+
+Variables used below: `G` is the gateway, `TOKEN` an access token from `POST /auth/login`, `ORG` an organization id.
+
+Every list takes `page` (from 0, default 0) and `size` (default 20, a larger size is taken as 100). A `page` below
+0 or a `size` below 1 is a 400.
+
+## Sessions
+
+### POST /auth/register
+
+Opens an account. Public, but closed by default: while the gateway has public sign-up closed, the answer is 403
+`registration_closed` (the local stack opens it). The account must verify its email before it can log in.
+
+| Request field | Rule |
+|---|---|
+| `name` | 1 to 256 characters, no control character |
+| `email` | A valid address, at most 256 characters |
+| `password` | 8 to 128 characters |
+
+```bash
+curl -s -X POST "$G/auth/register" -H "Content-Type: application/json" \
+  -d '{"name":"Ada","email":"ada@example.com","password":"correct-horse-battery"}'
+```
+
+202 with no body, whether the email is new or already has an account: an owner of a known email gets an email
+instead, so the route does not say who has an account. 400 for a field that breaks its rule (the `detail` names
+it). 403 `registration_closed`. 503 when the verification email could not be sent: nothing was saved, repeat
+the call.
+
+### POST /accounts/verify-email
+
+Confirms an address with the token in the verification email (the link is valid for 24 hours). Public.
+
+```bash
+curl -s -X POST "$G/accounts/verify-email" -H "Content-Type: application/json" -d '{"token":"..."}'
+```
+
+204 with no body. 400 when the link is invalid, used or expired.
+
+### POST /auth/login
+
+Public. Returns an access token and sets the refresh cookie.
+
+```bash
+curl -s -X POST "$G/auth/login" -H "Content-Type: application/json" \
+  -d '{"email":"ada@example.com","password":"correct-horse-battery"}'
+```
+
+200 with `{"token": "..."}` and `Set-Cookie: __Host-carmona-rt=...` (`HttpOnly`, `Secure`, `SameSite=Strict`,
+`Path=/`), and `Cache-Control: no-store`. Send the token as `Authorization: Bearer <token>`; it is good for 15
+minutes. 401 for a wrong password or an unknown email (the same answer). 403 while the email is not verified.
+
+### POST /auth/refresh
+
+Public; the credential is the cookie, sent as a `Cookie` header. Returns a new token and a new cookie: the cookie
+rotates on every refresh, so use the one from the last answer.
+
+```bash
+curl -s -X POST "$G/auth/refresh" -H "Cookie: __Host-carmona-rt=$RT"
+```
+
+200 with `{"token": "..."}` and the new `Set-Cookie`. 401, with the cookie expired, when the cookie is unknown,
+expired, or was already used: a cookie that is used twice ends its session. A session ends after 7 days
+without a refresh, or 30 days after login.
+
+### POST /auth/logout
+
+Public; the credential is the cookie. Ends its session and expires the cookie.
+
+```bash
+curl -s -X POST "$G/auth/logout" -H "Cookie: __Host-carmona-rt=$RT"
+```
+
+204 with an expired `Set-Cookie`.
+
+### GET /auth/whoami
+
+Caller: token. Returns the account.
+
+```bash
+curl -s "$G/auth/whoami" -H "Authorization: Bearer $TOKEN"
+```
+
+200: `{"id": "...", "name": "...", "email": "..."}`.
+
+The four session routes also check the browser `Origin` header, as the [overview](index.md#who-is-calling-two-credentials)
+says. A request with no `Origin`, such as curl, passes.
+
+## Account recovery and the account itself
+
+### POST /accounts/password-reset
+
+Public. Mails a reset link, valid for 1 hour, to a known email; at most 3 links an hour are issued for one account.
+
+```bash
+curl -s -X POST "$G/accounts/password-reset" -H "Content-Type: application/json" -d '{"email":"ada@example.com"}'
+```
+
+Always 202 with no body, so the route does not say who has an account.
+
+### POST /accounts/password-reset/confirm
+
+Public. Sets a new password with the token of the email. It also verifies the email, and ends every session of the
+account.
+
+```bash
+curl -s -X POST "$G/accounts/password-reset/confirm" -H "Content-Type: application/json" \
+  -d '{"token":"...","password":"a-new-password"}'
+```
+
+204. 400 for a bad link or a password outside 8 to 128 characters.
+
+### GET /accounts/{id}
+
+Caller: token, and `id` must be the token's own account: any other id is 403 (an account reads only itself).
+
+```bash
+curl -s "$G/accounts/$ACCOUNT" -H "Authorization: Bearer $TOKEN"
+```
+
+200: `{"id", "name", "email"}`.
+
+### GET /accounts/{id}/export
+
+Caller: token, own account (403 otherwise). What Carmona holds about the person, for access and portability.
+
+```bash
+curl -s "$G/accounts/$ACCOUNT/export" -H "Authorization: Bearer $TOKEN"
+```
+
+| Response field | Meaning |
+|---|---|
+| `account` | `id`, `name`, `email` |
+| `organizations[]` | `id`, `name`, `status`, `tier`, `role` of each membership |
+| `acceptances[]` | `document` (`terms` or `privacy`), `version`, `acceptedAt`, `channel` |
+| `exportedAt` | When the export was made |
+
+Prompts and answers are not kept, so they are not in it.
+
+### DELETE /accounts/{id}
+
+Caller: token, own account (403 otherwise). Erases the account: its memberships first, then its sessions, then
+the account.
+
+```bash
+curl -s -X DELETE "$G/accounts/$ACCOUNT" -H "Authorization: Bearer $TOKEN"
+```
+
+204. 409 `last_owner` while the account is the only owner of an organization that is not closed: the account
+stays. Make another member an owner or close the organization first.
+
+## Organizations
+
+An organization has an `id`, a `name`, a `status` (`active`, `suspended` or `closed`), a `tier` (`trial`,
+`standard` or `enterprise`) and the caller's `role` (`owner`, `admin` or `member`). Status and tier are the
+operator's to change.
+
+### POST /organizations
+
+Caller: token. Creates an organization with the caller as its owner. It starts `active` on the `trial` tier, with
+a zero balance, so its first `/v1` request is 402 until credit is added.
+
+```bash
+curl -s -X POST "$G/organizations" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"My team"}'
+```
+
+201 with the organization and `Location: /organizations/{id}`:
+`{"id", "name", "status", "tier", "role": "owner"}`. 400 for a name outside 1 to 256 characters. 409
+`organization_limit` when the account already owns 3 open organizations (the shipped limit; closing one frees a slot).
+
+### GET /organizations
+
+Caller: token. The organizations the account belongs to, ordered by organization id, one page at a time.
+
+```bash
+curl -s "$G/organizations?page=0&size=20" -H "Authorization: Bearer $TOKEN"
+```
+
+200: an array of the organization object above.
+
+### GET /organizations/{id}
+
+Caller: a member of the organization. 
+
+```bash
+curl -s "$G/organizations/$ORG" -H "Authorization: Bearer $TOKEN"
+```
+
+200: the organization object. 404 for a non-member, the same as for an id that does not exist.
+
+### DELETE /organizations/{id}
+
+Caller: the owner. Sets the status to `closed`, final: the API keys stop working at once.
+
+```bash
+curl -s -X DELETE "$G/organizations/$ORG" -H "Authorization: Bearer $TOKEN"
+```
+
+204. 403 `owner_required` for a member who is not the owner. 404 for a non-member.
+
+The organization's members are managed by the operator, not through the gateway: the routes
+`/organizations/{id}/members` have no gateway route and answer 404.
+
+## API keys
+
+A key belongs to an organization. The secret is in the answer of creation and rotation only: only its SHA-256
+is stored, and no route returns it again. An organization has at most 50 live keys.
+
+| Key field | Meaning |
+|---|---|
+| `id` | The key's id, used in the paths below |
+| `name` | 1 to 64 characters |
+| `hint` | The last 4 characters of the key, to tell keys apart |
+| `key` | The secret. Only in the answer of create and rotate |
+| `createdAt`, `expiresAt`, `revokedAt` | ISO-8601 instants. `expiresAt` and `revokedAt` are null when the key never expires or is not revoked |
+
+### POST /organizations/{org}/api-keys
+
+Caller: owner or admin of the organization. Request: `name` (required), `expiresAt` (optional ISO-8601 instant in
+the future; absent means it never expires).
+
+```bash
+curl -s -X POST "$G/organizations/$ORG/api-keys" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"backend"}'
+```
+
+201 with `Cache-Control: no-store` and `{"id", "name", "hint", "key"}`. The key is sent to `/v1` as
+`Authorization: Bearer <key>`; its format is in the [overview](index.md#api-key-for-v1). 400 `invalid_name`,
+400 `invalid_expires_at`. 403 `manager_required` for a plain member. 409 `organization_not_active`. 409
+`key_limit_reached` at 50 live keys. 404 for a non-member.
+
+### GET /organizations/{org}/api-keys
+
+Caller: any member. The organization's keys, oldest first, without the secret. A revoked key stays in the list with
+`revokedAt` set.
+
+```bash
+curl -s "$G/organizations/$ORG/api-keys" -H "Authorization: Bearer $TOKEN"
+```
+
+200: an array of `{"id", "name", "hint", "createdAt", "expiresAt", "revokedAt"}`. 400 `invalid_page`.
+
+### POST /organizations/{org}/api-keys/{id}/rotate
+
+Caller: owner or admin. Issues a new key and revokes the old one in one step, so there is no moment with two live
+keys or none. The new key keeps the old one's name and expiry.
+
+```bash
+curl -s -X POST "$G/organizations/$ORG/api-keys/$KEY_ID/rotate" -H "Authorization: Bearer $TOKEN"
+```
+
+201 with the same body as creation. 403 `manager_required`. 404 for an unknown key.
+
+### DELETE /organizations/{org}/api-keys/{id}
+
+Caller: owner or admin. Revokes the key; it is refused at the gateway at once, not after the 60 seconds the
+gateway keeps a lookup.
+
+```bash
+curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+204. 403 `manager_required`. 404 for a key or an organization the caller cannot see.
+
+## Codes of these routes
+
+| Status | `code` | Where |
+|---|---|---|
+| 400 | `invalid_name`, `invalid_expires_at`, `invalid_page`, `invalid_request` | API keys |
+| 403 | `manager_required` | API keys |
+| 403 | `owner_required` | Close an organization |
+| 409 | `organization_not_active`, `key_limit_reached` | API keys |
+| 409 | `organization_limit` | Create an organization |
+| 409 | `last_owner` | Erase an account |
+
+Other failures here have no `code`: a 400 for a bad account field or an organization name carries a `detail`
+alone, and a 404 or 503 may carry no body. A 4xx from a service behind the one you called is passed on as it came.
