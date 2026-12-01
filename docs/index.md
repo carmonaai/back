@@ -99,25 +99,25 @@ pages on gaps and on what is not built say plainly what is missing.
        One asynchronous hop (usage) follows, then the money hop. -->
   <g id="hero-hops">
     <path id="hero-hop1" class="cmn-link cmn-link--flow cmn-dash"
-          d="M150 108 H236" marker-end="url(#hero-arrow-flow)"/>
+          d="M130 108 H236" marker-end="url(#hero-arrow-flow)"/>
     <path id="hero-hop2" class="cmn-link cmn-link--flow cmn-dash"
           d="M376 108 H472" marker-end="url(#hero-arrow-flow)"/>
     <path id="hero-hop3" class="cmn-link cmn-link--flow cmn-dash"
-          d="M612 108 H664" marker-end="url(#hero-arrow-flow)"/>
+          d="M612 108 H672" marker-end="url(#hero-arrow-flow)"/>
     <path id="hero-hop4" class="cmn-link cmn-link--accent cmn-dash"
-          d="M664 140 H300 V176" marker-end="url(#hero-arrow-accent)"/>
+          d="M708 136 V156 H306 V136" marker-end="url(#hero-arrow-accent)"/>
     <path id="hero-hop5" class="cmn-link cmn-link--quiet"
-          d="M300 204 V236 H216" marker-end="url(#hero-arrow-flow)"/>
+          d="M580 136 V204 H366" marker-end="url(#hero-arrow-flow)"/>
     <path id="hero-hop6" class="cmn-link cmn-link--money"
-          d="M96 236 H40 V204" marker-end="url(#hero-arrow-money)"/>
+          d="M291 232 V252 H100 V232" marker-end="url(#hero-arrow-money)"/>
   </g>
 
   <!-- Clients -->
   <g class="cmn-node cmn-node--entry cmn-node--soft" id="hero-client"
      aria-labelledby="hero-client-label">
-    <rect x="30" y="80" width="120" height="56" rx="10"/>
-    <text id="hero-client-label" x="90" y="100">Client</text>
-    <text class="cmn-sub" x="90" y="118">SDK or app</text>
+    <rect x="30" y="80" width="100" height="56" rx="10"/>
+    <text id="hero-client-label" x="80" y="100">Client</text>
+    <text class="cmn-sub" x="80" y="118">SDK or app</text>
   </g>
 
   <!-- The public edge -->
@@ -136,9 +136,9 @@ pages on gaps and on what is not built say plainly what is missing.
 
   <!-- The engine -->
   <g class="cmn-node cmn-node--accent" id="hero-engine" aria-labelledby="hero-engine-label">
-    <rect x="664" y="80" width="76" height="56" rx="10"/>
-    <text id="hero-engine-label" x="702" y="100">Engine</text>
-    <text class="cmn-sub" x="702" y="118">vLLM</text>
+    <rect x="672" y="80" width="72" height="56" rx="10"/>
+    <text id="hero-engine-label" x="708" y="100">Engine</text>
+    <text class="cmn-sub" x="708" y="118">vLLM</text>
   </g>
 
   <!-- Metering -->
@@ -157,31 +157,31 @@ pages on gaps and on what is not built say plainly what is missing.
 
   <!-- Payloads, one per hop -->
   <circle class="cmn-packet cmn-travel" r="5"
-          style="offset-path: path('M150 108 H236'); --cmn-travel: 1.1s; --cmn-delay: 0s;"></circle>
+          style="offset-path: path('M130 108 H236'); --cmn-travel: 1.1s; --cmn-delay: 0s;"></circle>
   <circle class="cmn-packet cmn-travel" r="5"
           style="offset-path: path('M376 108 H472'); --cmn-travel: 1.1s; --cmn-delay: 0.3s;"></circle>
   <circle class="cmn-packet cmn-travel" r="5"
-          style="offset-path: path('M612 108 H664'); --cmn-travel: 1.1s; --cmn-delay: 0.55s;"></circle>
+          style="offset-path: path('M612 108 H672'); --cmn-travel: 1.1s; --cmn-delay: 0.55s;"></circle>
   <circle class="cmn-packet cmn-packet--accent cmn-travel" r="5"
-          style="offset-path: path('M664 140 H300 V176'); --cmn-travel: 1.8s; --cmn-delay: 0.9s;"></circle>
+          style="offset-path: path('M708 136 V156 H306 V136'); --cmn-travel: 1.8s; --cmn-delay: 0.9s;"></circle>
   <circle class="cmn-packet cmn-travel" r="4.5"
-          style="offset-path: path('M300 204 V236 H216'); --cmn-travel: 1.6s; --cmn-delay: 1.5s;"></circle>
+          style="offset-path: path('M580 136 V204 H366'); --cmn-travel: 1.6s; --cmn-delay: 1.5s;"></circle>
   <circle class="cmn-packet cmn-packet--money cmn-travel" r="4.5"
-          style="offset-path: path('M96 236 H40 V204'); --cmn-travel: 1.6s; --cmn-delay: 2.1s;"></circle>
+          style="offset-path: path('M291 232 V252 H100 V232'); --cmn-travel: 1.6s; --cmn-delay: 2.1s;"></circle>
 
-  <!-- Labels, above everything, each on its own plate -->
-  <rect class="cmn-label-plate" x="146" y="82" width="96" height="16" rx="4"/>
-  <text class="cmn-label" x="194" y="94">key + request</text>
+  <!-- Labels, above everything, each on its own plate, at least 6 units from every node -->
+  <rect class="cmn-label-plate" x="138" y="82" width="90" height="16" rx="4"/>
+  <text class="cmn-label" x="183" y="94">key + request</text>
   <rect class="cmn-label-plate" x="386" y="82" width="78" height="16" rx="4"/>
   <text class="cmn-label" x="425" y="94">forward</text>
-  <rect class="cmn-label-plate" x="600" y="82" width="48" height="16" rx="4"/>
-  <text class="cmn-label" x="624" y="94">prompt</text>
-  <rect class="cmn-label-plate" x="404" y="150" width="120" height="16" rx="4"/>
-  <text class="cmn-label" x="464" y="162">tokens, streamed back</text>
-  <rect class="cmn-label-plate" x="228" y="218" width="126" height="16" rx="4"/>
-  <text class="cmn-label" x="291" y="230">usage event, at the end</text>
-  <rect class="cmn-label-plate" x="20" y="218" width="120" height="16" rx="4"/>
-  <text class="cmn-label" x="80" y="230">sealed window, priced</text>
+  <rect class="cmn-label-plate" x="622" y="82" width="40" height="16" rx="4"/>
+  <text class="cmn-label" x="642" y="94">prompt</text>
+  <rect class="cmn-label-plate" x="404" y="160" width="120" height="16" rx="4"/>
+  <text class="cmn-label" x="464" y="172">tokens, streamed back</text>
+  <rect class="cmn-label-plate" x="410" y="186" width="126" height="16" rx="4"/>
+  <text class="cmn-label" x="473" y="198">usage event, at the end</text>
+  <rect class="cmn-label-plate" x="135" y="256" width="120" height="16" rx="4"/>
+  <text class="cmn-label" x="195" y="268">sealed window, priced</text>
 </svg>
 </div>
 <figcaption>Steps 1 and 2 carry the request inward and step 3 asks the engine for an answer; step 4 brings the

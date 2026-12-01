@@ -187,3 +187,13 @@
   margin: 1.8rem 0;
   text-align: center;
 }
+
+/* ---- code in table cells ------------------------------------------------- */
+/* An identifier (a route, an alert name, a property) never breaks mid-word.
+   The table scrolls sideways inside its own wrapper; prose cells still wrap. */
+.md-typeset td code,
+.md-typeset th code {
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
