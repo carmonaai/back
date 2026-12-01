@@ -143,7 +143,7 @@ appears to pass behind a service rather than through it.</figcaption>
 
 Eight services hold a schema in one Postgres, created by Flyway and versioned by date. Where Hibernate is used
 (account, auth, deployment, model, organization) it only validates; usage, billing and batch use plain JDBC.
-Two services hold none — the point of `/v1` is that nothing on the token path reads a database
+Two services hold none — the point of `/v1` is that after a key-cache hit nothing on the token path reads a database (a miss asks auth-service)
 ([schemas](../data/schemas.md), [tenancy](../data/tenancy.md)).
 
 ## Where the state that is not a table lives

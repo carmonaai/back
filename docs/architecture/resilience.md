@@ -196,7 +196,7 @@ so when the lease store is down each replica admits on its own share of the slot
 
 ## Why it is like this
 
-- **No database on the request path.** inference-service has no datasource at all, and usage is written to a
+- **No database on the hot path.** inference-service has no datasource at all, and usage is written to a
   Valkey stream and relayed afterwards. `docker/smoke.sh` stops usage-service, runs three chats to a 200,
   SIGKILLs inference-service and restarts it: all three usage events still arrive, once each. Billing before
   answering was rejected — it puts a database write in the latency of every request.

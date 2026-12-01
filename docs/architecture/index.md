@@ -103,7 +103,7 @@ while the client is still waiting.</figcaption>
 4. **Inference asks the engine.** It admits the request against the organization's rate buckets in Valkey
    and a tier share of the engine's slots, then relays one HTTP stream from the engine replica it picked.
 5. **The answer streams back** down the same path, and the request's usage is written to a Valkey stream at
-   the end. Nothing on this path reads a database.
+   the end. After a key-cache hit, nothing on this path reads a database; a miss asks auth-service, which reads `api_key`.
 
 ## The five pages in this section
 
@@ -120,7 +120,7 @@ while the client is still waiting.</figcaption>
 
     ---
 
-    [Service boundaries](boundaries.md) — one schema per service, one repository per module, what counts as
+    [Service boundaries](boundaries.md) — one schema per service, one Maven module per service or contract, what counts as
     an aggregate here, and where the split was deliberately not made.
 
 -   **What was hardened first**
@@ -154,8 +154,9 @@ while the client is still waiting.</figcaption>
 - **One database, one schema per service.** A single Postgres instance is what a laptop can run; separate
   schemas keep the boundary honest without paying for separate servers. The alternative we did not take — one
   shared schema with joins across modules — is quicker to write and impossible to split later.
-- **Valkey on the request path, never Postgres.** A key lookup, a credit flag, a rate bucket and a slot
-  lease are the only things a request must read or write, and all four are in memory. A database round trip
+- **Valkey on the request path, not Postgres.** A key lookup, a credit flag, a rate bucket and a slot
+  lease are the only things a request must read or write, and all four are in memory (a key-cache miss asks
+  auth-service, which reads one table). A database round trip
   on every request would sit in the latency of every token.
 - **Two lanes instead of one credential.** An API key cannot log into the console and a JWT cannot call
   `/v1`; they are two Spring Security chains in [GatewayApplication.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/GatewayApplication.java),

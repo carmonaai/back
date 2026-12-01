@@ -77,7 +77,7 @@ never reaches.</figcaption>
    auth-service and no shared secret that could sign one.
 4. **Every service-to-service call has a timeout, a breaker and a bulkhead**, so a slow peer is refused, not
    queued. The engine call has a timeout, a bounded pool and the replica gate instead.
-5. **A collection is paged with a maximum**: `page`/`size`, default 20, ceiling 100 per service.
+5. **A collection is paged with a maximum**: `page`/`size`, default 20, ceiling 100 in each service that pages a list.
 6. **Actuator and Prometheus answer on port 8081**, unpublished by any container and unrouted by the gateway.
 
 ## 1 · The container (override 5)
@@ -173,8 +173,8 @@ connection pool and the replica gate.
 ## 5 · Collections are paged, with a maximum (override 4)
 
 The read is `accountRepository.findAll(PageRequest.of(page, Math.min(size, MAX_PAGE_SIZE), Sort.by("id")))`.
-`MAX_PAGE_SIZE` is 100 in each of the five services that answers a list: account, auth, deployment, model and
-organization. `GET /accounts`, `GET /organizations` and `GET /organizations/{id}/api-keys` all take `page`
+`MAX_PAGE_SIZE` is 100 in five services that answer a list: account, auth, deployment, model and
+organization. A sixth, usage-service, caps its deployment request list at 100 too (`MAX_PAGE`, default size 25). `GET /accounts`, `GET /organizations` and `GET /organizations/{id}/api-keys` all take `page`
 (default 0) and `size` (default 20; model-service's list of registered models defaults to 100), a negative page or a size below 1 is refused rather than defaulted, and the export pages *through*
 organization-service 100 at a time instead of asking for everything.
 
@@ -234,7 +234,7 @@ until it is marked and the test fails until somebody says which.
 The gateway's breaker numbers are Java constants in `ResilienceConfiguration`, not properties, on purpose
 — "a prefix nothing validates is a silent misconfiguration waiting to happen" — so changing them is a code
 change with a test. The services' own breaker and bulkhead settings are in each `application.yaml`. The page
-ceiling is the same 100 written in five services; a shared constant would belong in
+ceiling is the same 100 written in six services; a shared constant would belong in
 a library, and none exists yet. The K8s manifest, tracing and an Alertmanager destination are unbuilt:
 [known gaps](../reference/gaps.md) tracks them.
 

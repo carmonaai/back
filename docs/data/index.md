@@ -13,7 +13,7 @@ exact, and how one tenant is kept out of another's rows.
   <desc id="dindex-desc">A client sends a request to the gateway, which reads Valkey for the API key, the
   credit flag and its own rate bucket, then forwards it to the inference service. Inference reads its own
   rate buckets in Valkey, admits the request against in-flight leases in Valkey, and calls the engine, which holds
-  the KV cache in its own memory. No PostgreSQL is read or written anywhere on that path. Once the request
+  the KV cache in its own memory. On a key-cache hit no PostgreSQL is read or written on that path; a miss asks the auth service, which reads one table. Once the request
   has ended, a usage event is written to a Valkey stream and relayed to the usage service; billing later
   pulls the sealed window it makes and writes a ledger entry and a balance into PostgreSQL.</desc>
 
@@ -163,8 +163,11 @@ Three kinds of state. **PostgreSQL** holds everything durable: eight schemas, on
 makes metering survive a crash. The **engine's memory** holds the KV cache, the prefix cache and the queue,
 and it is the only one of the three that cannot be rebuilt.
 
-The rule that shapes this whole section: **nothing on the request path reads or writes PostgreSQL.** Not the
-gateway, not the inference service — which has no schema at all — and not the engine.
+The rule that shapes this whole section: **after a key-cache hit, nothing on the request path reads or writes
+PostgreSQL.** Not the gateway, not the inference service — which has no schema at all — and not the engine. A cache
+miss is the one exception: the gateway asks the auth service, which reads the `api_key` table, and a key that does
+not exist is cached as unknown for 60 seconds, so each garbage key reaches the database at most once a minute. A
+Postgres outage is invisible to `/v1` only until the 60-second cache entries expire; then new and expired keys fail with 503.
 
 ## The eight schemas
 
@@ -211,13 +214,14 @@ alternative — one shared schema with every service's tables — makes every jo
 code review. The cost is paid in the code: an id that crosses a schema is a plain `VARCHAR(36)`.
 
 **Valkey on the path, PostgreSQL off it.** An API-key lookup against PostgreSQL is a network round trip and a
-connection from a pool the streaming path would otherwise never touch. Keeping the path free of the database
-is also what lets the engines be restarted and a table vacuumed without a customer noticing.
+connection from a pool the streaming path would otherwise never touch, so the gateway caches the answer in Valkey
+for 60 seconds and asks auth-service only on a miss. Keeping the hot path free of the database is also what lets
+the engines be restarted and a table vacuumed without a customer noticing, as long as the keys in use are cached.
 
 **Usage leaves the path asynchronously.** A synchronous write per request would put the database in the
 latency budget. The cost of the asynchronous version is named rather than hidden: a crash between an answer's
 last byte and its `XADD`, about a millisecond wide, loses that request's usage event. The in-flight caps are
-leases in Valkey rather than rows, for the same reason — nothing on the path touches the database.
+leases in Valkey rather than rows, for the same reason — a lease never touches the database.
 
 ## What would change it
 
