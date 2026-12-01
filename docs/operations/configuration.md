@@ -11,7 +11,7 @@ A property has up to four sources. A later one wins.
 3. `application-prod.yaml`, when `SPRING_PROFILES_ACTIVE=prod` is set. Only the gateway, auth-service and account-service ship one. [The production profile](#the-production-profile) lists what they change.
 4. The environment. It wins over both files.
 
-An environment variable is the property name in upper case, with dots as underscores and hyphens dropped: `carmona.gateway.batch-enabled` is `CARMONA_GATEWAY_BATCHENABLED`. A list is one comma-separated value. The "Env" column names a variable only where the yaml or a compose file names it; any other property can still be set by the rule.
+An environment variable is the property name in upper case, with dots as underscores and hyphens dropped: `carmona.gateway.batch-enabled` is `CARMONA_GATEWAY_BATCHENABLED`. A hyphen may also be written as an underscore, as in `CARMONA_BATCH_ERASE_EVERY`. A list is one comma-separated value. The "Env" column names a variable only where the yaml or a compose file names it; any other property can still be set by the rule.
 
 Three rules catch most mistakes:
 
@@ -27,7 +27,7 @@ Three rules catch most mistakes:
 | `management.server.port` | | `8081` | Health probes and Prometheus metrics. Never published, never routed. |
 | database URL (every service except the gateway and inference) | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_DB`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | no default | Postgres. The password is a secret, set in the environment. Every URL sets `statement_timeout=5000`, so the database cancels a statement or a lock wait after 5 s. |
 | Valkey | `VALKEY_HOST`, `VALKEY_PORT`, `VALKEY_PASSWORD` | no default | Used by the gateway, auth, billing and inference only. The password is a secret, set in the environment. |
-| `carmona.internal.token-file` | `INTERNAL_TOKEN_FILE` | `/run/secrets/internal_token` | The file that holds the shared secret of the internal endpoints. account, auth, billing, deployment, model and organization do not start without a valid file. inference reads the same file to ask model-service for the registered models. |
+| `carmona.internal.token-file` | `INTERNAL_TOKEN_FILE` | `/run/secrets/internal_token` | The file that holds the shared secret of the internal endpoints. account, auth, billing, deployment, model and organization do not start without a valid file. inference reads the same file to ask model-service for the registered models, only when `carmona.inference.registry.url` is set. |
 | `spring.cloud.openfeign.client.config.<client>` (every service except the gateway and inference) | | `connect-timeout` 1000 ms, `read-timeout` 3000 ms | The timeouts of each service-to-service call. One exception is below. |
 | `resilience4j.circuitbreaker.configs.default` (same services) | | window 20, minimum 10 calls, 50 % failures, 30 s open, 3 probes | One breaker setting for every Feign client. A 4xx answer does not count as a failure. |
 | `resilience4j.bulkhead.configs.default` (same services) | | 25 concurrent calls, no wait | One bulkhead setting for every Feign client. |
@@ -59,6 +59,8 @@ The gateway has no database. It reads Valkey for the API-key cache, credit flags
 | `carmona.access-log.dir` | | `/var/log/carmona` | Where the access log is written. One file a day, kept 184 days, then deleted. The retention is fixed in `logback-spring.xml`. |
 | `spring.cloud.gateway...httpclient` | | connect 1000 ms, response 15 s, pool disabled | The floor for a route that sets no timeout. The pool is off on purpose, so replicas are balanced per request: do not turn it back on. |
 
+Not listed: the upstream address of each route, `carmona.auth.url` (default `http://auth:8080`), `carmona.jwt.jwks-uri` (default `http://auth:8080/auth/jwks`) and `carmona.gateway.upstream.dns-server` (unset; only the integration test sets it). The defaults fit the compose network.
+
 The rate numbers are a backstop against a flood. The per-tier limits of inference-service are the quota.
 
 ### Route limits
@@ -80,97 +82,7 @@ These are not properties. The circuit breaker of the `inference` and `batch` rou
 
 ## inference-service
 
-The yaml here has the most settings. Read [Inference service](../services/inference.md) for the meaning of the model list and [Admission](../requests/admission.md) for how the limits act. `InferenceProperties` has no code default for the first table: the yaml value is the only default. A missing duration, `expected-replicas` or model list stops the start.
-
-### Limits, timeouts and leases
-
-| Property | Env | Default | What it does |
-|---|---|---|---|
-| `ttft-timeout` | | `30s` | Longest wait for the first event from the engine. |
-| `idle-timeout` | | `30s` | Longest pause between events of a stream. |
-| `response-timeout` | | `600s` | Longest wait for a non-streamed answer. Below the gateway's 660 s route timeout. |
-| `admission-wait` | | `1500ms` | How long a paying tier at its in-flight cap waits for a slot before a 429. Trial, flex and batch requests are refused at once. May be 0. |
-| `max-connections` | | `64` | The engine connection pool. A full pool answers 503 at once. The slots plus the queue of each replica must not exceed it. |
-| `lease-ttl` | | `30s` | A slot lease in Valkey expires this long after its last renewal. The holder renews every third of it, so a holder that dies frees its slots within one ttl. |
-| `expected-replicas` | `CARMONA_INFERENCE_EXPECTEDREPLICAS` | `1` | How many inference replicas run. With Valkey down, each admits the slots divided by this. Compose sets it from `INFERENCE_REPLICAS`. |
-| `scrape-every` | | `5s` | How often the engine replicas' `/metrics` are read. The reconcile rides on this scrape. |
-| `reconcile-every` | `CARMONA_INFERENCE_RECONCILEEVERY` | `1h` | How often engine token counters are compared with the usage stored. Compose sets it from `RECONCILE_EVERY`. |
-| `usage-url` | | `http://usage:8080` | Where usage events go. |
-| `usage-claim-after` | `CARMONA_INFERENCE_USAGECLAIMAFTER` | `60s` | A usage event not confirmed by then is sent again, so a dead instance's events are not lost. Compose sets `10s`. |
-| `tiers.trial` | | 20 requests, 20,000 input tokens, 10,000 output tokens per minute, 2 in flight | Limits per organization and model. |
-| `tiers.standard` | | 300 requests, 200,000 input, 50,000 output per minute, 4 in flight | Same. |
-| `tiers.enterprise` | | 3000 requests, 2,000,000 input, 500,000 output per minute, 16 in flight | Same. All three tiers must exist, and `max-in-flight` must be at least 1. |
-
-Every property above is under `carmona.inference.`. The yaml calls the tier values prototype values, not commercial ones.
-
-### Request bodies
-
-Under `carmona.inference.body.` The environment names are `CARMONA_INFERENCE_BODY_BUDGET`, `..._OFFLOADABOVE` and `..._DRAINUPTO`.
-
-| Property | Default | What it does |
-|---|---|---|
-| `budget` | unset: a tenth of the JVM's maximum heap | The bytes of request bodies held at once. A request over it is a 503 `server_busy`. The service does not start under the largest body a model takes. |
-| `offload-above` | `256KB` | A longer body is parsed on a worker, not on the event loop. `0` offloads every body. |
-| `drain-up-to` | `64MB` | A request that declares a body longer than any model takes is read to its end and thrown away, then refused with a 413 `request_too_large`. A declared length over this is answered at once and the connection is closed. `0` turns the drain off. |
-
-The most a body may be is not a setting: it is the largest context window, times 16 bytes.
-
-### The model entry
-
-`carmona.inference.models` is a list. The shipped yaml has one placeholder model. Compose replaces it through `CARMONA_INFERENCE_MODELS_0_*`. Each field below sits under `models[n].`.
-
-| Property | Default | What it does |
-|---|---|---|
-| `id` | none | The name clients send and billing prices. It must not start with `org-`: that is the namespace of registered models. |
-| `created` | none | When the model became available, shown by `GET /v1/models/{id}` as Unix seconds. Required, not in the future. |
-| `url` or `replicas` | none | One engine address, or a list of replicas that supersedes it. A model needs one or the other. A replica may set its own `slots`, `queue` and `kv-tokens`. |
-| `api-key` | none | The engine's key, for every replica. A secret, set in the environment. |
-| `context-window` | none | Tokens per request, at least 1. Required. |
-| `max-output` | none | The cap on `max_tokens`, from 1 to the window. Required. |
-| `slots` | none | Requests one replica runs at once, at least 1. Required, on the model or on each replica. |
-| `queue` | none | Places that may wait at one replica. `0` is allowed. Required. |
-| `kv-tokens` | none | The replica's KV cache in tokens. The engine's own `vllm:cache_config_info` wins when it exposes one. |
-| `reasoning.efforts`, `.default`, `.template-kwarg` | none | The levels a client may ask for with `reasoning_effort`. |
-| `tiers` | none | This model's own limits per tier, replacing the global ones for this model. An entry states all four limits. |
-| `ttft-timeout`, `idle-timeout`, `response-timeout` | the global ones | The model's own timeouts. `response-timeout` may not exceed the global one. |
-| `prefill.ms-per-token`, `prefill.ceiling` | the global ones | The model's own prefill allowance. |
-
-### Guards and engine checks
-
-Under `carmona.inference.`. Each block is written out in the yaml as comments, with the code default.
-
-| Property | Default | What it does |
-|---|---|---|
-| `contract.enabled` | `true` | The engine contract check: a gauge and a log line, never a refusal. |
-| `contract.startup-grace`, `contract.recheck-every` | `120s`, `10m` | How long an engine that does not answer is asked again before one warning; the pause between two full readings. |
-| `contract.fail-fast` | `false` | `true` exits the service when the first complete reading fails a check. |
-| `contract.capacity-ratio` | `0.8` | The share of the KV cache one full-window request may take before the check warns. |
-| `contract.required-families` | the eight vLLM families | The metric families every replica must expose. Compose sets four for the simulator (`CARMONA_INFERENCE_CONTRACT_REQUIREDFAMILIES`). |
-| `control-tokens.enabled` | `true` | The guard against client text that looks like the chat template's role markers. |
-| `control-tokens.hard-mode`, `.soft-mode` | `neutralize` | `neutralize` sends a copy upstream with a zero-width space inserted. `reject` answers 400 `control_token_in_content`. |
-| `control-tokens.roles` | `system, user, assistant, tool` | The roles a message may have. Any other is a 400 `invalid_role`. A model may list its own. |
-| `health.enabled` | `false` | The replica health gate. Off, every replica is eligible. The fleet compose file turns it on (`CARMONA_INFERENCE_HEALTH_ENABLED`). |
-| `health.dead-after` | `3` | Consecutive unanswered scrapes before a replica is out. |
-| `health.connect-failures`, `health.window`, `health.recover-after` | `3`, `10s`, `2` | Refused connects within the window also take a replica out. `recover-after` answered scrapes bring it back. |
-| `prefill.ms-per-token` | `0` | Milliseconds of prefill per estimated input token. `0` gives every prompt the plain `ttft-timeout`. |
-| `prefill.ceiling` | `55s` | The longest first-token wait any prompt is given. From 1 s to 600 s. |
-
-### Registered models, drain and shutdown
-
-| Property | Env | Default | What it does |
-|---|---|---|---|
-| `registry.url` | `CARMONA_INFERENCE_REGISTRY_URL` | unset: the registry is off | model-service's address. An http or https URL with a host and no user name. |
-| `registry.max-context-window` | `CARMONA_INFERENCE_REGISTRY_MAXCONTEXTWINDOW` | none | Required when `url` is set. The largest window a registered model may have. Read at start, so a higher value takes a restart. Must agree with model-service. |
-| `registry.refresh-every`, `registry.max-models` | | `5s`, `32` | How often the list is read; the most registered models at once. |
-| `drain.default-grace` | | `60s` | How long a draining replica keeps running requests before it is shown overdue. From 1 s to 24 h. |
-| `drain.max-off-retry-after` | | `3600s` | The longest retry time told to a client when every replica is out. |
-| `shutdown.settle` | | `30s` in the yaml; `1s` in code | The longest wait after the listener closes for usage and leases to be written. `0` turns it off; at most 30 s. |
-| `refusal-records.per-minute` | | `60` | The most refusal records one deployment leaves in a clock minute. usage-service holds the same number. |
-| `spring.lifecycle.timeout-per-shutdown-phase` | | `660s` | As in the gateway. Compose gives the container 720 s. |
-
-The registry, drain and shutdown properties are under `carmona.inference.`. Drain is used by `POST /actuator/drain` on the management port, which writes: keep port 8081 unpublished.
-
-The `gpu` profile (`application-gpu.yaml`) replaces the model list with one real vLLM model. No compose file in the repository sets `SPRING_PROFILES_ACTIVE=gpu`: `compose.gpu.yaml` changes the model through environment variables instead.
+The inference-service has the most settings, so they are on their own page: [Configuration of inference-service](configuration-inference.md). It covers the limits, timeouts and leases, the request bodies, the model entry, the guards and engine checks, and the registered models, drain and shutdown.
 
 ## batch-service
 
@@ -206,8 +118,8 @@ Read [Account](../services/account.md).
 | `carmona.account.sweep-batch-size` | | `500` | Rows deleted per statement. From 1 to 1000. |
 | `carmona.account.sweep-max-batches` | | `20` | Statements per run for each kind of row. From 1 to 100. |
 | `carmona.account.sweep-cron` | | `0 41 3 * * *` | When the sweep runs: every day at 03:41. `-` switches it off. |
-| `carmona.mail.from` | `CARMONA_MAIL_FROM` | a local placeholder sender | The sender of verification and reset mail. Production sets it. |
-| `carmona.console.url` | `CONSOLE_URL` | `http://localhost:3000` | Where the links in the mails point. |
+| `carmona.mail.from` | `CARMONA_MAIL_FROM` | a local placeholder sender | The sender of verification and reset mail. In production its host must not be `localhost`, end in `.local` or be a loopback address, or the service does not start. |
+| `carmona.console.url` | `CONSOLE_URL` | `http://localhost:3000` | Where the links in the mails point. The same rule as `carmona.mail.from` holds in production. |
 | `spring.mail.host` | `MAIL_HOST` | none | The SMTP host. Compose points it at Mailpit. |
 | `spring.mail.port` | `MAIL_PORT` | `1025` | The SMTP port. |
 | `spring.mail.properties.mail.smtp.*timeout` | | connect 2000 ms, read 3000 ms, write 3000 ms | Bounds a mail send. |
@@ -297,7 +209,9 @@ The two secret files, `internal_token` and `model_key`, are made by `docker/init
 
 ## The production profile
 
-`SPRING_PROFILES_ACTIVE=prod` is the profile production sets. These are all its overrides:
+`SPRING_PROFILES_ACTIVE=prod` is the profile production sets. It overrides four values and adds one start check.
+
+The overrides:
 
 | Service | Property | Dev default | Prod |
 |---|---|---|---|
@@ -305,6 +219,8 @@ The two secret files, `internal_token` and `model_key`, are made by `docker/init
 | gateway | `carmona.gateway.batch-enabled` | `true` | `false` |
 | auth | `carmona.keys.prefix` | `cmn_test_` | `cmn_live_` |
 | account | `spring.mail.properties.mail.smtp.starttls.required` | unset | `true` |
+
+The start check is in account-service. With the profile on, the service does not start when `carmona.console.url` or `carmona.mail.from` has a `localhost`, `.local` or loopback host, or has no host, or when `spring.mail.host`, `spring.mail.username` or `spring.mail.password` is blank. The message names each wrong setting and never its value. Without the profile the check does not run.
 
 Forgetting the profile fails nothing and logs nothing. The gateway then still accepts `cmn_test_` keys and still shows batch. After a deployment, check that an old `cmn_test_` key gets a 401 and that `POST /v1/batches` with a valid key gets a 404. `registration-open` is false in both profiles: only the local compose file turns it on.
 
