@@ -78,7 +78,7 @@ A call over `max-concurrent` is a 429 `gateway_busy` and never reaches the circu
 
 ### Fixed in code
 
-These are not properties. The circuit breaker of the `inference` and `batch` routes is a window of 20 calls, 50 % failures, 30 s open and 5 probes, and it counts only status 504. Its slow-call threshold is 700 s, above the longest route timeout. The Valkey reconnect delay is capped at 2 s. The settings are in `ResilienceConfiguration`.
+These are not properties. The circuit breaker of the `inference` and `batch` routes is a window of 20 calls, 50 % failures, 30 s open and 5 probes. It does not judge before 20 calls have been made. Of the upstream's answers only status 504 counts; 500, 502 and 503 pass through and are not counted. Connect failures (refused or timed out) and the route timeout count too, so a stopped upstream can open it. Body faults of the client are ignored. Its slow-call threshold is 700 s, above the longest route timeout. The Valkey reconnect delay is capped at 2 s. The settings are in `ResilienceConfiguration`.
 
 ## inference-service
 
