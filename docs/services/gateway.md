@@ -31,7 +31,7 @@ nothing else is reachable from outside the network.
   <g class="cmn-node cmn-node--flow" id="gw-ratelimit" aria-labelledby="gw-ratelimit-label"><rect x="24" y="152" width="300" height="38" rx="10"/><text id="gw-ratelimit-label" x="174" y="164">RateLimitFilter</text><text class="cmn-sub" x="174" y="180">per caller, fails open</text></g>
   <g class="cmn-node cmn-node--flow" id="gw-identity" aria-labelledby="gw-identity-label"><rect x="24" y="194" width="300" height="38" rx="10"/><text id="gw-identity-label" x="174" y="206">IdentityHeadersFilter</text><text class="cmn-sub" x="174" y="222">strip every inbound copy, then set</text></g>
   <g class="cmn-node cmn-node--flow" id="gw-route" aria-labelledby="gw-route-label"><rect x="24" y="236" width="300" height="38" rx="10"/><text id="gw-route-label" x="174" y="248">Route</text><text class="cmn-sub" x="174" y="264">bulkhead, breaker, deadline</text></g>
-  <g class="cmn-node cmn-node--danger" id="gw-refused" aria-labelledby="gw-refused-label"><rect x="420" y="59" width="316" height="56" rx="10"/><text id="gw-refused-label" x="578" y="79">Refused here</text><text class="cmn-sub" x="578" y="97">400 · 401 · 402 · 413 · 429 · 503</text></g>
+  <g class="cmn-node cmn-node--danger" id="gw-refused" aria-labelledby="gw-refused-label"><rect x="420" y="59" width="316" height="56" rx="10"/><text id="gw-refused-label" x="578" y="79">Refused here</text><text class="cmn-sub" x="578" y="97">400 to 429, 503, 504: see gateway errors</text></g>
   <g class="cmn-node cmn-node--flow" id="gw-upstream" aria-labelledby="gw-upstream-label"><rect x="420" y="212" width="316" height="56" rx="10"/><text id="gw-upstream-label" x="578" y="232">Routed upstream</text><text class="cmn-sub" x="578" y="250">inference, auth, account, billing…</text></g>
   <circle class="cmn-packet cmn-travel" r="5" style="offset-path: path('M354 45 V240'); --cmn-travel: 1.8s; --cmn-delay: 0s;"></circle>
   <circle class="cmn-packet cmn-packet--accent cmn-travel" r="4.5" style="offset-path: path('M354 87 H420'); --cmn-travel: 1s; --cmn-delay: 0.6s;"></circle>
@@ -53,9 +53,10 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
 1. **`AccessLogFilter` opens the request.** It assigns a fresh `X-Request-Id` — a client's own value is
    replaced — stamps it on the response at commit time, and registers the line it writes when the exchange
    ends, however it ends.
-2. **Four `WebFilter`s run before Spring Security.** `ShutdownDrain` refuses new work while the replica restarts,
-   `OriginFilter` guards the cookie endpoints, `V1RequestFilter` checks framing and body size on `/v1/`, and
-   `RegistrationFilter` closes sign-up. `BatchHiddenFilter` hides the batch paths when batch is not offered.
+2. **Five `WebFilter`s run before Spring Security.** `ShutdownDrain` refuses new work while the replica restarts,
+   `OriginFilter` guards the cookie endpoints, `V1RequestFilter` checks framing and body size on `/v1/`,
+   `RegistrationFilter` closes sign-up and `BatchHiddenFilter` hides the batch paths when batch is not offered.
+   The [path of a request](../requests/edge.md) follows the first checks one by one.
 3. **Authentication runs by path.** On `/v1/**` the API key is resolved by `ApiKeyAuthenticationManager` and
    the credit flag checked. Everywhere else a JWT is verified locally against the cached JWKS, except for the
    few `POST`s that need no login.
@@ -203,7 +204,8 @@ Only the paths and methods in this table have a route. The operator's calls on d
 connect or replace the engine, stop, end), the listing and creation of accounts, the credential check and the
 lookup of a key by its hash have none, and so no way in from outside. The two `/v1` routes also carry
 `RemoveRequestHeader=Authorization`: the API key never travels further than the gateway, which sends the identity
-headers instead.
+headers instead. A client reads the same routes in the [API reference](../api/reference.md#all-routes); the
+settings behind this page are in the [configuration reference](../operations/configuration.md#gateway-service).
 
 The numbers on `inference` are chosen against the service behind it. 660 s covers inference's own 600 s
 non-streamed ceiling plus a margin for the response to start, and does not cut a streaming answer off.
@@ -255,7 +257,7 @@ two paths that need `__Host-carmona-rt`, `/auth/refresh` and `/auth/logout`.
 - **The `/v1` body cap is 4 MB** for everything but a chat completion, so it is also what caps a Batch file upload
   (batch-service's own multipart limit is 4MB too, and the two are raised together); OpenAI allows 200 MB. A chat
   completion has its own cap, 32 MB, one number for the whole deployment because the gateway cannot read the model list.
-- **Alerts are visible but nobody is paged.** There is no Alertmanager destination configured.
+- **Alerts are visible but nobody is paged.** There is no Alertmanager destination configured; the rules are in [Alerts](../operations/alerts.md).
 
 ## Where to look
 

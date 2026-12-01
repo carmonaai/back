@@ -6,6 +6,8 @@ Every key of a model's entry and every service-wide setting of inference-service
 
 Every key is described where it lives, in
 [application.yaml](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/resources/application.yaml).
+The operator's table, with the environment names the compose stack sets, is in the
+[configuration reference](../operations/configuration-inference.md).
 An environment sets a key without a file as `CARMONA_INFERENCE_<BLOCK>_<KEY>`, with no hyphens, and a list as one
 comma-separated value (for example `CARMONA_INFERENCE_MODELS_0_ID` and `CARMONA_INFERENCE_EXPECTEDREPLICAS`). Every
 duration needs its unit and at least 1 s, because Boot reads a bare number as milliseconds and the service refuses to
@@ -51,7 +53,7 @@ default in code, so leaving it out changes nothing.
 | `idle-timeout` | 30s | the longest silence between two events |
 | `response-timeout` | 600s | a non-streamed answer; under the gateway's 660 s route timeout |
 | `admission-wait` | 1500ms | how long a paying tier at a cap waits for a slot ([admission](../requests/admission.md)) |
-| `max-connections` | 64 | the engine pool, per engine address; a full pool answers 503 at once |
+| `max-connections` | 64 | the engine pool, per engine address; a full pool answers 503 after waiting one second for a connection (`Engine.java`, `pendingAcquireTimeout`) |
 | `lease-ttl` | 30s | a slot lease expires this long after its last renewal; the holder renews every third of it |
 | `expected-replicas` | 1 | inference-service replicas that run; with Valkey down each admits its slots divided by this (compose feeds it from `INFERENCE_REPLICAS`) |
 | `scrape-every` | 5s | how often the engine replicas' `/metrics` are read; the reconcile rides on the same scrape |

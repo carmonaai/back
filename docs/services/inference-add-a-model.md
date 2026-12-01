@@ -114,7 +114,7 @@ nothing here is invented for one. A value that only a run on the model's own har
   tokens a minute, so one prompt of 1,048,576 tokens takes about 52 minutes of it (1,048,576 ÷ 20,000), and a bucket
   that may go negative then keeps that organization waiting for the refill. Admission does not refuse a request for its size: it asks that each bucket holds at
   least 1, charges the whole input estimate, and corrects it to the engine's own prompt count when the request ends ([admission](../requests/admission.md)). So
-  the first request near the window passes for every tier: in the live check of 2026-11-13 a body of 5 MiB (1,310,720 estimated tokens) was admitted for a
+  the first request near the window passes for every tier: in a run against the simulator a body of 5 MiB (1,310,720 estimated tokens) was admitted for a
   trial organization, and its `x-ratelimit-remaining-tokens` read 0 of 20,000, a header that never shows below 0.
 - A price row in billing, in the future (the price trigger refuses past dates). Without one the usage is metered, billing
   sets the charge aside, and the first price that appears bills the back log at that price, so the usage of a test can be
@@ -127,9 +127,10 @@ nothing here is invented for one. A value that only a run on the model's own har
 
 **The roll order is usage-service before inference-service.** The usage event fields added since the first
 version need the columns that usage-service's migrations add (`V2026.11.12.001__reasoning_and_first_output.sql` for the
-reasoning and first-output fields, `V2026.11.15.001__request_record.sql` for the request record). A usage-service
-that is still the old one ignores fields it does not know, so nothing breaks the other way round, but the new fields
-of every event that arrives before it is rolled are lost. A new usage-service takes events without the new fields
+reasoning and first-output fields, `V2026.11.15.001__request_record.sql` for the request record), and the refusal
+records that inference-service posts to `/usage/refusals` need the table of `V2026.11.17.001__refused_request.sql`. A
+usage-service that is still the old one ignores fields it does not know, so nothing breaks the other way round, but the
+new fields of every event that arrives before it is rolled are lost, and so are the refusal records. A new usage-service takes events without the new fields
 and stores them as null. gateway-service has no order to keep: its caps are settings with defaults.
 
 ## Testing a large window against the simulator
@@ -137,8 +138,7 @@ and stores them as null. gateway-service has no order to keep: its caps are sett
 **Keeping the simulator with a large window.** The engine of the default stack is a simulator (`llm-d-inference-sim`, ADR 0002), and it takes request bodies
 of up to 4 MB unless told otherwise: `--max-request-body-size-mb`, its own default, in MB of 1,048,576 bytes, which it accepts from 1 to 512 and refuses to
 start outside. The service takes `context-window` × 16 bytes of body, so any window over 262,144 tokens (262,144 × 16 = 4,194,304) lets through a body that the
-simulator closes the connection on before it answers; the service retries once, and the caller gets 503 `engine_unavailable`. The live check of 2026-11-13
-([progress](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/any-model-progress.md)) saw this with a body of 5 MiB on an
+simulator closes the connection on before it answers; the service retries once, and the caller gets 503 `engine_unavailable`. A run against the simulator saw this with a body of 5 MiB on an
 entry of 1,048,576 tokens, whether or not the simulator's own window and KV cache were raised to the entry's, and saw the same body answered 200 in 2.07 s with
 the cap at 64. `docker/compose.yaml` therefore takes the cap from a variable: set `ENGINE_MAX_REQUEST_BODY_MB`, in `docker/.env` or in the shell, to at least the
 largest body you will send (16 for a window of 1,048,576 tokens) and recreate the engine. Unset, it is the simulator's own 4 and the stack does not change. The
@@ -146,10 +146,10 @@ variable is in the engine's command in `compose.yaml` and not in the models over
 whole list and so restate every flag of the simulator; it works under the overlay all the same, whose `--profile simulator-off` brings the simulator back.
 `compose.fleet.yaml` restates the other flags and not this one, and its simulators keep the 4.
 
-The simulator is no model of a real engine's limits, and the live check ran no other engine. It answers with its prompt (echo mode), so a body within about 230
+The simulator is no model of a real engine's limits, and that run used no other engine. It answers with its prompt (echo mode), so a body within about 230
 bytes of the bound gets an answer longer than the service reads from an engine (5,243,110 bytes came back for 5,242,880 sent), which is a 502 `engine_error`: a
 body of exactly the bound got one, the cause was not shown, and this is the likely one. In that mode it also refuses a prompt of more than half its
 `--max-model-len` in its own tokens (about one per word), and one longer than `max_tokens`, with a 400. To test the plumbing of a large body, send one unbroken run
-of a single character, as the live check did, and not prose.
+of a single character, as that run did, and not prose.
 
 **Back to:** [Inference](inference.md).

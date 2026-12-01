@@ -194,8 +194,7 @@ the GPU and not of a connection pool to Postgres.
 **The rejected alternative is a hand-written batcher, and it was rejected on measurement, not taste.** The
 design this project started from assembles a batch of up to 100 requests or waits 40 ms after the first one,
 then runs the GPU once. That is correct for a model server that processes one batch at a time. vLLM, SGLang
-and TensorRT-LLM do not: they batch at every generated token, which the engines' authors report as a large throughput gain over static
-batching, and a Java batcher in front of them would add a 40 ms delay to every request and change nothing
+and TensorRT-LLM do not: they batch at every generated token, and a Java batcher in front of them would add a 40 ms delay to every request and change nothing
 about how the GPU works. See [Batching](batching.md).
 
 **No Redis tier queues on the interactive path.** Three priority queues, one per tier, is the design that goes

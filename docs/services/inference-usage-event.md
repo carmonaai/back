@@ -46,7 +46,7 @@ Four details are decisions rather than plumbing:
   billing charges and out of the customer's summary ([Metering](metering.md)). The check reads the answer the tracker already parses for its usage, so
   there is no second parse, and nothing the engine sent reaches the caller's answer, the event or a log. An object with an empty `choices` array still
   passes: the rule is the shape, and the usage says what was spent. Before it, an engine that answered 200 with nothing was passed on as an empty 200 and
-  billed as `ok` on the input estimate, which is what the live check of 2026-11-13 met. A streamed request is not covered: an engine that answers 200 and
+  billed as `ok` on the input estimate, which a run against the simulator met. A streamed request is not covered: an engine that answers 200 and
   ends with no data line still gives the caller a 200 with an empty event stream and an `ok` event on the input estimate ([gaps](../reference/gaps.md)).
 
 The event goes to the Valkey stream `usage:events`; a relay delivers batches to usage-service every second and

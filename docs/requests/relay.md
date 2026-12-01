@@ -16,8 +16,8 @@ between them. It retries once, and only while the client has not yet seen a byte
      xmlns="http://www.w3.org/2000/svg">
   <title id="rly-title">Relaying one engine stream to one client</title>
   <desc id="rly-desc">inference-service sends the rebuilt request through its own connection pool to the
-  engine. A connect error or an engine 5xx before the first byte is retried once; a full pool is a 503 at
-  once. The engine's server-sent events come back one at a time to the client, with thirty seconds allowed
+  engine. A connect error or an engine 5xx before the first byte is retried once; a full pool is a 503 after
+  one second. The engine's server-sent events come back one at a time to the client, with thirty seconds allowed
   for the first token, thirty between tokens, and six hundred for a whole non-streamed answer.</desc>
 
   <defs>
