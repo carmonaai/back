@@ -37,7 +37,7 @@ pages on gaps and on what is not built say plainly what is missing.
     ---
 
     [The path of a request](requests/index.md) follows one `POST /v1/chat/completions` from the socket to the last
-    token, in five steps. [The shape of the system](architecture/topology.md) draws the whole stack.
+    token, in six steps. [The shape of the system](architecture/topology.md) draws the whole stack.
 
 -   **Operate it**
 

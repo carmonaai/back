@@ -2,9 +2,8 @@
    Carmona diagram tokens and geometry.
 
    The palette and the numbers in this file are not guesswork: they follow the rules in
-   internals/visual-spec.md, whose rule card labels each one
-   [R] (a requirement from WCAG 2.2 or a spec — do not adapt) or [T] (house style
-   — change it here, in one place, never per diagram).
+   internals/visual-spec.md, which marks each rule [R] (a requirement, do not adapt) or [T] (house
+   style: change it here, in one place, never per diagram).
 
    The load-bearing rules this file implements:
 
