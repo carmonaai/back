@@ -230,7 +230,7 @@ gateway does not route them.
 | Method and path | Who calls it | Answer |
 |---|---|---|
 | `POST /accounts/verify-email` | public, no login | 204, or 400 for an unknown, used or expired token |
-| `POST /accounts/password-reset` | public, no login | always 202 |
+| `POST /accounts/password-reset` | public, no login | 202, or 503 when the mail cannot be sent |
 | `POST /accounts/password-reset/confirm` | public, no login | 204, or 400 |
 | `GET /accounts/{id}` | public, console session, self only | 200, or 403 for another id |
 | `GET /accounts/{id}/export` | public, console session, self only | 200 with the export |

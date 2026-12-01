@@ -188,7 +188,7 @@ their types.**
   to `carmona.batch.inference-url` + `/v1/chat/completions` with the `batch-line` header the gateway would
   otherwise strip. A shared interface would only get in the way of passing a body through untouched.
 - **gateway-service** is in the same position from the other side. It calls auth-service's internal
-  `GET /api-keys/{hash}` and account-service over plain HTTP, with its own `WebClient`, because a gateway filter
+  `GET /api-keys/{hash}` over plain HTTP, with its own `WebClient`, because a gateway filter
   has nothing to gain from a typed client.
 
 The rule that falls out: a library exists where a Java caller and a Java implementation share types, and

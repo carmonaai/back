@@ -151,8 +151,9 @@ first customer.
 
 - **A second replica of anything.** The rate buckets and the in-flight leases live in Valkey and are shared,
   so a second gateway or inference replica works. With Valkey down each inference replica admits its slots divided
-  by `carmona.inference.expected-replicas`, a setting someone has to keep true. The sweeps and the batch workers
-  take rows with `FOR UPDATE SKIP LOCKED`, so replicas take different rows.
+  by `carmona.inference.expected-replicas`, a setting someone has to keep true. The account retention sweep, the batch
+  workers and the batch finisher take rows with `FOR UPDATE SKIP LOCKED`, so replicas take different rows. The model
+  and deployment sweeps take no row lock: each replica asks organization-service and repeats an idempotent act.
 - **A second consumer of any event.** The usage relay is a Valkey stream, which carries one consumer
   comfortably. The moment a second service wants the same events, that stream becomes Kafka.
 - **The upload cap.** Batch files sit in object storage and are deleted after 7 days. The cap on one upload is 4 MB,
