@@ -170,7 +170,7 @@ GPU overlay, models and the daily GPU window.
 | Command | Needs | Passes when |
 |---|---|---|
 | `mvn -B verify` | JDK 25, Docker | every module builds, and the unit tests and Testcontainers integration tests pass |
-| `bash smoke.sh` | the stack, with `compose.minio.yaml` | every assertion of the 1,268-line script holds, including the canary sweep; it ends with `smoke passed` |
+| `bash smoke.sh` | the stack, with `compose.minio.yaml` | every assertion of the script holds, including the canary sweep; it ends with `smoke passed` |
 | `bash docker/check-copies.sh` | the modules | the copies of the internal-secret guard are equal apart from their callee imports and `CALLEES` set, and each name that two or more services spell alike is still in exactly the files that hold it |
 | `bash docker/check-prometheus.sh` | Docker | the Prometheus config and rules are valid and `rules.test.yml` passes |
 | `bash docker/check-dashboards.sh` | Docker, `jq`, the modules | the dashboards are valid and every metric they name exists in the Java source |
@@ -193,7 +193,8 @@ made in the browser will not survive the next restart — so it is not allowed t
 Both are operator tools on the internal network. Neither publishes a port, which is the same rule the
 management ports follow, and the only host binding in the whole compose file is the gateway's `8080`.
 
-[Observability](observability.md) has the SLI list, the reconciliation tolerance and the gaps.
+[Observability](observability.md) has the SLI list, the reconciliation tolerance and the gaps; [Alerts](alerts.md) says what each of the
+24 rules means and what to do. [Run it on your machine](../start/run-locally.md#8-open-grafana-prometheus-and-mailpit) shows how to open Grafana.
 
 ## How work ships
 
@@ -223,8 +224,7 @@ surface to the gateway, at the cost of having to be on the machine to look at a 
   Kubernetes replaces the scrape targets and the provisioning paths, not the rules.
 - **Someone who has to be woken up.** There is no Alertmanager and no destination. Firing state in Grafana
   and Prometheus is the deliverable until a channel is chosen.
-- **Hosting.** The memory arithmetic on this page is the laptop's. A machine with more headroom changes the
-  container limits, and possibly the decision to keep the engine on the same host as the services.
+- **Hosting.** The container limits in the compose files are sized for one small host. A machine with more headroom changes them, and possibly the decision to keep the engine on the same host as the services.
 - **Per-service latency SLOs.** The RED dashboard shows max and mean, because `http_server_requests_seconds`
   is published without histogram buckets. Turning `percentiles-histogram` on in each service is the fix.
 
@@ -234,9 +234,12 @@ surface to the gateway, at the cost of having to be on the machine to look at a 
 - [Running it locally](running.md) — the GPU overlay, models, the daily GPU window, memory reality.
 - [Scripts, compose files and ports](scripts.md) — every script, file, profile, variable name and port.
 - [Troubleshooting](troubleshooting.md) — symptom, cause and fix.
-- [Observability](observability.md) — the SLIs, the dashboards, the alerts and the gaps.
+- [Observability](observability.md) — the SLIs, the dashboards and the gaps.
 - [CI and shipping](ci.md) — the workflow, the module token and the merge order.
-- [Batch API design](batch-api.md) — how the asynchronous path works and what a crash proved.
-- [Knowledge base](knowledge-base.md) — the project's own notes, and which of them to trust.
+- [Operate the Batch API](batch-api.md) — check whether it is on, give it a bucket, read a failure.
+- [Configuration reference](configuration.md) — every setting an operator can change, with its default ([inference settings](configuration-inference.md)).
+- [Alerts](alerts.md) — the 24 alert rules: what each means, what to look at first, the fix.
+- [Add a service](add-a-service.md) — what to touch when a new service joins the stack.
+- [Knowledge base](knowledge-base.md) — the working notes in the repository, and which side wins when they differ.
 - [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 17 services of the default
   stack, their health checks and their dependencies, in one file.

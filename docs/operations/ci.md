@@ -62,7 +62,7 @@ done
 
 A module added to `back` but not to the token's list fails here, in about a second, instead of minutes later inside a Maven
 error that says nothing about permissions. Adding a repository to the token's list is done in the token's settings on GitHub,
-not in this repository. The clone then rewrites the URL globally,
+not in this repository ([Add a service](add-a-service.md#1-the-two-repositories) says when a new module needs this). The clone then rewrites the URL globally,
 `git config --global url."https://x-access-token:${TOKEN}@github.com/carmonaai/".insteadOf "https://github.com/carmonaai/"`,
 runs `git submodule update --init --recursive`, and removes the rewrite with `git config --global --remove-section` on the same key.
 A global setting is used because `git -c` settings may not reach the submodule child processes; removing it at once keeps
@@ -175,13 +175,13 @@ run's state, and the one long-lived secret is a read-only token.
 - **A published library.** Libraries resolve from the reactor, which is why the merge order is strict. A package registry would
   make a pointer commit buildable on its own, at the cost of a publishing step.
 - **GPU coverage.** The runners have no GPU, so `bench.sh` and `batch-bench.sh` do not run in CI.
-- **A token that does not belong to one account.** `CARMONAI_TOKEN` is a personal fine-grained token. A GitHub App installation
-  token would not expire with the account.
+- **A token that does not belong to one account.** `CARMONAI_TOKEN` is a fine-grained token, so it belongs to the account that made it
+  and stops working with it. A GitHub App installation token would not.
 
 ## Where to look
 
-- [ci.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/ci.yaml): the whole `ci` workflow, 137 lines.
+- [ci.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/ci.yaml): the whole `ci` workflow.
 - [docs.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/docs.yaml): the site build and its one setting.
-- [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 17 modules in dependency order, which is the merge order written down.
+- [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 17 modules in dependency order, the order the reactor builds them in.
 - [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules): the 18 repositories the token must read.
-- [smoke.sh](https://github.com/carmonaai/back/blob/main/docker/smoke.sh): what step 12 asserts, in 1,268 lines.
+- [smoke.sh](https://github.com/carmonaai/back/blob/main/docker/smoke.sh): what step 12 asserts.
