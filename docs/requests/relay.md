@@ -184,8 +184,10 @@ deadline — and 600 s sits under the gateway's 660 s so the error comes from th
 
 ## What would change it
 
-- **A second engine replica** needs a way to choose one; today a model has exactly one URL in configuration.
-  The upgrade is replica routing — fewest-waiting, or the Gateway API Inference Extension on Kubernetes.
+- **Choosing between engine replicas by queue depth or by prefix** does not exist. A model has a list of replicas
+  and a request takes a slot on the better of two random ones by KV budget
+  ([which replicas may take work](../inference/replicas.md)). The upgrade is fewest-waiting, or the Gateway
+  API Inference Extension on Kubernetes.
 - **A model that legitimately pauses for longer than 30 s between tokens** would trip the idle deadline. The
   fix is a per-model limit, not a larger global one, and it exists: a model's entry may set its own `ttft-timeout`,
   `idle-timeout` and `response-timeout` (the last at most the global 600 s, which the gateway's 660 s route wait and

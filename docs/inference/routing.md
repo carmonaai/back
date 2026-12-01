@@ -1,4 +1,4 @@
-# Routing responses
+# How a token finds its client
 
 ## What it is
 
@@ -112,7 +112,7 @@ is no stable batch identity to key on — only a position within one step.
 
 **Between the engine and our process.** A batch changes every step and crosses a process boundary, so the
 tokens are sorted into per-request queues the moment they are produced. A queue lookup costs microseconds
-against a step that takes about 24 ms here.
+against a step that takes about 24 ms here (TPOT p95 21 to 24 ms in the bench on the RTX 3050).
 
 **Inside our services: nothing to match.** This is the part that surprises people. `inference-service` gives
 each request its own HTTP call to the engine, its own reactive stream in, and its own response out. The
@@ -134,8 +134,6 @@ with status `cancelled`, billed for what it generated.
 
 | Ceiling | Would change if |
 |---|---|
-| One engine endpoint per model; routing between replicas is configuration | a second replica exists — then something has to choose one, and that choice needs the queue depth of each |
-| No prefix-aware routing | several replicas and a prefix cache worth steering traffic towards, which is a Kubernetes-layer concern rather than Java |
 | No correlation id in the payload | a proxy or a queue were introduced between the client and the response, which would break the "one connection, one answer" property that makes this simple |
 | The engine's own batch is not observable from outside | the engine exposes a per-request identity in its metrics; today `num_requests_running` is the signal |
 
@@ -144,4 +142,5 @@ with status `cancelled`, billed for what it generated.
 - [`Engine.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Engine.java) — the per-request engine call, the pool, and the retry that is allowed only before the first byte.
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java) — the reactive stream in and out, and what happens when it ends.
 - [The relay](../requests/relay.md) — the same flow from the request's point of view, with its time limits.
+- [Which replicas may take work](replicas.md) — the choice made before the request reaches an engine.
 - [Batching](batching.md) — why the batch is re-formed every step, and why there is no Java batcher.

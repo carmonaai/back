@@ -128,9 +128,8 @@ tokens were read back.</figcaption>
    names, and retrieved snippets that differ per turn. Nothing per-request above the shared part.
 4. **One organization, one model name, one `cache_salt` per cache.** The platform sets the salt from the
    organization, so every API key of one organization shares one cache, and two organizations do not share one,
-   even for an identical prompt. A model name is one engine, and a second name is a second, cold cache. The
-   same happens when the alias `carmona/chat-standard` moves to another backing model, which is announced in
-   advance.
+   even for an identical prompt. A model name is the id of one registry entry, which is one engine, and a
+   second name is a second, cold cache. There is no alias: a name does not move to another backing model.
 5. **Check it.** Send the same request twice and read `usage.prompt_tokens_details.cached_tokens` on the
    second; a streaming request must send `stream_options.include_usage` to receive it. Then change one line at
    the start of the prompt and one at the end and compare. On a standard prefix cache the start loses almost
@@ -156,7 +155,8 @@ hold either way: they are what any prefix cache needs. See [What Day A settles](
 
 ## A worked example
 
-The same clinic prompt twice, abbreviated, with the same tools and the same history. In both, the history keeps
+The same clinic prompt twice, abbreviated, with the same tools and the same history. The model name
+`carmona/chat-standard` is a placeholder: use the id of an entry in your model list (`GET /v1/models`). In both, the history keeps
 its old timestamps, stored as they were sent. In the first, everything that repeats is on top and everything
 that varies is in the last turn.
 
@@ -210,8 +210,7 @@ the tokens plus extras such as LoRA ids, multimodal hashes and the cache salt ([
 
 **Money.** Cached input is priced apart. `Price.cost` charges `(input − cached) × input price + cached × cached
 input price + output × output price`, where cached tokens are a subset of the input, and rounds once per window
-([Money](../data/money.md)). The only prices seeded today are placeholders for the two prototype models (0.25
-against 0.50 BRL per million for a cached against an input token of `carmona/qwen3-4b`). They say nothing about
+([Money](../data/money.md)). The only prices seeded today are placeholders for the two prototype models, and they say nothing about
 the commercial price card, which is set separately and which this page does not quote.
 
 **Time.** A cold 32,000-token prompt takes seconds of prefill on the target card, at a prefill speed that is
@@ -329,7 +328,7 @@ that [Tenancy](../data/tenancy.md) closes.
 - **The Day A verdicts**, above. They are the only open facts on this page.
 - **A second engine replica.** The cache belongs to one replica, so requests of one prompt family would have to
   reach the same one or each replica warms its own copy. There is no prefix-aware routing yet
-  ([Routing responses](routing.md)).
+  ([How a token finds its client](routing.md)).
 - **A customer under about 80 percent in the first month** would justify the diagnostic of where a prompt first
   differs.
 - **A cache that survives restarts** is not built: a cold long prefill is seconds of GPU `[UNVERIFIED]`, so
