@@ -162,14 +162,13 @@ skimming:
 - **A gap carries its kind as well as its fix.** A defect is a bug. A deliberate deferral is a decision with a
   trigger. Unbuilt scope is a product that does not exist. Calling all three "future work" hides the one row
   that actually blocks launch.
-- **A claim carries its source.** Every page in this section ends with the two to five files it was read from,
-  as paths in the repository, and the plan and the review are linked where they are used.
+- **A claim carries its source.** Where a page names the files it was read from, they are paths in the repository.
 
 ## Why it is like this
 
 The project keeps its own memory, and this section is that memory rewritten for someone who has the
-repository open. The memory itself lives in four places: the "Phase N built" blocks at the top of the
-inference plan, one working log per phase, the `ponytail:` comments that name each shortcut's ceiling, and
+repository open. The memory itself lives in four places: the dated blocks at the top of
+the inference plan, one working log per phase, the `ponytail:` comments that name each shortcut's ceiling, and
 the pitfalls list that every new service is built against. Nothing here is a reconstruction from memory or
 from a summary — if a page could not be traced to a file, it was not written.
 
@@ -185,20 +184,11 @@ parts:
 ## What would change it
 
 These pages change when the code does. Each of them names its own triggers: a gap leaves the list when its
-fix lands, a deferred shortcut moves up when its ceiling is reached, and a decision that is reversed is edited
-in place with the ceiling it hit kept beside it. Two specific edits are already visible — the output bucket
+fix lands, a deferred shortcut moves up when its ceiling is reached, and a row of the decision log that is reversed is edited
+in place with the ceiling it hit kept beside it (an [architecture decision record](../decisions/index.md) is never edited: a reversal gets a new one). Two specific edits are already visible — the output bucket
 now reserves `max_tokens` at admission, and usage events now go through a durable Valkey stream — and both are
 recorded with their dates rather than silently corrected.
 
 ## Where to look
 
-- [inference-plan.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/inference-plan.md) — §12 the decisions, §13 the backlog, and one deviation block per phase at the top.
-- [plan-review-2026-10-02.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/plan-review-2026-10-02.md) — the second planning pass, topic by topic, with the sources each finding was read from.
-- [observability.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/observability.md) — the metrics contract, the SLOs, and a gaps section that names its own holes.
-- [templates.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-new-service/references/templates.md) — the conventions for a new service, and "Pitfalls already hit", read before debugging anything.
-- [revenue-leaks-progress.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/revenue-leaks-progress.md) — the working log of the two leaks that were found, ranked first, and fixed.
-
-The four pages were written from those files plus the handoff the project wrote for its next engineer at the
-end of phase 7a. The plan, the review and the logs are files in `back`; the handoff is not, so it is named
-here rather than linked — and because some of these notes are behind the code, [which notes to trust](status.md)
-records where each one lags and which claims it got wrong.
+The pages were written from the repository: the code, the plan and its dated blocks, one working log for each phase, and the `ponytail:` comments that name the limit of each shortcut. Some of those notes are behind the code, so [which notes to trust](status.md) records where each one lags and which claims it got wrong.

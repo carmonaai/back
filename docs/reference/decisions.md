@@ -119,7 +119,7 @@ The log is split over three pages so that each stays short. The areas are the sa
 
 - **Product** and **Billing rules**: [Decisions: product and billing](decisions-product-and-billing.md).
 - **Identity**, **Engineering** and the **Prototype**: below, on this page.
-- The choices of the two latest rounds, the architecture review and the request records: [Decisions: rounds AR and OB](decisions-rounds.md).
+- The choices of the two latest pieces of work, the architecture review and the request records: [Decisions: the architecture review and request records](decisions-rounds.md).
 - What is not decided yet: the last sections of this page.
 
 
@@ -160,8 +160,8 @@ The log is split over three pages so that each stays short. The areas are the sa
 
 | Decision | Why | Rejected alternative |
 |---|---|---|
-| Local only: one developer laptop, synthetic data, no outside users, no legal entity; hosting deferred | Nothing real is at stake while the shape is still moving, and hosting is a decision with legal consequences — [Running it locally](../operations/running.md) says what the stack actually is | Renting a cloud GPU and a hosted environment first — see [Abandoned ideas](abandoned.md) |
-| The engine is the laptop's own RTX 3050 6 GB | It costs nothing and it is already there; the numbers it produces size the prototype's caps | A free cloud GPU, every option of which was rejected for a stated reason |
+| Local only: one developer machine, synthetic data, no outside users, no legal entity; hosting deferred | Nothing real is at stake while the shape is still moving, and hosting is a decision with legal consequences — [Running it locally](../operations/running.md) says what the stack actually is | Renting a cloud GPU and a hosted environment first — see [Abandoned ideas](abandoned.md) |
+| The engine is the development machine's own consumer GPU | It costs nothing and it is already there; the numbers it produces size the prototype's caps | A free cloud GPU, every option of which was rejected for a stated reason |
 | vLLM runs with `--gpu-memory-utilization 0.78` and `--kv-cache-dtype fp8` | Windows keeps about 1 GB of VRAM for the desktop and CUDA under WSL2 costs about 0.9 GiB more; with bf16 the KV cache could not hold one 4096-token request. Ceiling: the effect of an FP8 KV cache on Portuguese quality is unmeasured | 0.90 utilisation, which refuses to start; bf16 KV, which cannot serve a full-length request |
 
 ## Still open
@@ -197,7 +197,5 @@ report, and a maximum API key lifetime if a customer asks for a policy.
 
 ## Where to look
 
-- [inference-plan.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/inference-plan.md) — §12 is this page's spine, and the blocks at the top list every deviation, phase by phase.
-- [plan-review-2026-10-02.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/plan-review-2026-10-02.md) — the review that changed several of these decisions, with its sources.
 - [Price.java](https://github.com/carmonaai/back/blob/main/api/billing/src/main/java/ai/carmona/billing/Price.java) — the one implementation of the money arithmetic, shared by the debit job and the customer summary.
 - [Admission.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Admission.java) — where the tier share, the organization cap and the virtual token counter actually meet.

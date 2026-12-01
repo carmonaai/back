@@ -160,25 +160,25 @@ why this is a postponed design rather than a mistake.
 | A `flex` mode of its own in the usage schema | A flex price and a flex report, separate from the Batch API | New CHECK constraints, new price rows and a migration for a lane that is priced exactly like batch | Flex needs a price or a report apart from batch |
 | Per-window pricing in the customer usage summary | Exact agreement, window by window, between the summary a customer reads and the charge in the ledger | Thousands of priced rows per model per month. The ceiling of the per-day version: a price that changes inside a day misprices that day's earlier tokens, by under 1 micro-BRL per window, while the ledger charge itself stays exact | A price history that needs bounding, or a customer who notices |
 | `last_used_at` written on the request path | A customer knowing which key is safe to delete | A database write on every request, on the one path where no database is allowed at all | A throttled writer fed by usage events, which needs no new data: `UsageEvent` already carries `api_key_id` |
-| A Redis key holding each model's capacity zone | One shared view of how full a model is, readable from outside the JVM | A cache write per request for a number that is only logged; the zone is derived in memory from the in-flight count instead, and never stored | Several replicas that need to agree on a zone |
+| A Redis key holding each model's capacity zone | One shared view of how full a model is, readable from outside the JVM | A cache write per request for a number that can be derived. No zone is stored. Since [ADR 0001](../decisions/0001-slot-leases-in-shared-store.md) the in-flight count is itself a set of slot leases in Valkey, which every replica can read | Nothing is needed: the leases are the shared view |
 | `--reasoning-budget 0` to silence Qwen3's thinking | Answers with no reasoning tokens in them, from a flag | Nothing — it did not work in the llama.cpp build of the CPU engine that ADR 0002 removed. Thinking is turned off, on an engine that accepts it, with `--chat-template-kwargs '{"enable_thinking":false}'` instead | An engine build where the flag does what it says |
 
 ## The free GPU, option by option
 
-The plan assumed a free or near-free GPU until the user decided the laptop's own card was enough. The
-comparison is kept here because it is the question that comes back the moment the laptop GPU is not enough,
+The plan assumed a free or near-free GPU until the development machine's own GPU proved to be enough. The
+comparison is kept here because it is the question that comes back the moment that GPU is not enough,
 and because "free" turned out to be a terms-of-service question more often than a price one.
 
 | Option | What it offered | Why it was rejected | What would bring it back |
 |---|---|---|---|
 | Colab | A free T4 in a notebook, immediately | Colab's FAQ bans web services and proxies on every runtime, so serving through a tunnel puts the account at risk | A provider whose terms allow serving |
 | Kaggle | Two T4s for a limited session | Kaggle's rules ban "server farming", which leaves private serving a grey area | Written permission, or a paid tier |
-| Modal | US$30 a month of credit, T4 and L4, vLLM serving documented, a fixed HTTPS URL, proxy auth | Useful credits need a card on file; logs, images and volumes stay in the US; proxy auth is the only guard on `/pause` and `/update_weights`, which vLLM's own key does not cover | The laptop GPU stops being enough, and a paid plan with a DPA is in place |
-| Lightning AI | About 80 interruptible GPU-hours a month, publishes a port | The free tier needs written consent for commercial use | A paid plan |
+| Modal | A monthly free credit, T4 and L4, vLLM serving documented, a fixed HTTPS URL, proxy auth | Useful credits need a card on file; logs, images and volumes stay in the US; proxy auth is the only guard on `/pause` and `/update_weights`, which vLLM's own key does not cover | The development GPU stops being enough, and a paid plan with a DPA is in place |
+| Lightning AI | A monthly allowance of interruptible GPU-hours, publishes a port | The free tier needs written consent for commercial use | A paid plan |
 | Hugging Face ZeroGPU, Studio Lab, GCP trial | Free or cheap compute with a notebook | None of them can run our own server | An option that can |
 | A P100 anywhere | A cheap, widely available card | vLLM needs compute capability 7.5 or above | A newer card |
 
-The laptop won, and it still runs the prototype: an RTX 3050 6 GB with the desktop sharing it, synthetic data
+The development machine won, and it still runs the prototype: one consumer GPU shared with the desktop, synthetic data
 only, `cmn_test_` keys, nothing reachable beyond `localhost` — [Running it locally](../operations/running.md)
 is the whole environment. Before real customer data reaches **any** GPU,
 the checklist is the same whichever option is chosen: a paid plan with the provider, the provider's DPA as a
@@ -212,8 +212,5 @@ A rejection is revisited when its trigger fires, not when somebody finds the not
 
 ## Where to look
 
-- [inference-plan.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/inference-plan.md) — the "Phase N built" blocks at the top of the file are the deviation log this page is built from.
-- [plan-review-2026-10-02.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/plan-review-2026-10-02.md) — the free-GPU ranking and the transport decision, with the sources they were read from.
-- [templates.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-new-service/references/templates.md) — "Pitfalls already hit": the failures that decided several entries above.
 - [V1RequestFilter.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/V1RequestFilter.java) — the 4 MB body cap on a `/v1` request, which is the largest batch file a customer can upload.
 - [docker/bench.sh](https://github.com/carmonaai/back/blob/main/docker/bench.sh) — the check that replaced the load tools that could not see TTFT.

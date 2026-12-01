@@ -142,7 +142,7 @@ Three tiers, in the order below: **what blocks taking money from anyone**, **wha
 customer or the second engineer**, and **recorded ceilings that block nothing today**. Nothing here is
 estimated in weeks, because an estimate is a different kind of number and this page is about impact.
 
-One caveat about the sources. The handoff's own ranked list is a snapshot from 2026-10-04, and the code has moved since: the flood brake now answers an OpenAI-shaped 429 from a shared Valkey bucket, the `api-keys/{id}/rotate` route and the customer balance and usage routes exist at the gateway, an expired key is refused from the cache, waiting requests are ordered by the virtual token counter, and a paying tier waits for a slot instead of taking an instant 429. Those are not listed below as open, and [which notes to trust](status.md) records where each source lags. Where a gap turned out to be already closed, the entry says so rather than keeping a stale row alive.
+One caveat about the sources. The ranked list the first draft started from is a snapshot from 2026-10-04, and the code has moved since: the flood brake now answers an OpenAI-shaped 429 from a shared Valkey bucket, the `api-keys/{id}/rotate` route and the customer balance and usage routes exist at the gateway, an expired key is refused from the cache, waiting requests are ordered by the virtual token counter, and a paying tier waits for a slot instead of taking an instant 429. Those are not listed below as open, and [which notes to trust](status.md) records where each source lags. Where a gap turned out to be already closed, the entry says so rather than keeping a stale row alive.
 
 ## 1 · What blocks taking money from anyone
 
@@ -207,8 +207,5 @@ A gap leaves this page when the code changes, and the rows name their own trigge
 
 ## Where to look
 
-- [inference-plan.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/inference-plan.md) — §13 is the backlog, and the "Phase N built" blocks name each deliberate deviation and its reason.
-- [observability.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/observability.md) — the metrics contract, the gaps it names against itself, and the exact wording of each alert rule.
-- [plan-review-2026-10-02.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/references/plan-review-2026-10-02.md) — where the ranked findings came from, including the unverified advisories.
 - [docker/prometheus/rules.yml](https://github.com/carmonaai/back/blob/main/docker/prometheus/rules.yml) — the alerts that fire into nothing.
 - [docker/revenue-check.sh](https://github.com/carmonaai/back/blob/main/docker/revenue-check.sh) — the check that exits non-zero when the books and the ledger disagree.
