@@ -9,7 +9,7 @@ of what a hit ratio is worth. Until the probes have run, the claims marked `[UNV
 Day A is the first measured day on a real GPU engine, run from the runbook in `bench/`. Three probes run in the
 step where prefix caching is on, and each prints a verdict.
 
-| Probe | Verdict | What changes on this page |
+| Probe | Verdict | What changes on the layout page |
 |---|---|---|
 | `bench/workload/probe_prefix_divergence.py`: change one place at 1, 10, 50, 90 and 99 percent of a 32k prefix | `exact_prefix` | nothing; the cost of a change is everything after its block |
 | | `all_or_nothing` | rule 3 becomes absolute: per-request text inside the shared part costs all of it |

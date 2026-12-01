@@ -15,7 +15,9 @@ Content-Type: application/json
 ```
 
 Model `carmona/qwen3-4b` is served by vLLM in the `gpu` compose profile and by a simulator of it in the
-default stack. Nothing on the path below depends on which of the two answers.
+default stack. Nothing on the path below depends on which of the two answers. To send this request yourself,
+follow [Your first call](../start/first-call.md); the routes and fields a client may use are in the
+[API reference](../api/reference.md).
 
 ## What it is
 
@@ -179,7 +181,7 @@ request changes hands or changes state — which is also where it can be refused
   nothing else. That removes the alternative — every service calling auth-service to ask who is calling.
   See [Who is calling](identity.md).
 - **Admission happens in front of the engine, in our code.** The engine's own queue would accept far more
-  than the GPU can serve and answer all of it slowly; a 429 in 9–16 ms at p95 is a better answer than a
+  than the GPU can serve and answer all of it slowly; a 429 in milliseconds is a better answer than a
   request that sits for four seconds. See [Admission](admission.md).
 - **The response is streamed, not buffered.** A relay that waits for the whole answer to forward it turns a
   250 ms first token into several seconds, and the client's own tools — an SDK, a terminal, a chat box —

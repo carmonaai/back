@@ -7,7 +7,7 @@ record an organization can read for its own deployment, and the log lines. This 
 
 `UsageEvent` is usage-service's `UsageEventIn` shape: `eventId`, `requestId`, `organizationId`, `apiKeyId`,
 `model`, `mode`, `tier`, `inputTokens`, `cachedInputTokens`, `outputTokens`, `status`, `startedAt`, `durationMs`,
-`reasoningTokens`, and the thirteen fields of the request record: `passedOnMs`, `understoodMs`, `engineCallMs`,
+`reasoningTokens`, and the thirteen fields of the request record ([why they ride on the event](../decisions/0007-request-records-live-in-the-usage-events-table.md)): `passedOnMs`, `understoodMs`, `engineCallMs`,
 `firstTokenMs`, `firstAnswerTokenMs`, `lastTokenMs`, `streamed`, `httpStatus`, `errorCode`, `finishReason`, `engineQueueMs`,
 `enginePrefillMs` and `engineGenerationMs`. Ids, counts and moments — never the prompt, the answer, or the caller's address.
 
@@ -63,7 +63,7 @@ the model was found, the model is the caller's own, and the code is one of fifte
 `resource_unavailable`, `engine_unavailable`), `RefusalRecords` leaves a record. A refusal of a public model, of a batch line, before the
 model is found or by the gateway leaves none.
 
-The record is best effort, the opposite of a usage event, because money is charged from the event and nothing from a refusal. On the
+The record is best effort ([why](../decisions/0008-refusal-records-are-kept-apart-and-best-effort.md)), the opposite of a usage event, because money is charged from the event and nothing from a refusal. On the
 request's path it does memory alone and never waits or throws: it takes the allowance of the deployment's clock minute
 (`carmona.inference.refusal-records.per-minute`, 60, counted by each replica) and offers the record to a bounded buffer of 10,000. A
 timer posts the buffer to `POST /usage/refusals` once a second, in batches of at most 1000, and the last post is made at shutdown. A record

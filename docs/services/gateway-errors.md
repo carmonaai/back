@@ -1,6 +1,6 @@
 # Gateway errors and the access log
 
-Every error body the gateway writes, the status and `Retry-After` of each, and the one log line it keeps for every request. This page is a reference. How the gateway decides to refuse is on the [Gateway](gateway.md) page.
+Every error body the gateway writes, the status and `Retry-After` of each, and the one log line it keeps for every request. This page is a reference. How the gateway decides to refuse is on the [Gateway](gateway.md) page. The same codes as a client sees them, with the codes of inference-service, are in [The Carmona API](../api/index.md#errors).
 
 ## The error contract
 

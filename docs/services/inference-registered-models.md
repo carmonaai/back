@@ -5,7 +5,7 @@ accepts, what a retired model leaves behind, and what happens when model-service
 the operator. To add a model by configuration, see [Add a model](inference-add-a-model.md).
 
 A model need not be in the configuration. [model-service](model.md) keeps a list of registered models in its database and
-inference-service follows it while it runs. Nothing on a request's path calls model-service or waits for it, and the models of the
+inference-service follows it while it runs ([why](../decisions/0004-models-registered-while-the-system-runs.md)). Nothing on a request's path calls model-service or waits for it, and the models of the
 configuration stay as they are: always there, and first. The feature is on when `carmona.inference.registry.url` is set (compose:
 `http://model:8080`); blank, it is off, none of the meters below exists and the service is as it was.
 
@@ -78,6 +78,6 @@ list, so a restart while model-service is down forgets every registered model un
 process until the first one, so a model-service that never answered shows as growing and not as missing),
 `carmona_inference_models{source}` (`configured` or `registered`), `carmona_inference_models_skipped` (the entries the last pass
 refused: a registered model that is not being served) and `carmona_inference_models_refresh_total{outcome}` (`ok`, `failed`,
-`inconsistent`, at 0 from the start). The alerts are [`ModelListStale`](../operations/alerts.md#modellistale) and [`ModelEntrySkipped`](../operations/alerts.md#modelentryskipped).
+`inconsistent`, at 0 from the start). The alerts are [`ModelListStale`](../operations/alerts.md#modelliststale) and [`ModelEntrySkipped`](../operations/alerts.md#modelentryskipped).
 
 **Back to:** [Inference](inference.md).

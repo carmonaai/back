@@ -73,7 +73,7 @@ This page is the overview. The rest of the service has pages of its own:
 - [Request size and the body budget](inference-request-limits.md): how big a body may be and how many may be in flight.
 - [The usage event, refusal records and the logs](inference-usage-event.md): what a finished or refused request leaves behind.
 - [Add a model](inference-add-a-model.md): the how-to. [Registered models](inference-registered-models.md): the reference for what the service reads from model-service while it runs.
-- [Configuration reference](inference-configuration.md): every key of a model's entry and the service's own settings.
+- [Configuration reference](inference-configuration.md): every key of a model's entry and the service's own settings. The operator's table, with the compose variables, is in [Configuration of inference-service](../operations/configuration-inference.md).
 
 ## The routes
 
@@ -89,7 +89,7 @@ RouterFunctions.route()
 `GET /v1/models` and `GET /v1/models/{id}` are built from `carmona.inference.models` in configuration and from the
 models registered while the service runs. The model list is configuration, not code, so adding a model is adding a
 YAML entry ([Add a model](inference-add-a-model.md)) or registering one
-([Registered models](inference-registered-models.md)). A model that belongs to an organization is listed for that
+([Registered models](inference-registered-models.md)); [why settings alone are enough](../decisions/0003-any-model-by-settings.md). A model that belongs to an organization is listed for that
 organization's keys only. Each model object has OpenAI's `id`, `object`, `created` and `owned_by`, then
 `context_window` and `max_output_tokens`, the model's own sizes, which a client needs to fit its requests to it, and
 `reasoning_efforts`, only for a model that lists levels of reasoning. `POST /v1/chat/completions` is the one that
@@ -235,8 +235,9 @@ that is over rather than one in flight.
 - **Flex usage is recorded in mode `batch`.** That is what the batch lane prices, so it is correct today
   and wrong the moment flex needs a price or a report of its own — a `flex` mode, with the migrations that go
   with it.
-- **Engine replicas are a static list.** A model's `replicas` are read at start (or from the registry), and adding
-  one is a restart or a registration. Discovery from the platform comes when the fleet is elastic, and failover of
+- **Engine replicas are a static list.** A model has a list of `replicas`, read at start (or from the registry), and adding
+  one is a restart or a registration; which one takes a request is [the replica choice](../inference/replicas.md), and the
+  in-flight slots are leases in Valkey ([why](../decisions/0001-slot-leases-in-shared-store.md)). Discovery from the platform comes when the fleet is elastic, and failover of
   a request to another replica would need a second lease ([Routing](../inference/routing.md)).
 - **There is no `GET /v1/embeddings`**, and the model list is the configuration plus what is registered, not a
   catalogue of every model an engine could serve.

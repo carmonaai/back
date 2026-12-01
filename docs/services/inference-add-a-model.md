@@ -5,9 +5,9 @@ relies on, and measure the numbers that cannot be guessed. This is a how-to for 
 key is in the [configuration reference](inference-configuration.md). A model registered in model-service while the service runs is not added this way (the registration is in [Model](model.md)); what
 inference-service reads from that list is in [Registered models](inference-registered-models.md).
 
-A model is an entry of `carmona.inference.models`: settings alone, no code, and nothing in the backend is named
+A model is an entry of `carmona.inference.models` ([why settings are enough](../decisions/0003-any-model-by-settings.md)): settings alone, no code, and nothing in the backend is named
 after or sized for one model. The backend reads no architecture, no weights and no `config.json`; it holds numbers
-and names. Which models an engine can load is the engine's question (the engine is vLLM, ADR 0002), and the
+and names. Which models an engine can load is the engine's question (the engine is vLLM, [ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)), and the
 backend adds no limit of its own to it. The Kimi K3.1-Pro entry, `carmona/kimi-k3.1-pro`, is the first worked
 example (entry 4 of `docker/models.example.yaml`), not a special case. Every key is described in the [configuration reference](inference-configuration.md);
 this is what to do with them together.
@@ -135,7 +135,7 @@ and stores them as null. gateway-service has no order to keep: its caps are sett
 
 ## Testing a large window against the simulator
 
-**Keeping the simulator with a large window.** The engine of the default stack is a simulator (`llm-d-inference-sim`, ADR 0002), and it takes request bodies
+**Keeping the simulator with a large window.** The engine of the default stack is a simulator (`llm-d-inference-sim`, [ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)), and it takes request bodies
 of up to 4 MB unless told otherwise: `--max-request-body-size-mb`, its own default, in MB of 1,048,576 bytes, which it accepts from 1 to 512 and refuses to
 start outside. The service takes `context-window` × 16 bytes of body, so any window over 262,144 tokens (262,144 × 16 = 4,194,304) lets through a body that the
 simulator closes the connection on before it answers; the service retries once, and the caller gets 503 `engine_unavailable`. A run against the simulator saw this with a body of 5 MiB on an

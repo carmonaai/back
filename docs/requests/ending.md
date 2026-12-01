@@ -202,9 +202,8 @@ log, the access log and a database dump for a canary string to prove it.
 - **A cancelled stream before the engine's first chunk is estimated**: it carries no usage, so its input is the
   body's bytes ÷ 4 (`Tracker`, marked there as a guess). vLLM sends continuous usage, so a stream that was cut
   after its first chunks is billed with the real counts.
-- **The usage event id is a random UUID minted as the request ends.** The plan describes a UUIDv7 minted at
-  admission; nothing in the pipeline depends on which of the two it is, so the difference is a note rather
-  than a bug.
+- **The usage event id is a random UUID minted as the request ends.** A time-ordered UUIDv7 minted at
+  admission was the other option; nothing in the pipeline depends on which of the two it is.
 - **The relay deletes before it acknowledges.** If a delete succeeds and the acknowledgement fails, the
   entry is gone and the claim will not find it — which is the intended direction of that trade, but it does
   mean the stream is not a replayable log.
