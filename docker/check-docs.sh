@@ -20,15 +20,15 @@ MODS=1
 for m in $mods; do [[ -f $API_DIR/$m/pom.xml ]] || MODS=0; done
 (( MODS )) || echo "modules not checked out: the checks that read module code are skipped"
 
-# words <n>: 0 to 59 in English, for a page that says "seventeen" and not "17"
+# words <n>: 0 to 59 in English, for a page that says "seventeen" and not "17"; from 60 up it gives the digits, so only the digits are looked for
 W=(zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen)
 T=(. . twenty thirty forty fifty)
-words() { local n=$1; if (( n < 20 )); then echo "${W[n]}"; elif (( n % 10 )); then echo "${T[n/10]}-${W[n%10]}"; else echo "${T[n/10]}"; fi; }
+words() { local n=$1; if (( n >= 60 )); then echo "$n"; elif (( n < 20 )); then echo "${W[n]}"; elif (( n % 10 )); then echo "${T[n/10]}-${W[n%10]}"; else echo "${T[n/10]}"; fi; }
 
-# said <page> <n> <noun> [before]: the page holds "<before><n> <noun>", the number in digits or in words, whatever case, over a line break or not
+# said <page> <n> <noun> [before]: the page holds "<before><n> <noun>", the number in digits or in words, whatever case, over a line break, an indent or not
 said() {
   local page=$1 n=$2 noun=$3 before=${4:-}
-  tr -d '\r' < "$page" | tr '\n' ' ' | grep -qiE "(^|[^a-z0-9-])$before($n|$(words "$n")) $noun" || fail "$page does not say \"$before$n $noun\" (the code has $n)"
+  tr -s '[:space:]' ' ' < "$page" | grep -qiE "(^|[^a-z0-9-])$before($n|$(words "$n")) $noun" || fail "$page does not say \"$before$n $noun\" (the code has $n)"
 }
 
 # row <page> <regex> <literal>...: the first line of the page that matches the regex (the row of a table) holds every literal

@@ -5,8 +5,7 @@ access token, and any member of the organization may read: the role does not mat
 organization's status. A caller who is not a member gets 404, the same as for an organization that does not
 exist, and that 404 comes before any check of your parameters.
 
-The routes answer `application/problem+json` (see the [overview](index.md#errors)). A 400 from the service's own checks (a value out of range, a rule broken) has the
-code `invalid_request`. A parameter that is missing or does not parse (a bad number or time in `limit`, `size`, `bucket`, `from` or `to`, on the summary, requests and window routes) is a 400 with `title` and `status` and no `code`. A service behind the one you called that did not answer is a bare 503.
+The routes answer `application/problem+json` (see the [overview](index.md#errors)). Every 400 has the code `invalid_request`: a value out of range, a rule broken, a parameter that does not parse (a bad number or time in `limit`, `size`, `bucket`, `from` or `to`) and a parameter the route needs and did not get (`from` on requests and window, `bucket` on window). The one exception is a missing `from` or `to` on the summary route: that is a 400 with `title` and `status` and no `code`. A service behind the one you called that did not answer is a bare 503.
 
 Variables used below: `G` the gateway, `TOKEN` an access token, `ORG` an organization id, `DEP` a deployment name.
 Times are ISO-8601 instants in UTC; money is in micro-BRL (1 BRL is 1,000,000).
@@ -83,7 +82,7 @@ The organization's deployments, ended ones included, newest first. `page` and `s
 curl -s "$G/organizations/$ORG/deployments" -H "Authorization: Bearer $TOKEN"
 ```
 
-200: an array of deployments. 400 `invalid_request` for a bad `page` or `size`.
+200: an array of deployments. 400 `invalid_request` for a `page` below 0, a `size` below 1, or a `page` or `size` that is not a number.
 
 ### GET /organizations/{org}/deployments/{name}
 
@@ -168,8 +167,8 @@ The deployment's numbers over a stretch of time, cut into buckets.
 | `to` | Optional; a future `to` is taken as now. The range is at least 300 seconds |
 | `bucket` | Required. Seconds: 60, 300, 900, 3600, 7200, 21600 or 86400. The range holds at most 120 buckets, counted from `from` (send a `from` on a boundary of your own clock) |
 
-A name the organization does not have is a window of zero counts, not a 404. A value out of range is 400
-`invalid_request`; a `bucket` or time that does not parse is a 400 with no `code`.
+A name the organization does not have is a window of zero counts, not a 404. A value out of range, a `bucket` or time that does not parse, and a missing `from` or `bucket` are all 400
+`invalid_request`.
 
 ```bash
 curl -s "$G/usage/organizations/$ORG/deployments/$DEP/window?from=2026-11-30T09:00:00Z&to=2026-11-30T10:00:00Z&bucket=300" \
@@ -196,7 +195,7 @@ is in no number. The Refused count is best effort: a 0 means none was recorded.
 
 | Status | `code` | Where |
 |---|---|---|
-| 400 | `invalid_request` | A value out of range or a rule broken on a usage or deployment read. A parameter that is missing or does not parse (`limit`, `size`, `bucket`, `from`, `to`) is also a 400, but with no `code` |
+| 400 | `invalid_request` | A value out of range, a rule broken, or a parameter that is missing or does not parse (`limit`, `size`, `bucket`, `from`, `to`) on a usage or deployment read. Only a missing `from` or `to` on the summary is a 400 with no `code` |
 | 404 | `deployment_not_found` | One deployment |
 | 404 | `request_not_found` | One request |
 | 503 | `read_timeout`, `server_busy` | The reads of a deployment's requests and window |

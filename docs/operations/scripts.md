@@ -49,7 +49,7 @@ timing report, enabled by `--enable-per-request-metrics`), and `tools/Dockerfile
 
 | File | Adds | Needs in `.env` | Notes |
 |---|---|---|---|
-| `compose.yaml` | the 17 services of the default stack, the one-shot `valkey-volume`, the profiled `engine-own` and `engine-lb` | the 7 base keys | the project is named `carmona` |
+| `compose.yaml` | the 20 services it defines: a plain `up` starts 18 and 17 stay running (`valkey-volume` is a one-shot that exits), and the profiled `engine-own` and `engine-lb` start only under their profile | the 7 base keys | the project is named `carmona` |
 | `compose.minio.yaml` | `minio-volume`, `minio`, `minio-init`; points batch-service at the bucket | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY` | `smoke.sh` needs it. The images are `pgsty/minio` and `pgsty/mc`, a community fork, because upstream's community edition was archived in April 2026 and removed from the registries. The console is not exposed. |
 | `compose.gpu.yaml` | `vllm`, with the model `carmona/qwen3-4b`; the simulator is switched off | `VLLM_API_KEY` | for a machine with an NVIDIA GPU. See [Running it locally](running.md#the-gpu-overlay). |
 | `compose.fleet.yaml` | two named simulators, `engine-a` and `engine-b`, and the health gate on | none | a drill stack with two replicas. Not with `compose.gpu.yaml`. |

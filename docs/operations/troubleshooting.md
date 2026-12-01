@@ -141,6 +141,12 @@ You set `FLEET=1` on a stack that was not started with `compose.fleet.yaml`. Sta
 
 ## The docs site
 
+### `check-docs.sh`: a line that starts with `FAIL:`
+
+The step "Check the docs agree with the code" of [the CI workflow](ci.md#the-docs-check) prints one line for each page and code that disagree, and exits 1. The line names the page and what was wanted, for example `FAIL: docs/operations/ci.md does not say "17 Maven modules" (the code has 17)`, `FAIL: docs/operations/configuration.md: the line of carmona.gateway.key-prefixes does not hold ...`, `FAIL: ... is in docker/prometheus/rules.yml and not in the table of docs/operations/alerts.md`, `FAIL: <page>:<line> links to <path>, which is not in the checkout` or `FAIL: <page> is not in the nav of mkdocs.yml`.
+
+A page and the code disagree, and the code is the one that is right. Open the page at that line and correct the number, the name or the link. If the code moved and the page is right (a constant renamed, a value now written another way), the line is `FAIL: cannot read <name>: the line it is read from has moved`: correct the line of `docker/check-docs.sh` that reads it. To see the same lines before you push, run `bash docker/check-docs.sh` from the root of `back`; set `API_DIR` to the folder of the modules to check the values read from module code too, or the script skips them and says so.
+
 ### The `docs` workflow fails at "Build"
 
 It runs `mkdocs build --strict`. Strict mode fails on a broken internal link, an unknown anchor, or a page missing from the

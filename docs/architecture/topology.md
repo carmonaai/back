@@ -136,14 +136,14 @@ appears to pass behind a service rather than through it. The edge to deployment-
 | Service | Schema | Holds | Reached by the gateway at |
 |---|---|---|---|
 | `gateway-service` | — | no data; it is the edge | — |
-| `auth-service` | `auth` | `api_key`, `session` | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/organizations/{id}/api-keys**` |
+| `auth-service` | `auth` | `api_key`, `session` | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/organizations/{organization}/api-keys/**` |
 | `account-service` | `accounts` | `account`, `account_token`, `terms_acceptance` | `/accounts/{id}`, `/accounts/{id}/export`, the public email endpoints |
 | `organization-service` | `organizations` | `organization`, `membership` | `/organizations`, `/organizations/{id}` |
-| `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model` | `/organizations/{organization}/deployments**` |
+| `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model` | `/organizations/{organization}/deployments/**` |
 | `model-service` | `models` | `model`, `model_clock` | none: four internal calls, no gateway route |
 | `usage-service` | `usage` | `usage_event` and `refused_request` (daily partitions, 90 days), `usage_window`, `usage_seal` | `/usage/organizations/{id}/summary`, and `/usage/organizations/{organization}/deployments/{name}/requests` and `/window` |
 | `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` | `/billing/organizations/{id}/balance` |
-| `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line` | `/v1/files**`, `/v1/batches**` |
+| `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line` | `/v1/files/**`, `/v1/batches/**` |
 | `inference-service` | — | nothing durable; usage goes to a Valkey stream | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` |
 
 Eight services hold a schema in one Postgres, created by Flyway and versioned by date. Where Hibernate is used

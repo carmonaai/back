@@ -62,6 +62,12 @@ breaks '25 alert rules' 's/^\( *- alert: ServiceDown\)/      - alert: ExtraAlert
 breaks '18 Maven modules' '$a [submodule "api/extra-service"]\n\tpath = api/extra-service\n\turl = https://github.com/carmonaai/extra-service.git' .gitmodules
 breaks '19 git submodules' '$a [submodule "extra"]\n\tpath = extra\n\turl = https://github.com/carmonaai/extra.git' .gitmodules
 breaks '21 services' 's/^  tools:/  extra-one:\n    image: x\n&/' docker/compose.yaml
+# a count phrase wrapped over a line break inside an indented block says the same
+cp "$work/docs/operations/ci.md" "$bak/ci.md"
+sed -i 's/ 17 Maven modules/ 17\n   Maven modules/' "$work/docs/operations/ci.md"
+cmp -s "$work/docs/operations/ci.md" "$bak/ci.md" && fail "the sed script wrapped nothing in docs/operations/ci.md"
+[[ $(run) == *SUCCESS* ]] || fail "a count wrapped over an indented line break failed: $(run)"
+cp "$bak/ci.md" "$work/docs/operations/ci.md"
 
 # d. The known values, read from the code and required on the page that states them.
 breaks 'prod `cmn_live_`' 's/prod `cmn_live_`/prod `cmn_prod_`/' docs/operations/configuration.md
