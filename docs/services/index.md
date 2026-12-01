@@ -116,7 +116,7 @@ or a log, and the JDBC-only services add `currentSchema` and a 5 s `statement_ti
 | `inference-service` | none | — | the OpenAI-compatible surface and the engines | [Inference](inference.md) |
 | `usage-service` | `usage` | 5 | what was consumed: events and the request record, refusal records, partitions, sealed windows, and a deployment's numbers | [Metering](metering.md) |
 | `billing-service` | `billing` | 3 | what it costs: prices, ledger, balance, credit flags | [Billing](billing.md) |
-| `batch-service` | `batch` | 3 | Files and the Batch API | Batch (its own page) |
+| `batch-service` | `batch` | 3 | Files and the Batch API | [Batch](batch.md) |
 
 A migration count is a fair proxy for how settled a service is: organization-service has one file because one
 table pair has been enough, while auth-service and billing-service each needed a second pass — to add key
@@ -149,13 +149,15 @@ first customer.
 
 ## What would change it
 
-- **A second replica of anything.** In-flight caps live in one JVM's memory (inference-service), the
-  gateway's local rate buckets are per-replica, and the erasure sweep assumes it may run anywhere. Shared
-  counters come before a second replica, not after.
+- **A second replica of anything.** The rate buckets and the in-flight leases live in Valkey and are shared,
+  so a second gateway or inference replica works. With Valkey down each inference replica admits its slots divided
+  by `carmona.inference.expected-replicas`, a setting someone has to keep true. The account retention sweep, the batch
+  workers and the batch finisher take rows with `FOR UPDATE SKIP LOCKED`, so replicas take different rows. The model
+  and deployment sweeps take no row lock: each replica asks organization-service and repeats an idempotent act.
 - **A second consumer of any event.** The usage relay is a Valkey stream, which carries one consumer
   comfortably. The moment a second service wants the same events, that stream becomes Kafka.
-- **Hosting decisions.** Batch files sit in Postgres `bytea` because there is no object storage yet; that
-  choice caps uploads at the gateway's 4 MB rather than OpenAI's 200 MB.
+- **The upload cap.** Batch files sit in object storage and are deleted after 7 days. The cap on one upload is 4 MB,
+  the gateway's body limit, rather than OpenAI's 200 MB; both numbers move together ([Batch](batch.md)).
 - **A shared database role.** The append-only ledger is enforced by database triggers, which hold for one
   role. Separate roles per service come with a shared database.
 
@@ -216,6 +218,18 @@ first customer.
     ---
 
     `billing-service`: prices, an append-only ledger, and the flag that turns the next request into a 402.
+
+-   **[Deployment](deployment.md)**
+
+    ---
+
+    `deployment-service`: an organization's serving units, the machines declared for them, and what each one loaded.
+
+-   **[Batch](batch.md)**
+
+    ---
+
+    `batch-service`: Files and the Batch API, held in object storage, claimed line by line, billed once, and hidden in production.
 
 -   **[Libraries](libraries.md)**
 
