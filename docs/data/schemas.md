@@ -89,35 +89,36 @@ would have done that checking — it stops well short of the second wall.</figca
 4. **It arrives** and resolves to a real organization, because the application wrote a real id.
 5. **The dotted path is the foreign key that would have made step 4 the database's problem** — it stops at the
    boundary, because a constraint across schemas would couple two services' migration histories.
-6. **The other five schemas** (`accounts`, `auth`, `billing`, `batch`, `models`) have the same shape: their
+6. **The other six schemas** (`accounts`, `auth`, `billing`, `batch`, `models`, `deployments`) have the same shape: their
    own tables, their own migrations, and ids from elsewhere that nothing constrains.
 
 ## What it is
 
 Eight schemas in one database, each created and migrated by the service that owns it. The schema name is the
 service's aggregate, plural. Two services have no schema at all — `inference-service` and `gateway-service` —
-because neither owns a durable fact: inference holds counters in memory and usage in a stream, and the gateway
-holds configuration and the access log.
+because neither owns a durable fact: inference holds slot leases and rate buckets in Valkey and usage in a stream,
+and the gateway holds configuration and the access log.
 
 ## One schema per service
 
 | Schema | Owning service | The tables that matter |
 |---|---|---|
-| `accounts` | account-service | `account`, `account_token` |
+| `accounts` | account-service | `account`, `account_token`, `terms_acceptance` |
 | `auth` | auth-service | `api_key`, `session` |
 | `organizations` | organization-service | `organization`, `membership` |
 | `models` | model-service | `model`, `model_clock` |
 | `usage` | usage-service | `usage_event`, `usage_window`, `usage_seal`, `refused_request` |
-| `billing` | billing-service | `price`, `ledger_entry`, `balance`, `billing_cursor` |
-| `batch` | batch-service | `file`, `batch`, `batch_line` |
+| `billing` | billing-service | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` |
+| `batch` | batch-service | `file` (metadata; the content is in an S3 bucket), `batch`, `batch_line` |
 | `deployments` | deployment-service | `deployment`, `machine`, `loaded_model` |
 
-`spring.flyway.schemas` and `hibernate.default_schema` in each service's `application.yaml` point at its own
-schema, and `spring.jpa.hibernate.ddl-auto` is `validate` everywhere: Hibernate checks its mapping against the
-migrated tables and never writes DDL, so a mismatch fails the service at startup rather than at the first
-request. The three services with plain JDBC work — usage, billing and batch — set `currentSchema` in the JDBC
-URL instead, so unqualified table names work, and cap every statement at 5 s with
-`options=-c statement_timeout=5000`.
+`spring.flyway.schemas` in each service's `application.yaml` points at its own schema. In the five services that
+use Hibernate (account, auth, deployment, model, organization) `hibernate.default_schema` does too, and
+`spring.jpa.hibernate.ddl-auto` is `validate`: Hibernate checks its mapping against the migrated tables and
+never writes DDL, so a mismatch fails the service at startup rather than at the first request. The three
+services with plain JDBC work — usage, billing and batch — set `currentSchema` in the JDBC URL instead, so
+unqualified table names work. All eight services cap every statement at 5 s with
+`options=-c statement_timeout=5000` in the JDBC URL.
 
 ## Migrations are date-versioned
 
@@ -176,7 +177,7 @@ this small; the migration's own `ponytail:` comment names the upgrade (each part
 
 A refusal is not in that table. `V2026.11.17.001__refused_request.sql` makes `refused_request`, keyed by
 `(request_id, started_at)` and partitioned by `started_at` with a default partition, as `usage_event` is, with one index,
-`refused_request_model_started (model, started_at DESC)`. It holds four ids, `http_status` and `error_code` (both `NOT NULL`),
+`refused_request_model_started (model, started_at DESC)`. It holds the request id, the organization, the API key and the model, `http_status` and `error_code` (both `NOT NULL`),
 `passed_on_ms` and `understood_ms` (null when the moment was never reached), `duration_ms`, and `received_at`. It has no
 `CHECK` either: the Java side leaves out a record that does not fit. `PartitionJob` makes and drops its partitions on the same
 schedule, in a transaction of its own. It is a new table, so its migration lifts no timeout.
@@ -190,6 +191,21 @@ connect, `stopped_at` null while it serves). A deployment row is never deleted o
 row, and because the key does not look at the state, its name stays taken. A second migration adds a partial unique index,
 `loaded_model_one_open_per_deployment`, so that at most one line of a deployment is open whatever the code above does. The
 columns that are the operator's own references (`registry_id`, `provider_machine_id`) are kept and never answered.
+
+## accounts: what outlives an account
+
+`terms_acceptance` (`V2026.10.14.001`) is the evidence that a holder accepted the terms or the privacy notice: the
+account id, the document (`terms` or `privacy`), its version, when and through which channel, unique on the first
+three. It is append-only, enforced by two triggers rather than by convention (the same pattern as billing's
+ledger), and it has no foreign key to `account` on purpose: erasing an account must not reach it. One column and two indexes of `V2026.10.15.001__retention.sql` serve the retention sweep: `account.created_at`, a partial index
+for accounts never verified (`account_never_verified`), and one on the expiry of a link. The sweep erases an account whose email was never
+verified after seven days, and expired links, and it never touches `terms_acceptance`.
+
+## billing: a charge with no price
+
+`unpriced_charge` (`V2026.10.08.001`) holds the tokens of a window the debit job could not price, because no price row covers
+the window's start for its model and mode: tokens only, no money, set aside so the billing cursor can move on, and billed once a price
+exists (`billed_at` marks the settled ones; the partial index `unpriced_charge_open` covers the open ones). [Money](money.md) says what the job does with it.
 
 ## batch_line uses the row lock itself as the lease
 
@@ -214,7 +230,8 @@ estimate.
 ## What the missing foreign keys cost
 
 Inside one schema the constraints are real: `account_token.account_id` cascades from `account`,
-`membership.organization_id` references `organization`, and `batch_line.batch_id` references `batch`. Across
+`membership.organization_id` references `organization`, `batch_line.batch_id` references `batch`, and `machine`
+and `loaded_model` reference `deployment`. Across
 schemas there is nothing — and in `auth` not even inside it: `api_key.organization_id` and
 `session.account_id` are plain strings, because both would point into another service's schema.
 
@@ -228,7 +245,7 @@ from the check. A `LEFT JOIN` would have silently reported nothing for exactly t
 ## Why it is like this
 
 **A schema per service, not a table prefix.** A prefix would have meant one schema and one migration history
-for ten services: a migration touching a table another team owns, and a `mvn verify` that fails for a reason
+for eight services: a migration touching a table another team owns, and a `mvn verify` that fails for a reason
 unrelated to the change. The schema boundary is cheap to create and impossible to cross by accident.
 
 **No cross-schema foreign keys.** A foreign key across schemas means the target service cannot rename or move
@@ -255,7 +272,8 @@ in tension: the seal job reads by `received_at` and needs the separate `usage_ev
 - [usage-service V2026.10.03.001](https://github.com/carmonaai/back/blob/main/api/usage-service/src/main/resources/db/migration/V2026.10.03.001__create_tables.sql)
   — the partitioned table, the default partition and the seal cursor's first value.
 - [batch-service V2026.10.03.001](https://github.com/carmonaai/back/blob/main/api/batch-service/src/main/resources/db/migration/V2026.10.03.001__create_tables.sql)
-  — `batch_line`, its partial index, and the `ponytail:` comment on storing content in Postgres.
+  — `batch_line` and its partial index. The same file's `ponytail:` comment on content in Postgres is out of date:
+`V2026.10.08.001__object_storage.sql` moved file content to the bucket.
 - [BatchRepository.java](https://github.com/carmonaai/back/blob/main/api/batch-service/src/main/java/ai/carmona/batch/BatchRepository.java)
   — the claim query, and the `FOR UPDATE SKIP LOCKED` used to delete and expire pending lines safely.
 - [refused_request migration](https://github.com/carmonaai/back/blob/main/api/usage-service/src/main/resources/db/migration/V2026.11.17.001__refused_request.sql)

@@ -3,7 +3,7 @@
 ## What it is
 
 One rule carries the whole trust model: **the gateway is the only component that decides who is calling**.
-It strips every inbound identity header and sets its own, so downstream services read `id-organization` and
+It strips a fixed list of inbound identity headers and sets its own, so downstream services read `id-organization` and
 never parse a token. Everything else on this page follows from that — the checks that run before any I/O,
 the three gates a `/v1` request passes, and the rules that keep prompts out of every place that is not the
 engine's own memory.
@@ -94,20 +94,25 @@ organization whose prepaid balance is spent. What reaches inference (step 4) car
 
 1. **The client sends `Bearer cmn_…`.** Before any authentication runs, `V1RequestFilter` refuses a
    `Transfer-Encoding` header or HTTP/1.0 (`400 unsupported_framing`), a query string containing `cmn_`,
-   `key` or `token` (`400 credentials_in_url`), a POST with no `Content-Length` (`411 length_required`) and
+   `key` or `token` in any letter case (`400 credentials_in_url`), a POST with no `Content-Length` (`411 length_required`) and
    a body over its cap (4 MB, or 32 MB for a chat completion; `413 request_too_large`).
-2. **The key is checked in three steps, cheapest first.** `ApiKeyFormat` matches
-   `cmn_(test_)?[0-9A-Za-z]{43}[0-9A-Za-z]{6}` and verifies a CRC32 of the body — no I/O. A malformed key
-   is a `401 invalid_api_key` that costs nothing but a regex.
+2. **The key is checked in three steps, cheapest first.** `ApiKeyFormat` wants one of the prefixes in
+   `carmona.gateway.key-prefixes` (`cmn_test_` and `cmn_live_` in development, only `cmn_live_` in
+   production), then 43 base62 characters, then 6 more that are the CRC32 of those 43 — no I/O. A malformed
+   key is a `401 invalid_api_key` that costs nothing but a regex.
 3. **A well-formed key is hashed and looked up.** SHA-256 → Valkey `apikey:{hash}`, 60 s TTL; a miss calls
    `GET /api-keys/{hash}` on auth-service and caches the answer, misses included, so garbage cannot hammer
-   it. Revoking a key deletes the entry, so revocation is immediate; expired and revoked are the same 401.
+   it. Revoking a key deletes the entry, so revocation is immediate; expired and revoked are the same 401. If
+   Valkey or auth-service is down, the answer is a 503, not a pass.
 4. **Credit is the last gate.** billing-service sets `no_credit:{org}` when `balance + credit_limit ≤ 0`, and
    the gateway turns the flag into `402 insufficient_balance` before the request is forwarded.
 5. **What is forwarded carries identity, not credentials.** `IdentityHeadersFilter` strips the client's
-   copy of `id-account`, `id-organization`, `id-api-key`, `tier`, `batch-line`, `Cookie` and every
-   `Forwarded`/`X-Forwarded-*`/`traceparent` header, then sets the identity headers from the principal, and
-   the route's `RemoveRequestHeader=Authorization` filter drops the key itself.
+   copy of seventeen named headers: `id-account`, `id-organization`, `id-api-key`, `tier`, `batch-line`,
+   `cookie`, `forwarded`, `x-forwarded-for`, `-host`, `-proto`, `-port` and `-prefix`, `traceparent`,
+   `tracestate`, `baggage`, `x-internal-token` and `gateway-held-ms` — a fixed list, not a pattern. It then
+   sets the identity headers from the principal, and the `/v1` routes' `RemoveRequestHeader=Authorization`
+   filter drops the key itself. The session cookie is the one exception: it is kept on `/auth/refresh` and
+   `/auth/logout` only.
 
 ## Sessions, cookies and CSRF
 
@@ -115,7 +120,9 @@ The console session is a rotating refresh cookie: `__Host-carmona-rt`, `HttpOnly
 `SameSite=Strict`, `Path=/`, holding `{id}.{secret}` where only the secret's SHA-256 is stored. Every
 refresh rotates it, and a cookie presented twice ends **every** copy of that session — that is the reuse
 detection, and the reason a stolen cookie has a short life. Idle limit 7 days, absolute 30 days, and logout
-expires the cookie.
+expires the cookie. Expired sessions are deleted by a nightly job. Public sign-up is closed by
+default: `POST /auth/register` answers `403 registration_closed` unless `carmona.gateway.registration-open` is
+true (compose sets it, because the smoke test registers through the gateway).
 
 Because the cookie exists, the four POST endpoints that touch it are guarded twice: `SameSite=Strict` keeps
 it off cross-site requests, and `OriginFilter` refuses a POST to `/auth/login`, `/auth/register`,
@@ -131,25 +138,28 @@ The rule is that logs, metrics, events, error bodies and caches carry **ids and 
 - `AccessLogFilter` writes one JSON line per request — `request_id`, `method`, `path` (never the query
   string), `status`, `duration_ms`, `client_ip`, `client_closed`, and the ids the gateway resolved. No
   headers, no bodies.
-- `Metrics` tags every meter with `model` and `tier` (plus `outcome` and `code`); "an organization, account,
-  API key, request id or prompt never becomes a tag — per-organization numbers live in usage data, where
-  they belong".
-- `UsageEvent` carries organization, API key, model, mode, tier, token counts, status, timestamps and
-  latencies. Never a prompt, an answer or an IP.
-- `OpenAiErrors` builds every message from fixed strings — "nothing from the request is echoed back, never
-  `e.getMessage()`" — and `ApiErrorHandler` logs only the exception *class*, because a message can quote
-  input.
+- inference-service's `Metrics` tags its meters with `model` and, where it applies, `tier`, `outcome`, `code`,
+  `mode` or `replica`; an account, API key, request id or prompt never becomes a tag, and per-organization
+  numbers live in usage data. The one way an organization id reaches a metric is inside the id of a model that
+  organization registered (`org-<organization id>/<name>`).
+- `UsageEvent` carries ids (event, request, organization, API key), model, mode, tier, token counts, status,
+  the moments of the request and the engine's own timings, the HTTP status, the error code and the finish
+  reason. Never a prompt, an answer or an IP.
+- the gateway's `OpenAiErrors` builds every message from fixed strings, with nothing from the request echoed
+  back and never `e.getMessage()`, and inference-service's `ApiErrorHandler` logs only the exception *class*,
+  because a message can quote input.
 - Nothing caches content: the only per-request cache is a keyed hash with a 60 s TTL.
 
 That rule is not left to review. `docker/smoke.sh` sends a random `CANARY-$RANDOM$RANDOM` through a sync
 prompt, a streamed prompt, a malformed body, an over-context body and a query string, then greps every
 container's logs, a full `pg_dumpall`, the gateway's access log file and Valkey's append-only file for the
-canary, `Bearer `, the live API key, `api_key=` and a password-reset token:
+canary, `Bearer `, the live API key, an engine key, `api_key=` and the value of a refresh cookie:
 
 ```bash
 leaks=$( { "${DC[@]}" logs --no-color 2>&1; "${DC[@]}" exec -T db sh -c 'pg_dumpall -U "$POSTGRES_USER"'; access_log; valkey_file; } \
-  | grep -acF -e "$canary" -e "Bearer " -e "$key2" -e "api_key=" -e "${keep#*=}" || true)
-[[ $leaks == 0 ]] || { echo "FAIL $leaks lines leak ..."; exit 1; }
+  | grep -acF -e "$canary" -e "Bearer " -e "$key2" -e "$engkey" -e "api_key=" -e "${keep#*=}" || true)
+[[ $leaks == 0 ]] && echo "ok   the canary ... are in no log" \
+  || { echo "FAIL $leaks lines leak the canary, a bearer header, a key or a query string"; note_fail; }
 ```
 
 The same run asserts that the request appears in the access log with its `organization_id` and that the
@@ -160,16 +170,26 @@ access log did **not** reach stdout.
 Brazil's Marco Civil da Internet (art. 15) requires connection records to be kept for six months, so the
 gateway keeps them for 184 days: logback rolls `access.log` daily into `/var/log/carmona`, gzipped, on its
 own appender that never writes to stdout. `AccessLogFilter` wraps the security chain, so refused requests
-are recorded too — that is the point of a connection log. `client_ip` is the TCP peer today; behind nginx it
-becomes the `X-Forwarded-For` value nginx sets.
+are recorded too — that is the point of a connection log; a client that hangs up first is recorded as 499.
+`client_ip` is the TCP peer unless the peer is in `carmona.gateway.trusted-proxies` (empty as shipped), in
+which case it is the last `X-Forwarded-For` entry, the one the nearest proxy wrote. Management paths are
+numbered but not recorded.
 
 Erasure is a chain of idempotent calls, not a cascade: `DELETE /accounts/{id}` calls organization-service to
 remove the account's memberships (which answers **409** while the account is the sole owner of an
 organization that is not closed), then auth-service to end every session, then deletes the account and its
 tokens. `GET /accounts/{id}/export` returns the account and every organization it belongs to, paged through
 100 at a time, and returns no password hash. Closing an organization is erasure by status: batch-service's
-sweep (every minute, 5 s in compose) deletes its files and ends its running batches, and the gateway stops
-its keys within the 60 s cache TTL.
+sweep (every minute, 5 s in compose) deletes its files and ends its running batches, and model-service and
+deployment-service retire its models and its deployments by sweeps of their own. Its API keys stop at once:
+organization-service asks auth-service to evict them from the cache before and after the commit, and answers
+`503 cache_eviction_failed` if it cannot; the 60 s TTL only bounds a failed eviction.
+
+Two rules follow from the same law. An account whose email was never verified is erased after seven days
+(`carmona.account.unverified-retention`, a daily sweep at 03:41 by default, which also deletes expired links).
+And the proof that a holder accepted the terms and the privacy notice — `accounts.terms_acceptance`: document,
+version, time and channel — is append-only by trigger, has no foreign key to the account on purpose so that
+erasure does not reach it, and is part of the export.
 
 ## The engine keys of registered models
 
@@ -191,8 +211,7 @@ key.
 
 - **Identity as a header, set once.** The alternative — every service verifying the JWT itself — needs the
   public key in every service and repeats the check in every service a request fans out to. The cost is that
-  the gateway is a single point of trust, which is why it is the most heavily tested module here and why the
-  strip list is a constant a reviewer can read.
+  the gateway is a single point of trust, which is why the strip list is a constant a reviewer can read.
 - **Cheapest check first.** A regex and a CRC32 before a cache read, a cache read before a network call, a
   token count before a database query. Garbage never becomes load.
 - **402 rather than OpenAI's 429 `insufficient_quota`**, "because SDKs retry 429s, and retrying can't add
@@ -203,10 +222,10 @@ key.
 ## What would change it
 
 The access log is a file in a volume with no access control of its own; production ships it to a system with
-restricted access, and that is unwritten. Password resets have a per-IP throttle but **no per-email one**, so
-a distributed attacker can still spam one mailbox. There is no DPA gate, no CSAM reporting flow and no
+restricted access, and that is unwritten. Password resets have a per-IP throttle (the anonymous bucket) and a
+per-account one (three links an hour), so a distributed attacker cannot spam one mailbox past three. There is no DPA gate, no CSAM reporting flow and no
 second factor. TLS in transit is a deployment concern that is not configured anywhere in this repository —
-nginx terminates it, and nginx is not built. Every one of those is listed in
+the edge proxy terminates it (Caddy is the design), and it is not built. Every one of those is listed in
 [known gaps](../reference/gaps.md); the LGPD working rules themselves are in
 `.claude/skills/carmona-architecture/SKILL.md` and are marked "confirm with legal/DPO".
 

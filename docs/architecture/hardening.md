@@ -4,7 +4,7 @@
 
 The project's architecture follows a course reference, with six rules that **win wherever they conflict with
 it**: Argon2id instead of a bare hash, RS256 with a locally verified JWKS instead of a symmetric token
-checked on every request, a timeout plus a breaker plus a bulkhead on every outbound call, paged
+checked on every request, a timeout plus a breaker plus a bulkhead on every service-to-service call, paged
 collections with a maximum, pinned and non-root containers, and a management port that is never published
 and never routed. This page is the concrete evidence for each one, in the order a request meets them; a seventh rule, the shared secret of the internal endpoints, is the last section.
 
@@ -75,14 +75,16 @@ never reaches.</figcaption>
 2. **A password is checked by Argon2id, in account-service only**; no `Out` record carries the hash.
 3. **A token is an RS256 JWT, verified at the gateway** against a cached JWKS, with no per-request call to
    auth-service and no shared secret that could sign one.
-4. **Every outbound call has a timeout, a breaker and a bulkhead**, so a slow peer is refused, not queued.
-5. **A collection is paged with a maximum**: `page`/`size`, default 20, ceiling 100 per service.
+4. **Every service-to-service call has a timeout, a breaker and a bulkhead**, so a slow peer is refused, not
+   queued. The engine call has a timeout, a bounded pool and the replica gate instead.
+5. **A collection is paged with a maximum**: `page`/`size`, default 20, ceiling 100 in each service that pages a list.
 6. **Actuator and Prometheus answer on port 8081**, unpublished by any container and unrouted by the gateway.
 
 ## 1 · The container (override 5)
 
-Every service's Dockerfile is the same 17 lines: a build stage and a runtime stage from the *same*
-digest-pinned base, a layered jar extraction, and an unprivileged `USER`.
+Every service's Dockerfile is the same 17 lines (the gateway's has one more: the directory of the access
+log): a build stage and a runtime stage from the *same* digest-pinned base, a layered jar extraction, and an
+unprivileged `USER`.
 
 ```dockerfile
 FROM eclipse-temurin:25-jre-noble@sha256:398f810215757dc1926390014272579fb0e57c41ef1c8aa4f64ae761613a168b
@@ -90,11 +92,12 @@ RUN useradd --system --uid 10001 app
 USER app
 ```
 
-Compose pins every third-party image the same way (`postgres:17.11-bookworm`, `valkey/valkey:9.0.6`,
-`vllm/vllm-openai:v0.30.0`, `prom/prometheus:v3.15.0`), and readiness is a real check: bash opens a socket to
+Compose pins every image it pulls by digest the same way (`postgres:17.11-bookworm`, `valkey/valkey:9.0.6`,
+`vllm/vllm-openai:v0.30.0` in the GPU overlay, `prom/prometheus:v3.15.0`). The one image it does not pull is
+the simulator engine, which is built locally and never pulled. Readiness is a real check: bash opens a socket to
 `127.0.0.1:8081` and greps `/actuator/health/readiness` for `UP`, because the JRE image has no `curl`.
-**The Kubernetes half of this override is not built** — no manifest exists, and `requests`/`limits` are only
-`mem_limit` and `cpus` on Prometheus and Grafana in compose.
+**The Kubernetes half of this override is not built** — no manifest exists, and the only resource limits are
+`mem_limit` on the engines, the replica picker, the tools container, Prometheus and Grafana in compose (and `cpus` on the last two).
 
 ## 2 · Passwords: Argon2id (override 1)
 
@@ -120,12 +123,14 @@ are ids only — issuer `ai.carmona`, subject = the account id.
 
 ```java
 NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwksUri)   // http://auth:8080/auth/jwks
-    .webClient(auth).build();
+    .webClient(pooledClient(replicas, "jwks", JWKS_CONNECTIONS, jwksUri)).build();
 decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer("ai.carmona"));
 ```
 
-Nimbus caches the JWKS, so the fetch happens on a cold start rather than per request, and the `webClient` it
-reuses has a 1 s connect and a 2 s response timeout. This override names its reference: HS256 with an
+Nimbus caches the JWKS, so the fetch happens on a cold start, about every five minutes and on an unknown key
+id, never per request. The `webClient` it uses is the gateway's own pooled client with a pool of two
+connections (so a flood of unknown API keys cannot starve it), a 1 s connect timeout and a 2 s response
+timeout. This override names its reference: HS256 with an
 `/auth/solve` call per request makes auth-service a hard dependency of every request, and a shared secret
 makes every service able to mint tokens. The ceiling is one signing key — rotating it means publishing old
 and new until the oldest live token expires, at most 15 minutes (`ponytail:` in `JwtService`).
@@ -136,10 +141,12 @@ Feign clients carry explicit timeouts, per dependency, in the service that owns 
 
 | Service | Client | connect | read |
 |---|---|---|---|
-| every service with a Feign client: `account`, `auth`, `usage`, `billing`, `batch`, `model` | each of its dependencies (`organization-service` has none) | 1000 ms | 3000 ms |
-| `gateway-service` | `auth` (WebClient) | 1000 ms | 2000 ms |
-| `inference-service` | engine (WebClient) | 1000 ms | 30 s first token, 30 s idle, 600 s whole |
+| every service with a Feign client: `account`, `auth`, `usage`, `billing`, `batch`, `model`, `organization` (three clients), `deployment` (to `organization`) | each of its dependencies | 1000 ms | 3000 ms |
+| `deployment-service` | `model-service` | 1000 ms | 5000 ms |
+| `gateway-service` | `auth` (WebClient, 32 connections; the JWKS fetch has 2) | 1000 ms | 2000 ms |
+| `inference-service` | engine (WebClient) | 1000 ms | 30 s to the first event (a per-model prefill allowance is optional), 30 s between events, 600 s for a non-streamed answer; a stream has no total cap |
 | `inference-service` | `model-service` (WebClient), the list of registered models | 1000 ms | 5 s a page, 30 s a whole read, 2 s for the first read at start |
+| `inference-service` | Valkey | 1000 ms | 500 ms a command |
 
 ```yaml
 resilience4j:
@@ -160,19 +167,21 @@ thread so a Feign error reaches the code that knows how to read it. Retries exis
 to repeat: [IdempotentRetryer.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/IdempotentRetryer.java)
 retries **GETs only**, three attempts in total, backoff with full jitter. The gateway adds a breaker and a
 bulkhead per `/v1` route — [resilience](resilience.md) has the numbers and the routes that have neither.
+inference-service has no Resilience4j at all: its outbound calls rely on the timeouts above, a bounded
+connection pool and the replica gate.
 
 ## 5 · Collections are paged, with a maximum (override 4)
 
 The read is `accountRepository.findAll(PageRequest.of(page, Math.min(size, MAX_PAGE_SIZE), Sort.by("id")))`.
-`MAX_PAGE_SIZE` is 100 in each of the three services that answers a list. `GET /accounts`,
-`GET /organizations` and `GET /organizations/{id}/api-keys` all take `page` (default 0) and `size` (default
-20), a negative page or a size below 1 is refused rather than defaulted, and the export pages *through*
+`MAX_PAGE_SIZE` is 100 in five services that answer a list: account, auth, deployment, model and
+organization. A sixth, usage-service, caps its deployment request list at 100 too (`MAX_PAGE`, default size 25). `GET /accounts`, `GET /organizations` and `GET /organizations/{id}/api-keys` all take `page`
+(default 0) and `size` (default 20; model-service's list of registered models defaults to 100), a negative page or a size below 1 is refused rather than defaulted, and the export pages *through*
 organization-service 100 at a time instead of asking for everything.
 
 Two shapes are deliberately not paged, and both say why in the code: `GET /billing/prices` returns the whole
 price history — append-only, one row per price change — and `GET /usage/organizations/{id}/summary` caps its
-answer with `limit` (1–100 groups, at most 31 days), because a silently truncated summary is worse than a
-400.
+answer with `limit` (default 50, 1–100 groups, and more only when grouped by hour; a range of at most 31
+days), because a silently truncated summary is worse than a 400.
 
 ## 6 · Management on 8081, never published and never routed (override 6)
 
@@ -180,49 +189,53 @@ answer with `limit` (1–100 groups, at most 31 days), because a silently trunca
 management:
   server: { port: 8081 }            # never published, never routed; the comment is in all ten services
   endpoint: { health: { probes: { enabled: true } } }
-  endpoints: { web: { exposure: { include: health,prometheus,reconcile } } }   # reconcile: inference, billing
+  endpoints: { web: { exposure: { include: health,prometheus } } }   # billing adds reconcile; inference adds reconcile,drain
 ```
 
-Compose publishes one port — `8080:8080` on the gateway — and no route in the gateway's predicate list
+Compose publishes one port — `${GATEWAY_PORTS:-127.0.0.1:8080:8080}` on the gateway, bound to loopback — and no route in the gateway's predicate list
 matches an `/actuator` path, so `curl http://gateway:8080/actuator/prometheus` finds no route at all: those
 endpoints answer on `:8081` and nowhere else. Prometheus scrapes `:8081/actuator/prometheus` over the internal
-network, including the engine's own `/metrics`, and `AccessLogFilter` skips `/actuator/` so health probes
-never fill the access log.
+network (finding every replica of the gateway and inference by DNS), plus the engine's own `/metrics`, and
+`AccessLogFilter` skips `/actuator/` so health probes never fill the access log.
 
 ## 7 · Internal endpoints carry a shared secret (override 7)
 
 The calls that mint credit, change a tier or a status, create verified accounts, end sessions, evict key caches or register a model
-are internal: no gateway route reaches them and the network is split, and each is also marked `@InternalToken.Required`. It answers
+are internal: no gateway route reaches them, and each is also marked `@InternalToken.Required`. It answers
 401, before the body is read, unless the request carries exactly one `X-Internal-Token` header equal to the secret in the file named
 by `carmona.internal.token-file` (`/run/secrets/internal_token`, one line `X-Internal-Token: <64 hex>`, read at start; the service
 does not start without it and there is no switch to turn the check off). The gateway never holds the file and strips the header from
 every inbound request; a Feign client adds it only toward a service that guards an endpoint. The secret is a second lock behind "no
-gateway route" and the network split, not a replacement for them.
+gateway route", not a replacement for it. The compose network is one network, `internal`; a split into three is
+designed and not built.
 
-The services that guard endpoints are account-service, auth-service, billing-service, organization-service and, since the model
-registry, model-service (all four of its calls: register, retire, read one, and the list inference-service follows). inference-service
+Six services guard endpoints: account-service, auth-service, billing-service, organization-service, deployment-service (the
+create, the engine connect or replace, the stop and the end; its two reads are open behind the gateway's membership check) and,
+since the model registry, model-service (all four of its calls: register, retire, read one, and the list inference-service follows).
+Usage-service and inference-service guard none. inference-service
 holds the same file as a client only: it sends the header on its one internal call, the read of the registered models, and on no
 other client. `docker/init-secrets.sh` creates the file once, and the `tools` container mounts it so that `curl -H
 @/run/secrets/internal_token` sends it without the value on a command line ([Running it locally](../operations/running.md)). Each
-guarded service has a test that lists the exact `METHOD path` pairs that carry the mark, so a new internal endpoint is open until it
-is marked and the test fails until somebody says which.
+guarded service has an integration test that lists the exact set of handler methods that carry the mark, so a new endpoint is open
+until it is marked and the test fails until somebody says which.
 
 ## Why it is like this
 
 - **The overrides exist because the reference is a teaching architecture.** Unsalted SHA-256, HS256 with a
   per-request `/auth/solve` and `/<service>/actuator` routed through the gateway are all fine in a classroom
   and all wrong in front of customers. Naming the replacement keeps a reviewer from "fixing" the code back.
-- **Timeouts are per dependency, not global.** Console routes hold 15 s, `/v1` holds 660 s because it waits
+- **Timeouts are per dependency, not global.** Console routes hold 15 s (the deployment request log 30 s), batch 60 s, `/v1` chat 660 s because it waits
   for a stream to *start*, and a Feign call to organization-service holds 3 s.
 - **A 4xx is not a failure, and a maximum size is a control.** A 404 from organization-service must not count
   toward opening a breaker, and an unbounded read of `/accounts` is a denial of service with extra steps.
 
 ## What would change it
 
-The breaker and bulkhead numbers are Java constants in `ResilienceConfiguration`, not properties, on purpose
+The gateway's breaker numbers are Java constants in `ResilienceConfiguration`, not properties, on purpose
 — "a prefix nothing validates is a silent misconfiguration waiting to happen" — so changing them is a code
-change with a test. The page ceiling is the same 100 written in three services; a shared constant belongs in
-a library the day a fourth needs it. The K8s manifest, tracing and an Alertmanager destination are unbuilt:
+change with a test. The services' own breaker and bulkhead settings are in each `application.yaml`. The page
+ceiling is the same 100 written in six services; a shared constant would belong in
+a library, and none exists yet. The K8s manifest, tracing and an Alertmanager destination are unbuilt:
 [known gaps](../reference/gaps.md) tracks them.
 
 ## Where to look
