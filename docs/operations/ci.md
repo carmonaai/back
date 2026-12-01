@@ -88,7 +88,7 @@ never the other way round, so a change in the code that leaves a page behind fai
 2. every alert of `docker/prometheus/rules.yml` is a row and a heading of [Alerts](alerts.md), and every row names a rule;
 3. the counts (modules, services, libraries, compose services, alerts, groups, recording rules) are the ones the code has, on the pages that state them, in digits or in words;
 4. a short list of values that were wrong once, each read from the code and required on the row that states it: the key prefixes, the batch file retention, the two body caps of the gateway, its rate limits, the requests per minute and the calls in flight of each tier, and the `Retry-After` of its refusals;
-5. every page of `docs/` except `docs/internals/` is in the `nav` of `mkdocs.yml`, and the nav is well formed.
+5. every page of `docs/` except `docs/internals/` is in the `nav` of `mkdocs.yml`.
 
 The modules are private. In the `ci` workflow they are checked out and everything runs. In the `docs` workflow they are not, so the script prints
 `modules not checked out: the checks that read module code are skipped` and runs the rest: the links outside `api/`, the alerts, the counts and the

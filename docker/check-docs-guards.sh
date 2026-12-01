@@ -40,9 +40,10 @@ breaks 'docs/no-such-folder' '$a [x](https://github.com/carmonaai/back/tree/main
 breaks 'api/gateway-service/src/main/java/Nope.java' '$a [x](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/Nope.java#L3-L9)' docs/index.md
 # a link to another repository, or to a module that is not checked out, is not this check's business
 cp "$work/docs/index.md" "$bak/index.md"
-echo '[x](https://github.com/carmonaai/gateway-service/blob/main/no/such/file.java) [y](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/Nope.java)' >> "$work/docs/index.md"
+echo '[x](https://github.com/carmonaai/gateway-service/blob/main/no/such/file.java) [y](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/Nope.java) [z](https://github.com/carmonaai/back/tree/main/)' >> "$work/docs/index.md"
 [[ $(run) == *"FAIL: "*"Nope.java"* ]] || fail "a link into a module that is checked out was not checked"
 [[ $(run) != *"FAIL: "*"no/such/file.java"* ]] || fail "a link into another repository was checked"
+[[ $(run) != *"bad array subscript"* ]] || fail "a link to the root of the repository broke the check"
 cp "$bak/index.md" "$work/docs/index.md"
 
 # b. The alert rules and the alerts page.
@@ -72,6 +73,12 @@ breaks '`8MB`' 's/max-size: 4MB/max-size: 8MB/' $G/application.yaml
 breaks '`32MB`' 's/`32MB`/`64MB`/' docs/operations/configuration.md
 breaks 'tiers.standard' 's/requests-per-minute: 300,/requests-per-minute: 400,/' api/inference-service/src/main/resources/application.yaml
 breaks 'tiers.enterprise' 's/16 in flight/8 in flight/' docs/operations/configuration-inference.md
+# a value written with a thousands comma or a space before its unit says the same
+sed -i 's/3000 requests/3,000 requests/' "$work/docs/operations/configuration-inference.md"
+sed -i 's/burst 6000/burst 6,000/; s/`4MB` | Largest/`4 MB` | Largest/' "$work/docs/operations/configuration.md"
+[[ $(run) == *SUCCESS* ]] || fail "3,000 or 6,000 or 4 MB failed for its form: $(run)"
+sed -i 's/3,000 requests/3000 requests/' "$work/docs/operations/configuration-inference.md"
+sed -i 's/burst 6,000/burst 6000/; s/`4 MB` | Largest/`4MB` | Largest/' "$work/docs/operations/configuration.md"
 breaks 'Retry-After: 6' 's/DEFAULT_RETRY_SECONDS = 5;/DEFAULT_RETRY_SECONDS = 6;/' api/gateway-service/src/main/java/ai/carmona/gateway/OpenAiErrors.java
 breaks 'Retry-After: 31' 's/UPSTREAM_RETRY_SECONDS = 30;/UPSTREAM_RETRY_SECONDS = 31;/' api/gateway-service/src/main/java/ai/carmona/gateway/OpenAiErrors.java
 breaks 'Retry-After: 2' 's/CAPACITY_RETRY_SECONDS = 1;/CAPACITY_RETRY_SECONDS = 2;/' api/gateway-service/src/main/java/ai/carmona/gateway/OpenAiErrors.java
@@ -88,7 +95,6 @@ rm "$work/docs/internals/orphan.md"
 breaks 'docs/operations/alerts.md' '/operations\/alerts\.md$/d' mkdocs.yml
 breaks 'nav:' '$a nav:' mkdocs.yml
 breaks '2 nav: keys' 's/^nav:$/nav:\rnav:/' mkdocs.yml   # a lone CR ends a line for yaml too: the old nav of a bad merge
-breaks 'malformed nav line' 's/- Home: index.md/- Home: index/' mkdocs.yml
 
 # no modules, no module checks, and a line that says so: a run that cannot read the code must not look like one that did
 rm -rf "$work/api" && mkdir "$work/api"

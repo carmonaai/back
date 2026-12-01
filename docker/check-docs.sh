@@ -37,6 +37,7 @@ row() {
   lab=${re//\\/}; lab=${lab#^}   # the regex without its backslashes and its anchor, to be read
   line=$(tr -d '\r' < "$page" | grep -E -- "$re" | head -1 || true)
   [[ -n $line ]] || { fail "$page has no line that matches $re"; return 0; }
+  line=$(sed -E ':a;s/([0-9]),([0-9])/\1\2/;ta;s/([0-9]) (MB|GB|KB)/\1\2/g' <<< "$line")   # 3,000 and 4 MB say what 3000 and 4MB say
   for lit in "$@"; do [[ $line == *"$lit"* ]] || fail "$page: the line of $lab does not hold $lit"; done
 }
 
@@ -60,6 +61,7 @@ check_links() {
     IFS=: read -r f ln url <<< "$line"
     p=${url#*/main/}
     p=$(sed -E 's#[.,;:/]+$##' <<< "$p")
+    [[ -n $p ]] || continue   # a link to the root of the repository
     [[ -n ${seen[$p]:-} ]] && continue
     seen[$p]=1
     target=$p
@@ -162,13 +164,11 @@ check_values() {
   ok "values: key prefixes, batch retention, body caps, rate limits, tiers and Retry-After read from the code and found on their pages"
 }
 
-# e. The nav of mkdocs.yml: one nav key, every line of it a page or a group, and every page of docs/ except docs/internals/ in it.
+# e. The nav of mkdocs.yml: one nav key (mkdocs --strict reads the rest), and every page of docs/ except docs/internals/ in it.
 check_nav() {
-  local f rel nav n=0 odd
+  local f rel nav n=0
   nav=$(tr '\r' '\n' < mkdocs.yml)   # a lone CR ends a line for yaml too
   (( $(grep -c '^nav:' <<< "$nav") == 1 )) || fail "mkdocs.yml has $(grep -c '^nav:' <<< "$nav") nav: keys, expected one"
-  odd=$(sed -n '/^nav:/,$p' <<< "$nav" | sed '1d' | grep -vE '^[[:space:]]*(#.*)?$' | grep -vE '^ +- ([^:]+: *)?[^: ]+\.md$' | grep -vE '^ +- [^:]+:$' || true)
-  [[ -z $odd ]] || fail "mkdocs.yml has a malformed nav line (not a page, not a group): $(head -1 <<< "$odd")"
   while IFS= read -r f; do
     rel=${f#docs/}; n=$((n + 1))
     grep -qE "[ :]${rel//./\\.}\$" <<< "$nav" || fail "$f is not in the nav of mkdocs.yml"
