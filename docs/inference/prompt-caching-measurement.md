@@ -4,9 +4,9 @@ This page is the open half of [Prompt caching](prompt-caching.md). That page giv
 customer. Here are the probes that will say how the cache behaves on the engine the platform runs, and the arithmetic
 of what a hit ratio is worth. Until the probes have run, the claims marked `[UNVERIFIED]` there stay marked.
 
-## What Day A settles
+## What the first measured run settles
 
-Day A is the first measured day on a real GPU engine, run from the runbook in `bench/`. Three probes run in the
+The first measured run is the first one on a real GPU engine, run from the runbook in `bench/`. Three probes run in the
 step where prefix caching is on, and each prints a verdict.
 
 | Probe | Verdict | What changes on the layout page |
@@ -36,7 +36,7 @@ else.
 | 0.9 | 10% | 10x |
 | 0.97 | 3% | 33x |
 
-**This is an upper bound from prefill alone, pending Day A.** The hit ratios are unmeasured on this engine, and
+**This is an upper bound from prefill alone, pending the first measured run.** The hit ratios are unmeasured on this engine, and
 if the cache does not work on this model the ratio is 0 and the first row applies. The table also leaves out
 the limits that bite first in the top rows: peak simultaneity, cold-start bursts, the time decode takes, and
 above all the cache's own memory, which holds only a limited number of long prefixes at once. Past that number

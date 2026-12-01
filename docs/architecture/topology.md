@@ -169,7 +169,7 @@ Valkey holds things that expire or are rebuilt, on purpose. Every key has one wr
 
 `docker/compose.yaml` defines twenty services. A plain `up` starts eighteen of them (seventeen stay running:
 `valkey-volume` is a one-shot that fixes the ownership of Valkey's data directory). Two more start only under
-a profile, and four overlay files change the set.
+a profile, and four overlay files change the set. The tutorial's command adds the MinIO overlay (three more containers, two of them one-shots that exit), so it ends with eighteen running: the seventeen and MinIO.
 
 | Container | Image or build | Notes |
 |---|---|---|
@@ -191,7 +191,7 @@ else.
 
 Compose wires readiness, not just startup: the healthcheck of each of the ten Java services opens a socket to its own
 management port and greps `/actuator/health/readiness` for `UP`, so `service_healthy` means "answering". The other
-containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/health`, `promtool`).
+containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/health` where the engine has a shell, `promtool`). That probe exists in `compose.gpu.yaml` (the `vllm` container) and on `engine-lb` (the fleet profile's nginx); the simulator service `engine` has none, because its image has no shell, so `service_healthy` is not a promise about it and inference-service starts as soon as the engine container has started.
 
 ## The direction every dependency points
 
@@ -237,9 +237,8 @@ cycle costs.
 
 An edge proxy in front of gateway replicas (Caddy is the design), a network split in three, and Kubernetes
 with a Deployment per service are design only and are not built ([what is not built](../reference/not-built.md)). A second replica of the gateway or of inference-service already works: the flood brake,
-the key cache, the credit flag and the in-flight slot leases are in Valkey. What stays in one JVM's memory is
-the gateway's route bulkhead permits and fallback buckets, and inference-service's virtual token counters and
-replica health opinion. [Known gaps](../reference/gaps.md) has them.
+the key cache, the credit flag and the in-flight slot leases are in Valkey. What stays in one JVM's memory is,
+in the gateway, the route bulkhead permits, the count of uploads arriving per organization and route, and the local buckets that take over when Valkey is down; and, in inference-service, the virtual in-flight token counters, the leases that JVM holds, its reading of each replica's health, drain state and token budget, the memory budget for request bodies, and the readings the reconciler compares. [Known gaps](../reference/gaps.md) has them.
 
 ## Where to look
 

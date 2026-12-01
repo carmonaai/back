@@ -1,5 +1,7 @@
 # Alerts
 
+**On this page:** a table of all 24 rules, then one section for each group (is it up, is it fast enough, is the money right, the lease cache, the engine replicas, registered models, the request guard, refusal records, the prompt cache) with what to look at and the fix. It is long on purpose: other pages link to its rule headings.
+
 Prometheus evaluates 24 alert rules in `docker/prometheus/rules.yml`. This page is the reference for them: a table of every
 rule, then one entry for each saying what it means, what to look at first, the usual cause and the fix. The metrics the
 rules read are listed in the [Metrics reference](metrics.md), and how they are collected is on [Observability](observability.md).

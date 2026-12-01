@@ -180,7 +180,7 @@ The numbers above are ids: a row that closed keeps its number and leaves the lis
 | # | What the row said | What the code does now |
 |---|---|---|
 | 5 | One engine endpoint per model, no replica routing | A model can list `replicas` (`InferenceProperties.Model`); `lease-take.lua` takes a slot on the replica with room, picked from two random candidates, and a replica that fails its health checks is taken out ([Inference](../services/inference.md)) |
-| 6 | In-flight caps live in one JVM's memory | They are slot leases in Valkey, sorted sets `lease:{model}:…` taken, renewed and released by four Lua scripts, with a `lease-ttl` of 30 s; only the virtual token counters stay in memory ([ADR 0001](../decisions/0001-slot-leases-in-shared-store.md)) |
+| 6 | In-flight caps live in one JVM's memory | They are slot leases in Valkey, sorted sets `lease:{model}:…` taken, renewed and released by four Lua scripts, with a `lease-ttl` of 30 s; what stays in each JVM's memory is a working copy (the virtual in-flight token counters and the leases that JVM holds), not the cap itself ([ADR 0001](../decisions/0001-slot-leases-in-shared-store.md)) |
 | 11 | Password-reset mail has no per-email throttle | At most 3 unspent reset links per account in one hour; the next request mails nothing and answers the same (`AccountService`, `MAX_RESETS`) |
 | 15 | Three revenue panels have no metric behind them | `UsageGauges` publishes `carmona_usage_seal_lag_seconds`; `BillingGauges` publishes `carmona_billing_debit_lag_seconds` and `carmona_billing_no_credit_organizations` |
 | 20 | The engine gauges refresh once an hour | inference-service scrapes its replicas' `/metrics` every 5 s (`scrape-every`) |

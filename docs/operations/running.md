@@ -32,7 +32,7 @@ ENGINE=vllm bash smoke.sh
 The MinIO overlay stays in the command because `smoke.sh` always uses it for its batch section, and with `ENGINE=vllm` it adds
 `compose.gpu.yaml` to every compose call itself. `VLLM_API_KEY` must be in `docker/.env`. `compose.gpu.yaml` adds a `vllm` service serving `cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit` (Qwen3-4B-Instruct-2507 in 4-bit AWQ,
 revision pinned) as `carmona/qwen3-4b`, and points inference-service at it as the only model (the first entry of its model list).
-The file sizes the engine for a small card, and a comment on each flag says why:
+The file sizes the engine for a small card, and the comment block above the command in the file explains most of the flags (the memory fraction, the cache type, the queue cap, the shutdown timeout, the scheduling policy), not each one:
 `--max-model-len 4096 --max-num-seqs 4 --max-num-queued-reqs 6 --shutdown-timeout 600 --kv-cache-dtype fp8
 --gpu-memory-utilization 0.78 --scheduling-policy priority --enable-prompt-tokens-details --enable-per-request-metrics
 --enable-auto-tool-choice --tool-call-parser hermes`. The queue cap is 6: vLLM counts running plus waiting against it, so it
@@ -231,8 +231,8 @@ forgetting one is a startup error with a readable message rather than a service 
 
 ## Where to look
 
-- [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 17 services of the default
-  stack, the shared `x-readiness` health check, and every `depends_on` condition.
+- [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 20 services (18 start by default, 17 stay
+  running), the shared `x-readiness` health check, and every `depends_on` condition.
 - [.env.example](https://github.com/carmonaai/back/blob/main/docker/.env.example) — every variable name, with the
   `openssl` command for each secret.
 - [compose.gpu.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.gpu.yaml) — the vLLM service

@@ -157,8 +157,9 @@ somewhere to go, because everything below it stops being admitted before enterpr
 trial traffic is served only in the model's quiet moments, which is exactly what a trial tier is for.
 
 **`C` is a measurement, not a decision.** It is the highest concurrency that kept goodput at 100% on this GPU,
-and the comment in `application-gpu.yaml` says so. Reading it off a spec sheet — "6 GB, so six requests" —
-would have produced a number that makes the eighth request wait four seconds for a token.
+and the comment in `application-gpu.yaml` says so. Reading it off a spec sheet would give a number that the engine may not sustain. As an example with round numbers, not a
+measurement: a card with 8 GB "so eight requests" could be set to 8, while goodput holds at 100% only up to 4, and
+every request above 4 waits for its first token.
 
 **`q` is headroom, not a queue we run.** `queue: 2` is never something the service sends to the engine by
 itself: it is added to `C` to make the enterprise ceiling of six, and it is part of the slack the reconciler

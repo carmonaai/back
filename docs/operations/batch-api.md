@@ -62,8 +62,8 @@ The sweep runs hourly, at minute 17.
 | `503 storage_unavailable` | the bucket did not answer | check the endpoint, credentials and the bucket |
 | `503 storage_busy` with `Retry-After: 1` | all download permits are taken (`STORAGE_MAX_DOWNLOADS`, 16) | retry; raise the limit if it persists |
 | `413 file_too_large` | the file is over 4 MB | split it; the cap is the gateway's and batch-service's |
-| a batch stays `in_progress` | the model is busy (429), the organization has no credit (402), or inference answers 503: the line stays pending and is tried again | check the model's load and the organization's balance |
-| lines end `failed` | inference could not be reached (`server_error`), or answered a 5xx other than 503: a line is tried 3 times, then it fails with the last answer | check inference-service |
+| a batch stays `in_progress` | inference answered 429 (the model is busy), 402 (the organization has no credit) or 503 for a line: the line stays `pending`, no attempt is counted, and the worker waits the answer's `retry-after-ms` or `retry-after` (between 0.1 and 5 s, 1 s if none) before the next line. It is tried again until it succeeds or the batch expires | check the model's load and the organization's balance |
+| lines end `failed` | inference could not be reached (`server_error`), or answered a 5xx other than 503: each failure counts an attempt and the worker waits 1 s; the third failure fails the line with the last answer. Any other 4xx (a bad request, for example) fails the line at once, with that answer | check inference-service, or the line's body |
 | a batch ends `expired` | its 24-hour window passed; the lines still pending failed with `batch_expired` | resubmit the failed lines |
 | log line `batch ... could not finish` | the finisher could not write the files or commit; the next run tries again | check the bucket |
 | log line `could not delete file` | a sweep could not delete an object; the row stays for the next run | check the bucket |

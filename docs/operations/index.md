@@ -242,5 +242,5 @@ surface to the gateway, at the cost of having to be on the machine to look at a 
 - [Alerts](alerts.md) — the 24 alert rules: what each means, what to look at first, the fix.
 - [Add a service](add-a-service.md) — what to touch when a new service joins the stack.
 - [Knowledge base](knowledge-base.md) — the working notes in the repository, and which side wins when they differ.
-- [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 17 services of the default
-  stack, their health checks and their dependencies, in one file.
+- [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 20 services (18 start by default, 17 stay
+  running), their health checks and their dependencies, in one file.

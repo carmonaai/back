@@ -73,7 +73,7 @@ This page is the overview. The rest of the service has pages of its own:
 - [Request size and the body budget](inference-request-limits.md): how big a body may be and how many may be in flight.
 - [The usage event, refusal records and the logs](inference-usage-event.md): what a finished or refused request leaves behind.
 - [Add a model](inference-add-a-model.md): the how-to. [Registered models](inference-registered-models.md): the reference for what the service reads from model-service while it runs.
-- [Configuration reference](inference-configuration.md): every key of a model's entry and the service's own settings. The operator's table, with the compose variables, is in [Configuration of inference-service](../operations/configuration-inference.md).
+- [Configuration reference](inference-configuration.md): every key of a model's entry. The service's own settings, with the compose variables, are in the single table in [Configuration of inference-service](../operations/configuration-inference.md).
 
 ## The routes
 

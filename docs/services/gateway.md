@@ -1,5 +1,7 @@
 # Gateway
 
+**On this page:** what gateway-service is, the order its filters run in, what each filter refuses, API keys and their cache, the credit gate, the route table and the error shape, then why it is built this way and what would change it. It is long on purpose: other pages link to its sections.
+
 ## What it is
 
 `gateway-service` is the only service with a published port. It authenticates every caller, decides whether

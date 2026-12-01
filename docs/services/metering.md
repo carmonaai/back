@@ -1,5 +1,7 @@
 # Metering
 
+**On this page:** what usage-service is, how an event is taken in and stored, how windows are sealed, the customer-facing summary and the deployment reads, then the reference tables, why it is built this way, and what would change it. It is long on purpose: other pages link to its sections.
+
 ## What it is
 
 `usage-service` owns the `usage` schema and turns finished requests into a number that can be billed. It

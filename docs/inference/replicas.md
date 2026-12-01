@@ -2,7 +2,8 @@
 
 How inference-service picks the engine replica for a request: which replicas are eligible, what the operator can do to
 them, and what is not looked at. This page explains the choice; the keys are in the
-[configuration reference](../services/inference-configuration.md).
+[configuration of inference-service](../operations/configuration-inference.md) and, for a model's own `replicas`, the
+[model entry reference](../services/inference-configuration.md).
 
 Before a request reaches an engine, one choice is made: which replica of the model gets it. The way back, once an engine answers, is on [How a token finds its client](routing.md). A model has a list of engine replicas (a registered model has at most 16), not one URL, and each has
 its own `slots` and `queue` ([Add a model](../services/inference-add-a-model.md)).

@@ -2,7 +2,7 @@
 
 How big one request body may be in inference-service, what happens to a body that is too big, and how many bytes
 of bodies the service holds at once. This page explains the limits and names the settings that move them; the
-settings themselves are in the [configuration reference](inference-configuration.md). The gateway has its own caps
+settings themselves are in the [configuration of inference-service](../operations/configuration-inference.md#request-bodies). The gateway has its own caps
 in front of these ([Gateway](gateway.md#what-v1requestfilter-refuses)).
 
 ## The size limit
