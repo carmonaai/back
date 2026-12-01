@@ -7,7 +7,7 @@ rules read are explained on [Observability](observability.md).
 !!! warning "Nothing pages anybody"
     There is no Alertmanager and no destination, so a firing alert is only a state. You see it in Grafana (Alerting, then
     Alert rules, because the datasource is provisioned with `manageAlerts: true`) or on the `/alerts` page of Prometheus. Neither is
-    published to the host. Someone has to be looking.
+    published to the host: [Run it on your machine](../start/run-locally.md#8-open-grafana-prometheus-and-mailpit) shows how to open them. Someone has to be looking.
 
 ## How to read this page
 

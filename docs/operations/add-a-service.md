@@ -13,7 +13,7 @@ Each step ends on a check you can run. Commands run from the root of the superpr
    `api/<name>-service` (the URLs in `.gitmodules` have the form `https://github.com/carmonaai/<name>.git`).
 2. Let the CI token read both. CI loops over every URL in `.gitmodules` and stops naming the first repository the
    token cannot read, so the list is not edited in the repository. The change is on the token's own settings, and it
-   needs read access to Contents.
+   needs read access to Contents ([the token for the modules](ci.md#the-token-for-the-modules)).
 3. Add both modules to the root `pom.xml`. The file builds in dependency order, so the library goes before its
    service, and a service goes after every library it calls (`deployment-service` is listed after `model` and
    `organization`, which it calls).
@@ -24,7 +24,9 @@ Done when: `mvn -q verify -pl api/<name>-service -am` passes.
 
 - Copy the pom of an existing library and set the `artifactId`. A library depends on `spring-cloud-starter-openfeign`
   and `lombok`, with `spring-boot-starter-test` for tests, and on nothing else.
-- Write one `XController` Feign interface and the `In` and `Out` records, in the package `ai.carmona.<name>`.
+- Write one `XController` Feign interface and the `In` and `Out` records it takes and returns, in the package `ai.carmona.<name>`.
+  A record that no caller of the library uses can stay in the service: `deployment` keeps `DeploymentIn` and `EngineIn` in
+  deployment-service, and its library holds only `Out` records.
 - Declare the client with a URL placeholder, so a test can point it at a stub and compose resolves the default:
 
 ```java
@@ -145,8 +147,9 @@ The words "ten services" in the comments and the [Alerts](alerts.md) page change
 ## 9. The smoke test
 
 In `docker/smoke.sh` add the happy path of each new route through the gateway, and its 401, 403 and 404 cases.
-`deployment` added one line, a `GET` of the organization's deployments expecting 200. A read that is private to a member
-also goes into the list of reads that answer a stranger with a 404.
+`deployment` added a `GET` of the organization's deployments expecting 200 (the route read, one line), and later a section of its own
+("Deployments"), which makes a deployment and reads it back. A read that is private to a member also goes into the list of reads
+that answer a stranger with a 404.
 
 ## 10. The docs
 
@@ -158,7 +161,10 @@ and `services/libraries.md` (services, libraries and repositories).
 Run `mvn verify` from the root, then `check-copies.sh`, `check-copies-guards.sh`, `check-prometheus.sh` and
 `check-dashboards.sh` from `docker/`, then `docker compose up -d --build --wait` and `bash smoke.sh` there. The stack
 needs three things first: `docker/.env`, the internal secret file from `bash init-secrets.sh`, and the simulated engine
-image (compose aborts without the first two). [Running it locally](running.md) and [CI](ci.md) explain them. CI does the
+image (compose aborts without the first two; the image is a local build, `bash docker/sim/build.sh`). [Run it on your machine](../start/run-locally.md)
+explains all three, step by step, and [CI](ci.md) runs the same. If a step fails, look in [Troubleshooting](troubleshooting.md); the files
+of `docker/` are listed in [Scripts, compose files and ports](scripts.md); the settings of the new service go into the
+[configuration reference](configuration.md). CI does the
 same, and a broken migration, a Resource and Feign mismatch or a changed copy fails it.
 
 ## Pitfalls already hit

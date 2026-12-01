@@ -36,8 +36,9 @@ The integration tests use Testcontainers, so Docker must be running while Maven 
 
 ### The build fails on a new JDK with Lombok
 
-The Spring Boot version the modules use manages Lombok 1.18.46, which fails when the build JDK is 27. Each service's `pom.xml`
-pins 1.18.48, which builds on 25 and 27. If you changed the version, put the pin back.
+The Spring Boot version the modules use manages Lombok 1.18.46, which fails when the build JDK is 27. The `pom.xml` of every module that uses
+Lombok pins 1.18.48, which builds on 25 and 27 (inference-service, batch-service and gateway-service do not use it). If you
+changed the version, put the pin back.
 
 ### `build.sh`: "no simulator source at ..." or "is not llm-d-inference-sim v0.11.4"
 
@@ -53,7 +54,7 @@ carry an explicit tag that is not latest", is deliberate; give `SIM_IMAGE` a tag
 
 A key is missing from `docker/.env`. Every key is read as `${NAME:?set in .env}`, and compose reads the whole file at start, even for
 services that will not run, so one missing key stops everything. Add the key. [The list](scripts.md#environment-variable-names)
-has the names. If a CI run shows this, the compose files gained a variable that the workflow's step "Generate docker/.env" does not write.
+has the names, and [the compose variables](configuration.md#variables-of-the-compose-stack) say what each one does. If a CI run shows this, the compose files gained a variable that the workflow's step "Generate docker/.env" does not write.
 
 ### Compose stops on a missing secret file
 
@@ -109,8 +110,8 @@ the first `FAIL` of each chain. The line says what it wanted and what it got, as
 
 ### `FAIL the console login route still answers 503 after 60 s`
 
-The script waits up to 60 seconds, at the start, until the gateway's login route answers something other than 503. Once in four
-runs the gateway answered 503 there right after `up --wait`, which is why the wait exists. The cause of that early 503 is not known; the wait is the
+The script waits up to 60 seconds, at the start, until the gateway's login route answers something other than 503. Now and then the
+gateway answers 503 there right after `up --wait`, which is why the wait exists. The cause of that early 503 is not known; the wait is the
 workaround. If it still answers 503 after 60 seconds, the gateway is not ready: look at `docker compose logs gateway` and `docker compose ps`.
 
 ### The second run fails on logins
@@ -121,7 +122,9 @@ before running it again.
 ### The batch section fails
 
 The stack was started without `compose.minio.yaml`. The batch service keeps its files in S3 storage, and the smoke test always
-uses both files. Start with `-f compose.yaml -f compose.minio.yaml`.
+uses both files. Start with `-f compose.yaml -f compose.minio.yaml`. If a batch path answers `404` on a stack you started with the
+production profile, that is the gateway hiding batch: see [the production profile](configuration.md#the-production-profile) and
+[Operate the Batch API](batch-api.md#check-whether-it-is-on).
 
 ### The run was killed and `engine-own` is still there
 
@@ -134,8 +137,7 @@ You set `FLEET=1` on a stack that was not started with `compose.fleet.yaml`. Sta
 
 ### An alert fires while you work
 
-[Running it locally](running.md#the-daily-gpu-window) says what `EngineContractMismatch`, `ReplicaUnhealthy` and the others mean for
-the engine. If the Docker VM stops answering, see [the memory section](running.md#memory-on-one-host).
+[Alerts](alerts.md) says, for each of the 24 rules, what it means, what to look at first and what to do. [Running it locally](running.md#the-daily-gpu-window) puts the engine ones in the order of a GPU window. If the Docker VM stops answering, see [the memory section](running.md#memory-on-one-host).
 
 ## The docs site
 

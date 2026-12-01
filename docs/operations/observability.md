@@ -2,7 +2,8 @@
 
 This page explains what Carmona measures, what the numbers mean and, with the same weight, what is not measured yet.
 Prometheus and Grafana run inside the compose network and are provisioned entirely from files in `docker/`. Which alert
-fires on what, and what to do about it, is on [Alerts](alerts.md).
+fires on what, and what to do about it, is on [Alerts](alerts.md). To open Grafana and Prometheus on your own machine, follow
+[Run it on your machine](../start/run-locally.md#8-open-grafana-prometheus-and-mailpit).
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -183,7 +184,7 @@ Three of these need a sentence of their own.
   and thrown away before the reservation, so it is in neither meter. No alert or panel reads them yet ([gaps](../reference/gaps.md)).
 - **The four `carmona_inference_models…` meters** exist only while the model registry is on (`carmona.inference.registry.url` is
   set). Before the first read, the age counts from the start of the process, so a model-service that never answered shows as a
-  growing age and not as a missing series ([Inference](../services/inference.md#models-registered-while-the-service-runs)).
+  growing age and not as a missing series ([Models registered while the service runs](../services/inference-registered-models.md)).
 
 The reasoning tokens of a request are not a metric: they travel in the usage event ([Metering](../services/metering.md)), and
 `carmona_inference_tokens_total` counts output tokens as the engine did, with the reasoning inside them.
@@ -191,7 +192,7 @@ The reasoning tokens of a request are not a metric: they travel in the usage eve
 ### The three timers that follow a request
 
 They take the same values the request's record stores, so a number read here and the one the app shows for the same request
-agree ([Inference](../services/inference.md#the-usage-event-it-produces)).
+agree ([The usage event](../services/inference-usage-event.md)).
 
 - **`carmona_inference_ttft_seconds`** runs from the gateway's acceptance to the first token of any kind, reasoning included,
   and only for a streamed request: a whole answer has no first token and leaves no sample. The gateway's own time and the
@@ -318,7 +319,7 @@ its log lines as the key `request_id`, so one search finds both.
 
 Named rather than papered over. An empty panel that says so is a finding; a substitute metric that animates is a lie.
 
-- **A window read after a database restart.** The window read of a deployment's numbers refuses a window of more than 1,500,000
+- **A window read that is too large or too slow.** The window read of a deployment's numbers ([Metering reads](../services/metering-reads.md#the-window-read)) refuses a window of more than 1,500,000
   records (`carmona.usage.numbers.record-limit`, answered `over_limit`) and every statement is cut at 5 s (`statement_timeout=5000`
   in usage-service's URL, a cut part is named `timeout`). Both limits are named in the
   answer, so a cut is visible.
