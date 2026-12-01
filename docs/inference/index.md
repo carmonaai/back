@@ -220,7 +220,7 @@ adds waiting.
 ## Where to look
 
 - [`InferenceApplication.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/InferenceApplication.java)
-  — the whole surface: two routes.
+  — the whole surface: three routes (`GET /v1/models`, `GET /v1/models/{*id}`, `POST /v1/chat/completions`).
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java)
   — where a request becomes a stream and a stream becomes an event.
 - [`Engine.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Engine.java)
