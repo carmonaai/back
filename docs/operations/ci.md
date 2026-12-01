@@ -8,7 +8,7 @@ they are today; the files win if they disagree.
 | Workflow | File | Runs on | Does |
 |---|---|---|---|
 | `ci` | `.github/workflows/ci.yaml` | every pull request, and every push to `main`, except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt` | builds, tests, starts the stack, runs `smoke.sh` |
-| `docs` | `.github/workflows/docs.yaml` | a push to `main` that changes the docs, and a manual run | builds the site with `--strict`, deploys it to GitHub Pages |
+| `docs` | `.github/workflows/docs.yaml` | a push to `main` or a pull request that changes the docs, and a manual run | builds the site with `--strict` and checks it against the code; a push or a manual run deploys it to GitHub Pages, a pull request does not |
 
 ## The `ci` workflow
 
@@ -19,27 +19,28 @@ states what it is for: a broken migration, a Resource/Feign mismatch or a securi
 change does not spend the minutes of Testcontainers to prove that no Java changed. The job sets
 `COMPOSE_FILE: compose.yaml:compose.minio.yaml`, so every compose command in it uses both files.
 
-There are 14 steps. The first column is the step's name in the Actions log.
+There are 15 steps. The first column is the step's name in the Actions log.
 
 | # | Step | What it runs | If it fails |
 |---|---|---|---|
 | 1 | checkout | `actions/checkout@v7`, with `persist-credentials: false`, clones `back` with the default token | |
 | 2 | Fetch the modules | asks the GitHub API about every repository in `.gitmodules`, then `git submodule update --init --recursive` | [the token](#the-token-for-the-modules) cannot read a repository |
 | 3 | Check the copies agree | `bash docker/check-copies.sh`, then `bash docker/check-copies-guards.sh` | a copy of the internal-secret guard or a shared spelling drifted |
-| 4 | Check the rules, their tests and the dashboards | `bash docker/check-prometheus.sh`, then `bash docker/check-dashboards.sh` | an alert rule, its test or a dashboard is wrong |
-| 5 | setup-java | `actions/setup-java@v6`, Temurin 25, `cache: maven` | |
-| 6 | Build and test | `mvn -B verify` | a compile error or a failed test |
-| 7 | Generate docker/.env | writes 12 keys with fresh random values | |
-| 8 | Create the internal secret | `bash init-secrets.sh` in `docker/` | |
-| 9 | Build the simulated engine | clones `llm-d-inference-sim` at tag `v0.11.4`, then `docker/sim/build.sh` | the source is not exactly that tag |
-| 10 | Check the simulated engine | `bash docker/check-sim-disconnect.sh` | the patched simulator does not stop for a client that hung up |
-| 11 | Start the stack | `docker compose up -d --build --wait` in `docker/` | a container did not become healthy |
-| 12 | Smoke test | `bash smoke.sh` in `docker/` | a check failed: read the first `FAIL` |
-| 13 | Service logs | `docker compose logs --no-color`, only if a step failed after the stack was started | |
-| 14 | Stop the stack | `docker compose down -v`, always, if the stack was started | |
+| 4 | Check the docs agree with the code | `bash docker/check-docs.sh`, then `bash docker/check-docs-guards.sh` | a number, a name or a link on a page no longer matches the code: [the docs check](#the-docs-check) |
+| 5 | Check the rules, their tests and the dashboards | `bash docker/check-prometheus.sh`, then `bash docker/check-dashboards.sh` | an alert rule, its test or a dashboard is wrong |
+| 6 | setup-java | `actions/setup-java@v6`, Temurin 25, `cache: maven` | |
+| 7 | Build and test | `mvn -B verify` | a compile error or a failed test |
+| 8 | Generate docker/.env | writes 12 keys with fresh random values | |
+| 9 | Create the internal secret | `bash init-secrets.sh` in `docker/` | |
+| 10 | Build the simulated engine | clones `llm-d-inference-sim` at tag `v0.11.4`, then `docker/sim/build.sh` | the source is not exactly that tag |
+| 11 | Check the simulated engine | `bash docker/check-sim-disconnect.sh` | the patched simulator does not stop for a client that hung up |
+| 12 | Start the stack | `docker compose up -d --build --wait` in `docker/` | a container did not become healthy |
+| 13 | Smoke test | `bash smoke.sh` in `docker/` | a check failed: read the first `FAIL` |
+| 14 | Service logs | `docker compose logs --no-color`, only if a step failed after the stack was started | |
+| 15 | Stop the stack | `docker compose down -v`, always, if the stack was started | |
 
 [Troubleshooting](troubleshooting.md) has a symptom, a cause and a fix for each failure above.
-[Run it on your machine](../start/run-locally.md) is steps 2 to 12 for a laptop.
+[Run it on your machine](../start/run-locally.md) is steps 2 to 13 for a laptop.
 
 ### The token for the modules
 
@@ -76,6 +77,25 @@ keys, the identity headers and the model id shape. `check-copies.sh` reads sourc
 fails naming the file when a copy differs or a spelling moved, so drift shows in seconds and not as a 401 in the smoke test.
 `check-copies-guards.sh` breaks one thing at a time in a scratch copy and shows that each check fails on it.
 
+### The docs check
+
+The pages state numbers and names that the code owns: how many modules, services and alert rules there are, the API-key prefixes, the
+body caps, the rate limits, the `Retry-After` of a refusal, the names of the alerts. `check-docs.sh` reads each of them from the
+code (a yaml file, a Java constant, `.gitmodules`, the compose file, the rules file) and looks for it on the page that states it,
+never the other way round, so a change in the code that leaves a page behind fails here and not in a review. It checks five things:
+
+1. every link of the form `.../blob/main/<path>` or `.../tree/main/<path>` that points into this repository finds its path in the checkout;
+2. every alert of `docker/prometheus/rules.yml` is a row and a heading of [Alerts](alerts.md), and every row names a rule;
+3. the counts (modules, services, libraries, compose services, alerts, groups, recording rules) are the ones the code has, on the pages that state them, in digits or in words;
+4. a short list of values that were wrong once, each read from the code and required on the row that states it: the key prefixes, the batch file retention, the two body caps of the gateway, its rate limits, the requests per minute and the calls in flight of each tier, and the `Retry-After` of its refusals;
+5. every page of `docs/` except `docs/internals/` is in the `nav` of `mkdocs.yml`, and the nav is well formed.
+
+The modules are private. In the `ci` workflow they are checked out and everything runs. In the `docs` workflow they are not, so the script prints
+`modules not checked out: the checks that read module code are skipped` and runs the rest: the links outside `api/`, the alerts, the counts and the
+nav. That is the only run a docs-only change gets, because `ci` ignores those changes. `API_DIR` points the script at another checkout of the modules.
+`check-docs-guards.sh` copies the repository and the modules to a scratch folder, makes one break at a time (a dead link, an alert missing from the page,
+a wrong count, a wrong prefix, a page missing from the nav, among others) and shows that the check fails on each one and passes on the untouched copy.
+
 ### The rules and the dashboards
 
 `check-prometheus.sh` runs `promtool` in the pinned Prometheus image on the config, the rules and `rules.test.yml`, and checks
@@ -86,7 +106,7 @@ says what they prove.
 
 ### The generated environment file
 
-Step 7 writes `docker/.env` with 12 keys, each fresh on every run and stored nowhere: `DB_NAME`, `DB_USER`, `DB_PASSWORD`,
+Step 8 writes `docker/.env` with 12 keys, each fresh on every run and stored nowhere: `DB_NAME`, `DB_USER`, `DB_PASSWORD`,
 `VALKEY_PASSWORD`, `ENGINE_API_KEY`, `JWT_PRIVATE_KEY`, `GRAFANA_ADMIN_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`,
 `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY` and `STORAGE_SECRET_KEY`. The last five are for the MinIO overlay that the batch section
 of `smoke.sh` needs. `VLLM_API_KEY` is not written, because only `compose.gpu.yaml` reads it and CI does not use that overlay.
@@ -95,21 +115,21 @@ This list has been wrong before, and the failure is the one to remember. `compos
 while before the workflow wrote it, and `docker compose up` stopped at variable interpolation, with the message
 `set in .env`, before a single container started. Every variable of the compose files is read as `${NAME:?set in .env}`, so
 **a new variable in a compose file that the workflow does not write breaks the stack step for everyone.** The message is
-readable; the cure is one line in step 7.
+readable; the cure is one line in step 8.
 
 ### The simulated engine
 
 The default engine is not a model. It is upstream's `llm-d-inference-sim` v0.11.4 plus two patches in `docker/sim/`, built into
-a local image that compose never pulls (`pull_policy: never`). Step 9 clones the tag with `--depth 1` into the runner's temp
+a local image that compose never pulls (`pull_policy: never`). Step 10 clones the tag with `--depth 1` into the runner's temp
 folder and passes it to `build.sh` as `SIM_SRC`. `build.sh` hashes the Go sources and refuses any tree that is not exactly
-`v0.11.4`. Step 10 is the patches' own live check: a hang-up stops the generation, usage arrives on every chunk, and the
+`v0.11.4`. Step 11 is the patches' own live check: a hang-up stops the generation, usage arrives on every chunk, and the
 timing report appears with its flag and not without it. The simulator's Go tests (`SIM_TEST=1`) are too long for CI and are not run there.
 
 ### Starting the stack and the smoke test
 
-Steps 11 and 12 run in `docker/`. `--wait` is what makes the smoke test meaningful: `smoke.sh` sends real requests through
+Steps 12 and 13 run in `docker/`. `--wait` is what makes the smoke test meaningful: `smoke.sh` sends real requests through
 `localhost:8080` at once. GitHub's runners have no GPU, so the smoke test uses its defaults, `MODEL=carmona/qwen3-4b` and
-`ENGINE=sim`. Step 13 runs only when something failed after the stack started, and step 14 runs
+`ENGINE=sim`. Step 14 runs only when something failed after the stack started, and step 15 runs
 `docker compose down -v` even then, so the volumes go with the containers and no run inherits another's state.
 
 ## The `docs` workflow
@@ -119,19 +139,19 @@ Steps 11 and 12 run in `docker/`. `--wait` is what makes the smoke test meaningf
 build, so pushing to a `gh-pages` branch from the workflow would publish nothing. The artifact flow deploys the site directly,
 with no second branch and no push.
 
-- **Triggers.** A push to `main` that touches `docs/**`, `mkdocs.yml`, `requirements.txt` or the workflow file, and
-  `workflow_dispatch`, so the site can be rebuilt from the Actions tab without an empty commit. It does not run on pull
-  requests: a broken link in a pull request is found after the merge.
+- **Triggers.** A push to `main` or a pull request that touches `docs/**`, `mkdocs.yml`, `requirements.txt` or the workflow file, and
+  `workflow_dispatch`, so the site can be rebuilt from the Actions tab without an empty commit. A pull request builds and checks and
+  publishes nothing: the Pages steps and the `deploy` job skip on that event, so a broken link in a pull request fails before the merge.
 - **Permissions.** `contents: read`, `pages: write` and `id-token: write`. The last is the token that `deploy-pages` trades for a
   deployment. Anything not listed is `none`, which is why `contents: read` is written out.
 - **Concurrency.** Group `pages`, `cancel-in-progress: false`: one deployment at a time, and one in flight is never cancelled,
-  because a half-deployed site is a broken site.
+  because a half-deployed site is a broken site. A pull request has a group of its own, so its run never replaces a deployment that is waiting.
 - **Job `build`.** `actions/checkout@v4` with `fetch-depth: 0`, `actions/setup-python@v5` on Python 3.12 with the pip cache,
-  `pip install -r requirements.txt`, `actions/configure-pages@v5`, `mkdocs build --strict`, then
-  `actions/upload-pages-artifact@v3` with the folder `site`. `fetch-depth: 0` is not optional: the
+  `pip install -r requirements.txt`, `bash docker/check-docs.sh` ([the docs check](#the-docs-check), without the modules),
+  `actions/configure-pages@v5`, `mkdocs build --strict`, then `actions/upload-pages-artifact@v3` with the folder `site`. `fetch-depth: 0` is not optional: the
   `git-revision-date-localized` plugin dates every page from its last commit, and a shallow clone has no history to read.
   `--strict` turns a broken internal link, an unknown anchor or a page missing from the navigation into a failure.
-- **Job `deploy`.** Needs `build`, runs in the environment `github-pages` and calls `actions/deploy-pages@v4`.
+- **Job `deploy`.** Needs `build`, skips on a pull request, runs in the environment `github-pages` and calls `actions/deploy-pages@v4`.
 - **One repository setting.** *Settings, Pages, Build and deployment, Source* must be **GitHub Actions**. Nothing in the file can
   set it. The other choice, *Deploy from a branch*, is what `gh-deploy` is for, and the two are mutually exclusive.
 
@@ -170,8 +190,7 @@ run's state, and the one long-lived secret is a read-only token.
 ## What would change it
 
 - **A variable check.** The generated `.env` and the compose files agree by hand. A check that compares the variables compose
-  interpolates with the ones step 7 writes would catch the failure above at the source.
-- **A docs build on pull requests.** Today a docs change is checked only after the merge.
+  interpolates with the ones step 8 writes would catch the failure above at the source.
 - **A published library.** Libraries resolve from the reactor, which is why the merge order is strict. A package registry would
   make a pointer commit buildable on its own, at the cost of a publishing step.
 - **GPU coverage.** The runners have no GPU, so `bench.sh` and `batch-bench.sh` do not run in CI.
@@ -184,4 +203,5 @@ run's state, and the one long-lived secret is a read-only token.
 - [docs.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/docs.yaml): the site build and its one setting.
 - [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 17 modules in dependency order, the order the reactor builds them in.
 - [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules): the 18 repositories the token must read.
-- [smoke.sh](https://github.com/carmonaai/back/blob/main/docker/smoke.sh): what step 12 asserts.
+- [check-docs.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs.sh) and [check-docs-guards.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs-guards.sh): the docs check and the proof that it can fail.
+- [smoke.sh](https://github.com/carmonaai/back/blob/main/docker/smoke.sh): what step 13 asserts.

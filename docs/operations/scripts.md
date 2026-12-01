@@ -11,20 +11,22 @@ compose stack is running. "CI" is the step of the [`ci` workflow](ci.md#the-ci-w
 
 | Script | Needs | What it does | CI |
 |---|---|---|---|
-| `init-secrets.sh` | bash | Makes `secrets/internal_token` and `secrets/model_key` when missing, each on its own. Never overwrites a file that exists. Run once before the first `up`. | step 8 |
+| `init-secrets.sh` | bash | Makes `secrets/internal_token` and `secrets/model_key` when missing, each on its own. Never overwrites a file that exists. Run once before the first `up`. | step 9 |
 | `check-init-secrets.sh` | bash | Runs `init-secrets.sh` in a scratch folder and fails if either file is not made on its own, or if a second run changes one. | no |
 | `check-copies.sh` | bash, the modules | Fails, naming the file, when the copies of the internal-secret guard or a name that two or more services spell alike have drifted. Reads source only. | step 3 |
 | `check-copies-guards.sh` | bash, the modules | Breaks one thing at a time in a scratch copy of `api/*/src` and shows that each check of `check-copies.sh` fails. | step 3 |
-| `check-prometheus.sh` | Docker | `promtool` in the pinned Prometheus image: the config, the rules and `rules.test.yml`. Also checks that the jobs `inference`, `gateway`, `engine` and `vllm` are discovered by DNS. | step 4 |
-| `check-dashboards.sh` | Docker, `jq`, the modules | Checks the three dashboards: JSON, unique `uid` and panel ids, the Prometheus datasource, every expression parsed by `promtool`, every `carmona_` metric found in the Java source. | step 4 |
-| `check-sim-disconnect.sh [image]` | Docker | Starts the simulator image twice on a private network, checks that a hang-up stops the generation, that usage comes on every chunk and that the timing report needs its flag, then removes everything. With upstream's own image as the argument every hang-up assertion fails: that is the patch's negative control. | step 10 |
+| `check-docs.sh [root]` | bash, the modules for the full run | Fails, naming the page or the file, when a link into this repository, an alert name, a count, a known value (key prefixes, batch retention, body caps, rate limits, tiers, `Retry-After`) or the nav of the docs no longer matches the code. Reads files only. `API_DIR` points it at another checkout of the modules. Without the modules it prints `modules not checked out: the checks that read module code are skipped` and runs the rest. | step 4, and the `docs` workflow without the modules |
+| `check-docs-guards.sh` | bash, the modules | Breaks one thing at a time in a scratch copy of the repository and shows that each check of `check-docs.sh` fails on it and that the untouched copy passes. | step 4 |
+| `check-prometheus.sh` | Docker | `promtool` in the pinned Prometheus image: the config, the rules and `rules.test.yml`. Also checks that the jobs `inference`, `gateway`, `engine` and `vllm` are discovered by DNS. | step 5 |
+| `check-dashboards.sh` | Docker, `jq`, the modules | Checks the three dashboards: JSON, unique `uid` and panel ids, the Prometheus datasource, every expression parsed by `promtool`, every `carmona_` metric found in the Java source. | step 5 |
+| `check-sim-disconnect.sh [image]` | Docker | Starts the simulator image twice on a private network, checks that a hang-up stops the generation, that usage comes on every chunk and that the timing report needs its flag, then removes everything. With upstream's own image as the argument every hang-up assertion fails: that is the patch's negative control. | step 11 |
 | `check-fleet-targets.sh` | the stack | For the jobs `inference`, `gateway` and `engine`, checks that Prometheus has as many targets up as there are running replicas. Waits up to 90 seconds. | no |
 | `check-valkey-upgrade.sh` | Docker | Builds the old root-owned `valkey-data` volume, starts only Valkey through compose and checks that its key survived. `NO_DEPS=1` skips the volume service and must fail. Uses its own project name and volume. | no |
-| `smoke.sh` | the stack, with `compose.minio.yaml` | The end-to-end check through the gateway. Exits 0 when no check failed and 1 otherwise. Prints `smoke passed` at the end of a good run. | step 12 |
+| `smoke.sh` | the stack, with `compose.minio.yaml` | The end-to-end check through the gateway. Exits 0 when no check failed and 1 otherwise. Prints `smoke passed` at the end of a good run. | step 13 |
 | `revenue-check.sh` | the stack | Calls billing-service's reconciliation on its management port and exits non-zero when any balance differs from the sum of its ledger. | no |
 | `bench.sh` | the GPU stack | Three tiers at once for 60 seconds. Passes when enterprise goodput is at least 95% (first token within 2 s, 100 ms per output token), trial requests are refused at least once and every trial 429 arrives in under 100 ms, and no request hits the first-token timeout. | no |
 | `batch-bench.sh` | the GPU stack | A 10,000-line batch (`LINES` changes it) while interactive load runs, with batch-service killed halfway. Passes when every line is answered, one usage event exists per line, enterprise goodput holds and no first-token timeout occurs. | no |
-| `sim/build.sh` | Docker, network, `tar`, `patch`, `sha256sum` | Builds the simulated engine image from a checkout of upstream at tag `v0.11.4`. | step 9 |
+| `sim/build.sh` | Docker, network, `tar`, `patch`, `sha256sum` | Builds the simulated engine image from a checkout of upstream at tag `v0.11.4`. | step 10 |
 
 `smoke.sh` takes its settings from the environment, so `GATEWAY=http://localhost:8080` and `MODEL=carmona/qwen3-4b` are
 its defaults. The other settings are:
