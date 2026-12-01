@@ -2,7 +2,7 @@
 
 Prometheus evaluates 24 alert rules in `docker/prometheus/rules.yml`. This page is the reference for them: a table of every
 rule, then one entry for each saying what it means, what to look at first, the usual cause and the fix. The metrics the
-rules read are explained on [Observability](observability.md).
+rules read are listed in the [Metrics reference](metrics.md), and how they are collected is on [Observability](observability.md).
 
 !!! warning "Nothing pages anybody"
     There is no Alertmanager and no destination, so a firing alert is only a state. You see it in Grafana (Alerting, then

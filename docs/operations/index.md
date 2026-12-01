@@ -235,6 +235,7 @@ surface to the gateway, at the cost of having to be on the machine to look at a 
 - [Scripts, compose files and ports](scripts.md) — every script, file, profile, variable name and port.
 - [Troubleshooting](troubleshooting.md) — symptom, cause and fix.
 - [Observability](observability.md) — the SLIs, the dashboards and the gaps.
+- [Metrics reference](metrics.md) — every metric, its kind, tags and meaning.
 - [CI and shipping](ci.md) — the workflow, the module token and the merge order.
 - [Operate the Batch API](batch-api.md) — check whether it is on, give it a bucket, read a failure.
 - [Configuration reference](configuration.md) — every setting an operator can change, with its default ([inference settings](configuration-inference.md)).

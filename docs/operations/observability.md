@@ -110,7 +110,7 @@ Step 5 is where it stops: a firing rule reaches no destination, because none has
 </div>
 
 1. **Every service publishes on its management port**, `:8081/actuator/prometheus`, which is never published to the host
-   and never routed. inference-service adds the `carmona_*` indicators below; usage-service, billing-service and
+   and never routed. inference-service adds the `carmona_*` indicators ([Metrics reference](metrics.md)); usage-service, billing-service and
    gateway-service add one or two meters each. No other service defines a meter of its own.
 2. **Prometheus scrapes every 15 s**: thirteen jobs, one per service (ten), one per engine kind (`engine` is the simulator,
    `vllm` the real engine) and Prometheus itself. `inference`, `gateway` and the engines are found through DNS, one target per replica.
@@ -132,89 +132,9 @@ the rules in the `engine` group read them. The exception is `EngineQueueSustaine
 
 ## The metrics Carmona publishes
 
-Every name below is a string literal in the Java; `docker/check-dashboards.sh` fails when a dashboard or rule names one that is not.
-Tags are listed as published. Timers have a `_bucket`, `_count` and `_sum` series in the exposition.
-
-| Metric | Kind | Tags | What it says |
-|---|---|---|---|
-| `carmona_inference_ttft_seconds` | timer | `model`, `tier` | Gateway acceptance to first token. Buckets 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30 s |
-| `carmona_inference_itl_seconds` | timer | `model`, `tier` | Gap between tokens of a stream. Buckets 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 5 s |
-| `carmona_inference_queue_wait_seconds` | timer | `model`, `tier` | Request understood to engine call started. Buckets 0.005 to 10 s (11 values) |
-| `carmona_inference_request_seconds` | timer | `model`, `tier` | Gateway acceptance to the end of a request that reached the engine. Buckets 0.05 to 600 s (13 values) |
-| `carmona_inference_first_output_seconds` | timer | `model`, `cache` (`none`, `partial`, `full`) | Engine call to first token. Buckets 0.1 to 90 s (12 values), wider because a cold 32k-token prefill takes tens of seconds |
-| `carmona_inference_requests_total` | counter | `model`, `tier`, `outcome` (`ok`, `error`, `cancelled`), `code` | Requests by how they ended; see below for `code` |
-| `carmona_inference_tokens_total` | counter | `model`, `mode`, `kind` (`input`, `output`) | The tokens usage-service stores and billing charges; input includes cached tokens |
-| `carmona_inference_finish_total` | counter | `model`, `reason` (`stop`, `length`, `tool_calls`, `content_filter`, `other`, `none`) | The engine's finish reason, folded into a closed list |
-| `carmona_inference_prompt_cache_tokens_total` | counter | `model`, `mode`, `result` (`hit`, `miss`) | Prompt tokens the engine served from its prefix cache and the rest |
-| `carmona_inference_refusal_records_left_out_total` | counter | `model`, `reason` (`cap`, `buffer_full`, `post_failed`) | Refusal records the service did not keep |
-| `carmona_inference_control_tokens_total` | counter | `model`, `class` (`hard`, `soft`), `action` (`neutralized`, `rejected`) | Requests whose text held a chat-template marker |
-| `carmona_inference_guard_rejected_total` | counter | `model`, `guard` (`control_tokens`), `code` (`control_token_in_content`, `invalid_role`, `nesting_too_deep`) | Requests the request guard refused with a 400 |
-| `carmona_inference_inflight` | gauge | `model` | Requests this replica runs now, read from the leases it holds |
-| `carmona_inference_capacity` | gauge | `model`, `tier` | The tier's share of the model's slots |
-| `carmona_inference_lease_store_unavailable` | gauge | none | 1 while this replica cannot reach Valkey, the lease store |
-| `carmona_engine_requests_running`, `carmona_engine_requests_waiting`, `carmona_engine_cache_usage`, `carmona_engine_tokens_in_flight` | gauge | `model`, `replica` | One engine replica's load, read from its `/metrics` every `scrape-every` (5 s). `replica` is its place in the model's list. `…_tokens_in_flight` is the fleet-wide sum of lease weights, the same on every inference-service replica: aggregate with `max`, not `sum` |
-| `carmona_engine_prefix_cache_hit_ratio` | gauge | `model` | The engine's own prefix-cache hit ratio since the last scrape; absent when no query came in |
-| `carmona_engine_slots`, `carmona_engine_queue_places` | gauge | `model` | The model's total slots and queue places over its replicas |
-| `carmona_engine_contract_ok` | gauge | `model`, `replica`, `check` | 1 or 0 per contract check; absent while the check cannot be made |
-| `carmona_inference_reconcile_mismatch` | gauge | `model` | 1 when engine counters and stored usage disagree, 0 when they agree |
-| `carmona_replica_health_state` | gauge | `model`, `replica` | 1 while the health gate has the engine replica out of rotation |
-| `carmona_replica_health_transitions_total` | counter | `model`, `to` (`unhealthy`, `ready`) | Moves of the health gate, both directions created at 0 |
-| `carmona_replica_drain_state`, `carmona_replica_drain_inflight`, `carmona_replica_drain_overdue` | gauge | `model`, `replica` | A drained replica's state, its running requests, and 1 when it is past its grace with requests still running |
-| `carmona_inference_body_reserved_bytes` | gauge | none | Bytes of request bodies held now, against the budget |
-| `carmona_inference_body_refused_total` | counter | none | Requests refused with `503 server_busy` because the budget had no room |
-| `carmona_inference_models_age_seconds` | gauge | none | Seconds since the last good read of model-service's list |
-| `carmona_inference_models` | gauge | `source` (`configured`, `registered`) | Models in the roster |
-| `carmona_inference_models_skipped` | gauge | none | Entries the last read refused |
-| `carmona_inference_models_refresh_total` | counter | `outcome` (`ok`, `failed`, `inconsistent`) | Reads of the list by how they ended |
-| `carmona_usage_seal_lag_seconds` | gauge | none | usage-service: how long the oldest window that is due has waited to be sealed; 0 when none |
-| `carmona_billing_debit_lag_seconds` | gauge | none | billing-service: how long the oldest sealed window has waited to be billed; 0 when none |
-| `carmona_billing_no_credit_organizations` | gauge | none | billing-service: organizations whose `no_credit` flag is set in Valkey now |
-| `carmona_gateway_rate_limit_refused_total` | counter | `route` | gateway-service: requests its rate limiter refused (Micrometer name `carmona.gateway.rate_limit.refused`) |
-
-Three of these need a sentence of their own.
-
-- **`code` of `carmona_inference_requests_total`** is `none` for a request that reached the engine, whatever its end: that is
-  `outcome`. For a request refused at admission it is the refusal's code, for example `model_busy`, `resource_unavailable`,
-  `rate_limit_exceeded`, `engine_unavailable`, `credit_check_unavailable` or `insufficient_balance`, and `outcome` is `error`.
-  So the error share counts admission refusals too. A request that fails to parse or names an unknown model has no `model` to
-  be counted under and is not in these numbers; the ordinary HTTP metrics still see it.
-- **The body budget** (`carmona.inference.body.budget`, a tenth of the JVM's maximum heap unless set) is what the two `body`
-  meters read: each chat request reserves the length it declares before its body is read and gives it back when its exchange
-  ends, so the gauge is 0 when nothing is in flight. A body refused for its size (`413 request_too_large`) is read to its end
-  and thrown away before the reservation, so it is in neither meter. No alert or panel reads them yet ([gaps](../reference/gaps.md)).
-- **The four `carmona_inference_models…` meters** exist only while the model registry is on (`carmona.inference.registry.url` is
-  set). Before the first read, the age counts from the start of the process, so a model-service that never answered shows as a
-  growing age and not as a missing series ([Models registered while the service runs](../services/inference-registered-models.md)).
-
-The reasoning tokens of a request are not a metric: they travel in the usage event ([Metering](../services/metering.md)), and
-`carmona_inference_tokens_total` counts output tokens as the engine did, with the reasoning inside them.
-
-### The three timers that follow a request
-
-They take the same values the request's record stores, so a number read here and the one the app shows for the same request
-agree ([The usage event](../services/inference-usage-event.md)).
-
-- **`carmona_inference_ttft_seconds`** runs from the gateway's acceptance to the first token of any kind, reasoning included,
-  and only for a streamed request: a whole answer has no first token and leaves no sample. The gateway's own time and the
-  receiving of the body are inside it.
-- **`carmona_inference_first_output_seconds`** runs from the start of the engine call to that same first token, by `cache`. The
-  queue wait is not in it, so a warm prefill can land in the first bucket (under 0.1 s).
-- **`carmona_inference_request_seconds`** runs from the gateway's acceptance to the end of every request that reached the
-  engine, whatever its end.
-
-The buckets are not Micrometer's defaults. `2` is a bucket because the SLO is "TTFT at most 2 s"; the exposition writes it
-`2.0`, which is how a rule selects it (`le="2"` matches nothing). The timers publish buckets and not client-side quantiles,
-because quantiles would not aggregate across replicas; `histogram_quantile()` over the buckets is what the dashboards and
-rules compute.
-
-### The prompt cache
-
-`carmona_inference_prompt_cache_tokens_total` counts, for each engine run whose final usage chunk was seen, the prompt tokens
-served from the engine's cache (`hit`) and the rest (`miss`). A run cut before that chunk is not counted, because the engine
-reports cached tokens only there and the run would read as a miss for lack of news. It is not the billed input, which stays
-`carmona_inference_tokens_total{kind="input"}`. The hit ratio is the share of `hit`, by model and mode. Capacity per card goes
-with 1 / (1 − ratio), and a customer can break the ratio without knowing it. The customer-side rules are in
-[the prompt layout contract](../inference/prompt-caching.md).
+The list of every metric, with its kind, tags and meaning, is on [Metrics reference](metrics.md): the table, the three timers that follow a
+request and the prompt-cache counter. Every name there is a string literal in the Java, and `docker/check-dashboards.sh` fails when a
+dashboard or rule names one that is not.
 
 ## No metric carries an organization
 
