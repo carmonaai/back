@@ -116,8 +116,8 @@ the model is completely full.</figcaption>
    refused.
 5. **Trial is refused at every moment on this chart.** That is not an accident of the example: with a ceiling
    of `C/2` = 2, trial is only ever admitted while the model is nearly idle.
-6. **A refusal is immediate for the tiers that do not pay.** Trial, flex and batch get their 429 in 9–16 ms at
-   p95; standard and enterprise may wait 1.5 s for a slot first.
+6. **A refusal is immediate for the tiers that do not pay.** Trial, flex and batch get their 429 without
+   waiting (9–16 ms at p95 in the bench before the Valkey leases); standard and enterprise may wait 1.5 s for a slot first.
 
 ## The numbers, and where they came from
 
@@ -128,19 +128,19 @@ the model is completely full.</figcaption>
 | 4 | 157 | 801 ms | 100% |
 | 8 | 159 | 4,033 ms | 10% |
 
-Measured with `vllm bench serve` against the RTX 3050 6 GB, one model, through the gateway. The reading is
+Measured with `vllm bench serve` against one consumer GPU, one model, through the gateway. The reading is
 blunt: throughput stops improving between four and eight, and everything the eighth request adds is waiting.
 So `C = 4` — the highest concurrency that still holds goodput at 100% — and `q = 2`, a queue just deep enough
 to absorb the gap between two steps without letting the wait run away. Both are written into
 `application-gpu.yaml` as `slots: 4` and `queue: 2`, and the enterprise ceiling is `C + q = 6`.
 
 With three tiers running at once, the exit check came out at enterprise goodput 98%, TTFT p95 253–351 ms,
-TPOT p95 22 ms, and trial refused in 9–16 ms at p95 (the phase 5 bench, run when the in-flight caps were still in
+TPOT p95 22 ms, and trial refused in 9–16 ms at p95 (from the first GPU bench, run when the in-flight caps were still in
 memory; the Valkey leases came after it and have not been benched).
 
 **What is per model.** `slots`, `queue` and the KV budget were always per model, and per replica. A model with
 another window or other hardware has its own `C` and `q`, and its entry no longer starts without them: `slots`,
-`queue`, `context-window` and `max-output` are required, with no default. Since round AM the limits of a tier, the
+`queue`, `context-window` and `max-output` are required, with no default. The limits of a tier, the
 timeouts and the prefill allowance can be per model too, each falling back to the global key. A model's
 `tiers.<tier>` replaces that tier's per-minute budgets and `max-in-flight` for that model alone; the tier's
 ceiling is still the global fraction of that model's own `C` and `q`. No number on this page is a number for any
@@ -150,7 +150,8 @@ benched, and what to measure before it serves customers.
 ## Why it is like this
 
 **The tier ceiling is a threshold on the whole model, not a reserved block.** `tierCap(model, tier)` is
-compared against the model's total in-flight count, summed over every replica's leases in Valkey, so "trial 0.5·C" means *trial may enter while the model is
+compared against the model's total in-flight count, summed over every replica's leases in Valkey (the sorted sets
+`lease:{<model id>}:<replica number>`; [why leases](../decisions/0001-slot-leases-in-shared-store.md)), so "trial 0.5·C" means *trial may enter while the model is
 below half of C* — not *trial owns half the slots*. The effect is the one that matters: enterprise always has
 somewhere to go, because everything below it stops being admitted before enterprise does. The cost is that
 trial traffic is served only in the model's quiet moments, which is exactly what a trial tier is for.
@@ -195,7 +196,7 @@ gives the exact figure, so an SDK that honours the millisecond header does not b
 - **The engine's limit and the service's must agree.** `compose.gpu.yaml` starts vLLM with
   `--max-num-queued-reqs 6`, which is the `slots` 4 plus the `queue` 2 of `application-gpu.yaml`. A change to
   one of them without the other puts two numbers on one queue.
-- **Every number here comes from a laptop's consumer GPU.** They size the prototype's caps and prove the
+- **Every number here comes from one consumer GPU.** They size the prototype's caps and prove the
   pipeline. A production `C` has to be re-measured on the hardware that will serve customers.
 - **The virtual token counter is in-process.** It orders waiters within one replica; across replicas the
   equivalent is DRR or flow control in a router, which does not exist here. The leases keep the ceilings fleet-wide,

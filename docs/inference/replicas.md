@@ -21,7 +21,7 @@ its own `slots` and `queue` ([Add a model](../services/inference-add-a-model.md)
    expiry), and each service replica refreshes its snapshot of it every second.
 5. **Among the eligible replicas the request takes a slot on the better of two random ones**, by the used fraction
    of the replica's KV token budget. If neither of the two has room, any other with room is tried. The slot is a
-   lease in Valkey ([admission](../requests/admission.md)).
+   lease in Valkey ([admission](../requests/admission.md); [why leases](../decisions/0001-slot-leases-in-shared-store.md)).
 
 The operator changes the state on the management port, 8081: `GET /actuator/drain` lists the replicas and
 `POST /actuator/drain` takes `{model, replica, state, grace, until}`. It answers 400 for a bad body, 404
@@ -30,6 +30,9 @@ The operator changes the state on the management port, 8081: `GET /actuator/drai
 
 The 503 `engine_unavailable` of a chat request, the one in step 2, carries a 5 s `Retry-After`: `ApiErrorHandler`
 sets it on every 503 of the service and replaces whatever the gate computed from the replicas' own back-off.
+
+The alerts for this page (`ReplicaUnhealthy`, `ReplicaWentUnhealthy`, `ReplicaDrainOverdue`) are in
+[Alerts](../operations/alerts.md#the-engine-replicas).
 
 ## What would change it
 

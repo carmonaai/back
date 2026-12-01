@@ -112,13 +112,15 @@ is no stable batch identity to key on — only a position within one step.
 
 **Between the engine and our process.** A batch changes every step and crosses a process boundary, so the
 tokens are sorted into per-request queues the moment they are produced. A queue lookup costs microseconds
-against a step that takes about 24 ms here (TPOT p95 21 to 24 ms in the bench on the RTX 3050).
+against a step that takes about 24 ms here (TPOT p95 21 to 24 ms in the same bench).
 
 **Inside our services: nothing to match.** This is the part that surprises people. `inference-service` gives
 each request its own HTTP call to the engine, its own reactive stream in, and its own response out. The
 gateway does the same. On Netty and Reactor a waiting request is just a socket, so there is no shared list, no
 lookup table, and no correlation id to get wrong — a token physically travels along the connection that
-belongs to one client.
+belongs to one client. A model has a list of engine replicas, and which one the call goes to is decided before
+the call, by the slot lease admission takes ([Which replicas may take work](replicas.md)); after that, the call
+and its stream belong to that one replica.
 
 That is why this platform has **no batcher in Java** and no 40 ms fill window. The batching that matters
 happens inside the engine at every token; a second batcher in front of it would add latency and could not

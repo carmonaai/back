@@ -176,7 +176,7 @@ own admission decision, its own timeout and its own way to lose a request. Today
 request is the engine's own queue, and the only other place one can stop is admission's bounded wait — which
 ends in a 429 rather than in a buffer.
 
-**The measurements are the argument.** On the RTX 3050, four concurrent requests produce 157 output tok/s with
+**The measurements are the argument.** On one consumer GPU, four concurrent requests produce 157 output tok/s with
 TTFT p95 at 801 ms; eight produce 159 tok/s with TTFT p95 at 4,033 ms. The engine is already saturated at
 four, so the only thing a bigger batch would add is queueing — and queueing is what a batcher exists to
 create.
@@ -210,7 +210,7 @@ and `cache_salt` — and the GPU engine is where the numbers come from.
 - [`Engine.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Engine.java)
   — one API call, one SSE stream: no grouping anywhere.
 - [`ChatRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java)
-  — `priority` from the tier and `cache_salt` from the organization: the only two hints the engine gets.
+  — `priority` from the tier and `cache_salt` from the organization: the two scheduling and caching hints set on every request (a reasoning level, when the model lists levels, is the only other thing the service adds).
 - [`application-gpu.yaml`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/resources/application-gpu.yaml)
   — `slots: 4` and `queue: 2`, and the bench comment behind them.
 - [`compose.gpu.yaml`](https://github.com/carmonaai/back/blob/main/docker/compose.gpu.yaml)

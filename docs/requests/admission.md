@@ -8,7 +8,7 @@ before it is allowed near it.
 
 Admission is a check of the replicas and then two gates in a fixed order. First it asks which engine replicas may
 take new work (the [replica gates](../inference/replicas.md)); with none, the answer is a
-503 at once. Then come three per-minute buckets in Valkey, and then two in-flight caps held as slot leases in Valkey,
+503 at once. Then come three per-minute buckets in Valkey, and then two in-flight caps held as slot leases in Valkey ([why](../decisions/0001-slot-leases-in-shared-store.md)),
 which every inference-service replica counts. Failing the buckets is an immediate 429; failing a cap is a 429 too,
 unless the tier pays — those may wait 1.5 seconds for a slot first.
 
@@ -132,7 +132,8 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
 </div>
 
 1. **One Lua script charges three buckets** for the pair (organization, model): requests per minute, input
-   tokens per minute, and output tokens per minute. One script, one round trip, one hash slot — so the three
+   tokens per minute, and output tokens per minute. One script, one round trip, one hash slot (the keys are
+   `rl:{<organization id>:<model id>}:requests`, `:input` and `:output`) — so the three
    cannot disagree about the same arrival.
 2. **Input is charged on an estimate**: the request body's UTF-8 length ÷ 4. Counting real tokens would mean
    a GPU round trip to `/tokenize`, and that endpoint is not covered by the engine's API key.
@@ -147,7 +148,8 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    percent of them, `0.85·C`; enterprise gets `C+q`. `C` and `q` are the slots and the queue places of the
    model's engine replicas added up, and a share is at least 1 (`tierCap`). On a model with `C = 4` and `q = 2`
    that is 2, 3 and 6. Next comes the organization's own `max-in-flight` (2, 4 and 16 in the shipped tiers), which
-   caps what one customer can take of it. Last, the script picks the replica: the better of two random ones with a
+   caps what one customer can take of it. The leases are sorted sets, `lease:{<model id>}:<replica number>`
+   for each replica and `lease:{<model id>}:org:<organization id>` for each organization. Last, the script picks the replica: the better of two random ones with a
    free slot and room in its KV token budget ([Which replicas may take work](../inference/replicas.md)).
    The per-minute limits of the three buckets and that `max-in-flight` belong to the tier: the global `tiers`
    unless the model's own entry has a `tiers.<tier>` of its own, which replaces the four limits for that model
@@ -170,7 +172,7 @@ Every refusal is an OpenAI-shaped body. A 429 carries `retry-after` in whole sec
 |---|---|---|---|
 | a bucket is below 1 (requests, input tokens or output tokens) | 429 | `rate_limit_exceeded` | the exact time that bucket needs to refill, in `retry-after-ms` |
 | the organization holds its `max-in-flight` | 429 | `rate_limit_exceeded` | 1,000 ms |
-| the tier's share of the model's slots is taken | 429 | `model_busy` | 1,000 ms |
+| the tier's share of the model's slots is taken, no replica has a free place, or none has room in its KV token budget for the request | 429 | `model_busy` | 1,000 ms |
 | a flex request finds no spare capacity | 429 | `resource_unavailable` | 1,000 ms |
 | no replica of the model may take new work (health gate, drain) | 503 | `engine_unavailable` | the soonest replica's wait, at least 1,000 ms, in `retry-after-ms`; `Retry-After` reads 5 |
 | a batch line's organization has no credit | 402 | `insufficient_balance` | none |
@@ -220,8 +222,8 @@ anything that would not fit instead makes a customer's *first* request of the mi
 `max_tokens` exceeds the whole per-minute budget.
 
 **The input estimate overshoots further.** The same rule lets the input bucket take the whole estimate of one request,
-whatever its size: a request is not refused for being larger than a tier's whole per-minute input limit. In the live check
-of 2026-11-13 a body of 5 MiB, 1,310,720 estimated tokens, was admitted for a trial organization, whose bucket holds
+whatever its size: a request is not refused for being larger than a tier's whole per-minute input limit. In a run
+against the simulator a body of 5 MiB, 1,310,720 estimated tokens, was admitted for a trial organization, whose bucket holds
 20,000, and its `x-ratelimit-remaining-tokens` read 0: the header is clamped there (`Math.max(0, input)` in `Admission`),
 while `buckets.lua` lets the level go negative. When the request ends, settlement replaces the estimate with the engine's
 own prompt count (the simulator counted 6 tokens for that body), so what stays owed is the real prompt's, about 52 minutes

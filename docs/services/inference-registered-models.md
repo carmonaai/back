@@ -78,7 +78,6 @@ list, so a restart while model-service is down forgets every registered model un
 process until the first one, so a model-service that never answered shows as growing and not as missing),
 `carmona_inference_models{source}` (`configured` or `registered`), `carmona_inference_models_skipped` (the entries the last pass
 refused: a registered model that is not being served) and `carmona_inference_models_refresh_total{outcome}` (`ok`, `failed`,
-`inconsistent`, at 0 from the start). The alerts are `ModelListStale` and `ModelEntrySkipped`
-([Observability](../operations/observability.md)).
+`inconsistent`, at 0 from the start). The alerts are [`ModelListStale`](../operations/alerts.md#modellistale) and [`ModelEntrySkipped`](../operations/alerts.md#modelentryskipped).
 
 **Back to:** [Inference](inference.md).

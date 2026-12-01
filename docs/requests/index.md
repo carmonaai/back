@@ -207,7 +207,7 @@ request changes hands or changes state — which is also where it can be refused
 - [`ApiKeyAuthenticationManager.java`](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/ApiKeyAuthenticationManager.java)
   — key resolution, the 60 s cache and the credit flag.
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java)
-  — the two routes, the relay and the ending.
+  — the three routes (`/v1/models`, `/v1/models/{id}`, `/v1/chat/completions`), the relay and the ending.
 - [`Admission.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Admission.java)
   — buckets, in-flight caps and the bounded wait.
 - [`Engine.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Engine.java)

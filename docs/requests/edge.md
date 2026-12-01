@@ -140,13 +140,14 @@ is minted on the way in, the log line is written on the way out.</figcaption>
 3. **The URL must not carry a credential.** A query string matching `cmn_`, `key` or `token` (case
    insensitive) is refused with 400 `credentials_in_url`.
 4. **A POST must state its size.** No `Content-Length` is 411 `length_required`; more than the cap is 413
-   `request_too_large`: 4 MB (`carmona.gateway.request-body.max-size`) for every `/v1` request, 32 MB
-   (`chat-max-size`) for `POST /v1/chat/completions` only. The same filter that would have streamed a chunked
+   `request_too_large`: 4 MB (`carmona.gateway.request-body.max-size`) for every `/v1` request except a chat POST, 32 MB
+   (`chat-max-size`) for `POST /v1/chat/completions`. The values are in the [configuration reference](../operations/configuration.md#gateway-service). The same filter that would have streamed a chunked
    body cannot be trusted to stop one, which is why the length is required rather than measured.
 5. **It passes, and the key is resolved** by the API-key security chain — [step 2](identity.md) — and the
    gateway forwards the request to inference-service without the `Authorization` header.
 6. **When the exchange ends, one line is written** to the access log with the request id, method, path
-   without its query string, status, duration, peer address and whatever ids are known — refusals included.
+   without its query string, status, duration, client address (the TCP peer, or the last `X-Forwarded-For` entry
+   when the request came from a trusted proxy) and whatever ids are known — refusals included.
 
 ## Why it is like this
 

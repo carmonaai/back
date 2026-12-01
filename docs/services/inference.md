@@ -60,8 +60,8 @@ once the request has ended.</figcaption>
    already resolved.
 2. **`ChatRequest.parse` narrows it to an allowlist** and rejects anything else, so ten client fields reach the
    engine and no more.
-3. **The service fills in what it decides**: the model, `n = 1`, `max_tokens`, the stream options, and — for a
-   vLLM engine — the scheduling `priority` and the cache salt.
+3. **The service fills in what it decides**: the model, `n = 1`, `max_tokens`, the stream options, the
+   scheduling `priority` and the cache salt (sent on every request; vLLM is the engine that acts on them).
 4. **The engine's tokens travel back as they are generated**, on a path of their own, because a streaming
    answer is not a reply that arrives at the end.
 5. **When the request ends, an event reports what it cost**, carrying ids and counts and never the prompt or
@@ -105,10 +105,10 @@ rotation and writes state, so the port must stay unpublished ([Which replicas ma
 Exactly these fields are copied through: `messages`, `temperature`, `top_p`, `stop`, `presence_penalty`,
 `frequency_penalty`, `seed`, `tools`, `tool_choice`, `parallel_tool_calls`.
 
-A field that is not on the list is dropped, with five exceptions that are refused instead with
+A field that is not on the list is dropped, with four exceptions that are refused instead with
 400 `unsupported_parameter`: a `response_format` whose `type` is not `text`, a `logprobs` that is not `false`,
 `top_logprobs` and `logit_bias`. `user`, `metadata`, `top_k` and `min_p` are ignored without an error. The service
-sets `model`, `n = 1`, `max_tokens`, `stream`, `stream_options` when streaming, and for a vLLM engine `priority` and
+sets `model`, `n = 1`, `max_tokens`, `stream`, `stream_options` when streaming, and on every request `priority` and
 `cache_salt`. That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
 completions, cannot claim a larger output budget than the model allows, and cannot pass a vLLM extension, a
 `chat_template_kwargs` or a user id through to the engine. The one engine setting a client does steer is the
@@ -134,12 +134,14 @@ effect — the rest of it is [admission](../requests/admission.md).
 ## What the service refuses
 
 Every refusal is an OpenAI-shaped body, `{"error":{"message","type","code"}}`, with a fixed message. The rows are
-in the order the checks run.
+in the order the checks run, except that a 413 for a body with no declared length can only come as the body is read.
 
 | Status | `code` | When |
 |---|---|---|
-| 401 | `invalid_api_key` | the identity headers are missing, or `tier` is not `trial`, `standard` or `enterprise` |
 | 413 | `request_too_large` | the declared length is over the largest body any model takes, or a body with no declared length passes it as it is read |
+| 503 | `server_busy` | the bodies the service holds at once would pass the [body budget](inference-request-limits.md); answered before the body is read |
+| 401 | `invalid_api_key` | the identity headers are missing, or `tier` is not `trial`, `standard` or `enterprise` |
+| 400 | `invalid_batch_line` | a `batch-line` header that is not `{batchId} {line} {batchCreatedAt}` (only batch-service sends one) |
 | 400 | `invalid_json` | the body is not JSON, or not a JSON object |
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
 | 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes |
@@ -154,7 +156,6 @@ in the order the checks run.
 | 400 | `control_token_in_content` | only when the guard is set to `reject` instead of the default `neutralize` |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | [admission](../requests/admission.md): a bucket, a cap, or no spare capacity for flex |
 | 503 | `engine_unavailable` | no replica may take new work, or the engine could not be reached |
-| 503 | `server_busy` | the bodies the service holds at once would pass the [body budget](inference-request-limits.md) |
 | 503 | `engine_timeout` | the engine did not answer within the first-event, idle or response timeout |
 | 502 | `engine_error` | the engine answered 5xx, or a 4xx that is not a JSON error, or 401 or 403, or answered 200 with no usable body |
 | 4xx | `engine_rejected` | the engine refused the request with its own 4xx and a JSON error body, passed on as it was |
@@ -202,12 +203,12 @@ the batch lane, so `flex` is ignored for it rather than applied twice.
 
 ## The identity it reads
 
-`Caller.from(headers)` reads three headers and nothing else: `id-organization`, `id-api-key` and `tier`. The
+`Caller.from(headers)` takes the caller from three headers, `id-organization`, `id-api-key` and `tier`, and reads a fourth that only a batch line has. The
 gateway sets them and strips any inbound copy, so a request that arrives without them did not come through the
 gateway and is answered 401 `invalid_api_key`. A `tier` outside `trial`, `standard`, `enterprise` fails the
 same way.
 
-The fourth is `batch-line`, of the form `{batchId} {line} {batchCreatedAt}`, which marks a request
+That fourth is `batch-line`, of the form `{batchId} {line} {batchCreatedAt}`, which marks a request
 batch-service is running for a batch. The gateway strips that header too, or a client could buy answers at
 batch prices.
 

@@ -8,7 +8,7 @@ inference-service reads from that list is in [Registered models](inference-regis
 A model is an entry of `carmona.inference.models`: settings alone, no code, and nothing in the backend is named
 after or sized for one model. The backend reads no architecture, no weights and no `config.json`; it holds numbers
 and names. Which models an engine can load is the engine's question (the engine is vLLM, ADR 0002), and the
-backend adds no limit of its own to it. Kimi K3.1-Pro on a rented node, `carmona/kimi-k3.1-pro`, is the first worked
+backend adds no limit of its own to it. The Kimi K3.1-Pro entry, `carmona/kimi-k3.1-pro`, is the first worked
 example (entry 4 of `docker/models.example.yaml`), not a special case. Every key is described in the [configuration reference](inference-configuration.md);
 this is what to do with them together.
 
