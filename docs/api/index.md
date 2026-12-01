@@ -183,7 +183,7 @@ the Files and Batch API list their own codes in the reference.
 A request meets three limits, in this order. Each is a different code, so you can tell them apart.
 
 **1. The gateway's flood brake.** One token bucket per caller, shared by every gateway replica through
-Valkey. It is a backstop against a flood, not a quota.
+Valkey. It is a backstop against a flood, not a quota. The numbers are settings ([Configuration](../operations/configuration.md#gateway-service)).
 
 | Caller | Burst | Refill per second |
 |---|---|---|

@@ -162,11 +162,11 @@ The log is split over three pages so that each stays short. The areas are the sa
 |---|---|---|
 | Local only: one developer machine, synthetic data, no outside users, no legal entity; hosting deferred | Nothing real is at stake while the shape is still moving, and hosting is a decision with legal consequences — [Running it locally](../operations/running.md) says what the stack actually is | Renting a cloud GPU and a hosted environment first — see [Abandoned ideas](abandoned.md) |
 | The engine is the development machine's own consumer GPU | It costs nothing and it is already there; the numbers it produces size the prototype's caps | A free cloud GPU, every option of which was rejected for a stated reason |
-| vLLM runs with `--gpu-memory-utilization 0.78` and `--kv-cache-dtype fp8` | Windows keeps about 1 GB of VRAM for the desktop and CUDA under WSL2 costs about 0.9 GiB more; with bf16 the KV cache could not hold one 4096-token request. Ceiling: the effect of an FP8 KV cache on Portuguese quality is unmeasured | 0.90 utilisation, which refuses to start; bf16 KV, which cannot serve a full-length request |
+| vLLM runs with `--gpu-memory-utilization 0.78` and `--kv-cache-dtype fp8` | a GPU that also drives a desktop loses about 1 GB of VRAM to it, and CUDA under WSL2 costs about 0.9 GiB more; with bf16 the KV cache could not hold one 4096-token request. Ceiling: the effect of an FP8 KV cache on Portuguese quality is unmeasured | 0.90 utilisation, which refuses to start; bf16 KV, which cannot serve a full-length request |
 
 ## Still open
 
-Nothing below has been chosen, and each blocks a named thing. Two further decisions are deferred rather than open, because the work that needs them does not exist yet: **hosting and GPU** (AWS `sa-east-1` is the only in-country hyperscaler with H100s and it is expensive; Magalu Cloud needs a quote; abroad needs ANPD standard contractual clauses) and **the platform** (Kubernetes with KEDA, nginx at the edge).
+Nothing below has been chosen, and each blocks a named thing. Two further decisions are deferred rather than open, because the work that needs them does not exist yet: **hosting and GPU** (a GPU inside the country avoids a cross-border transfer; abroad needs ANPD standard contractual clauses) and **the platform** (Kubernetes with KEDA, nginx at the edge).
 
 | Open question | What it blocks | Where the options stand |
 |---|---|---|
