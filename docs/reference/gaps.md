@@ -17,7 +17,7 @@ part of the ranking — a one-line fix that blocks launch outranks a week of wor
   <title id="gap-title">A gap map: what runs, what waits, and what is not there</title>
   <desc id="gap-desc">Three lanes. The top lane is built and a packet runs along its rail: the gateway,
   admission, the relay to the engine, and the path from usage to ledger. The middle lane is deferred with a
-  named trigger — object storage, Kafka, a second replica, console invitations. The bottom lane is unbuilt:
+  named trigger — the 4 MB batch file cap, Kafka, rolling deploys, console invitations. The bottom lane is unbuilt:
   the payment rail, the customer console, embeddings and an alerting destination. Neither lower lane has a
   rail or a packet, because nothing runs there.</desc>
 
@@ -77,8 +77,8 @@ part of the ranking — a one-line fix that blocks launch outranks a week of wor
   <!-- Lane 2: deferred, with a named trigger -->
   <g class="cmn-node cmn-node--soft" id="gap-objectstore" aria-labelledby="gap-objectstore-label">
     <rect x="136" y="104" width="140" height="48" rx="10"/>
-    <text id="gap-objectstore-label" x="206" y="122">Object storage</text>
-    <text class="cmn-sub" x="206" y="138">files above 4 MB</text>
+    <text id="gap-objectstore-label" x="206" y="122">Batch file size</text>
+    <text class="cmn-sub" x="206" y="138">cap is 4 MB</text>
   </g>
   <g class="cmn-node cmn-node--soft" id="gap-kafka" aria-labelledby="gap-kafka-label">
     <rect x="288" y="104" width="140" height="48" rx="10"/>
@@ -87,8 +87,8 @@ part of the ranking — a one-line fix that blocks launch outranks a week of wor
   </g>
   <g class="cmn-node cmn-node--soft" id="gap-replica" aria-labelledby="gap-replica-label">
     <rect x="440" y="104" width="140" height="48" rx="10"/>
-    <text id="gap-replica-label" x="510" y="122">Second replica</text>
-    <text class="cmn-sub" x="510" y="138">shared counters first</text>
+    <text id="gap-replica-label" x="510" y="122">Rolling deploy</text>
+    <text class="cmn-sub" x="510" y="138">waits for Kubernetes</text>
   </g>
   <g class="cmn-node cmn-node--soft" id="gap-invites" aria-labelledby="gap-invites-label">
     <rect x="592" y="104" width="140" height="48" rx="10"/>
@@ -152,41 +152,34 @@ One caveat about the sources. The handoff's own ranked list is a snapshot from 2
 | 2 | **No customer console.** The only UI in the repository is `demo/`, a one-page console used to record the walkthrough videos; nothing lets a customer mint a key, rotate it, read usage or see a balance | unbuilt scope | Phase 7b's console SPA on the same origin as the console API — the endpoints behind it exist and are already routed, and [Money](../data/money.md) describes what they return |
 | 3 | **No legal entity, DPA, acceptable-use policy, ROPA or named data-protection contact, and no decided retention periods** | unbuilt scope, waiting on counsel and on the user | The plan's "before real customer data reaches any GPU" checklist, plus a retention decision per data class |
 | 4 | **No Alertmanager, so nothing pages anybody.** Prometheus evaluates the rules and Grafana shows their firing state; no destination has been chosen | deliberate deferral | Pick a destination. The rules, the metrics and the on-demand `GET /actuator/reconcile` already exist — [Observability](../operations/observability.md) lists them |
-| 5 | **One GPU, one engine endpoint per model, no replica routing.** Deployment config holds one engine URL per model, so [Inference](../services/inference.md) has nothing to route between | deliberate deferral | Multi-replica routing with more GPUs — fewest-waiting first, or the llm-d router on Kubernetes |
-| 6 | **In-flight caps live in one JVM's memory**, so a second replica would double every cap | deliberate deferral | Shared counters in Valkey, or a fixed share per replica, **before** a second inference-service exists |
-| 7 | **No Kubernetes and no second replica**, so there is no rolling deploy and no availability target that means anything | unbuilt scope, platform decision deferred | The phase-7 decision: Kubernetes with KEDA autoscaling and nginx at the edge. The observability half is already provisioned from files in `docker/` |
+| 7 | **No Kubernetes, so no rolling deploy and no availability target that means anything.** The stack runs one replica of each service by default; `INFERENCE_REPLICAS` and `GATEWAY_REPLICAS` start several in compose, which is what the fleet drills use | unbuilt scope, platform decision deferred | The phase-7 decision: Kubernetes with KEDA autoscaling and nginx at the edge. The observability half is already provisioned from files in `docker/` |
 | 8 | **Tracing is not wired.** No `micrometer-tracing`, no OpenTelemetry agent or collector, no backend; `trace_id` and `span_id` in the JSON logs are the only correlation | deliberate deferral that became permanent | The OTel Java agent in each image with `OTEL_EXPORTER_OTLP_ENDPOINT` and a 0.1 sampler, body and header capture off — and a backend to look at |
-| 9 | **Batch files are capped at 4 MB and stored in Postgres `bytea`**; OpenAI allows 200 MB, so a real batch upload fails at the gateway | deliberate deferral | Object storage once hosting is decided. The cap itself is one setting, `carmona.gateway.request-body.max-size` (a chat completion has its own, `chat-max-size`), and batch-service's multipart limit of 4MB has to rise with it; [Batch API design](../operations/batch-api.md) covers the rest of the surface |
-| 10 | **`GET /v1/embeddings` does not exist.** The inference service has exactly two routes: `POST /v1/chat/completions` and `GET /v1/models` — see [Inference](../services/inference.md) | unbuilt scope, out of scope until there is a reason | A decision first, then an engine that serves it. Note that a batch file whose `endpoint` is `/v1/embeddings` is already refused at creation with `invalid_line` |
+| 9 | **Batch files are capped at 4 MB**; OpenAI allows 200 MB, so a real batch upload fails at the gateway. The files are in S3-compatible object storage and are kept 7 days as shipped (`carmona.batch.file-retention`) | deliberate deferral | Raise the cap. It is one setting, `carmona.gateway.request-body.max-size` (a chat completion has its own, `chat-max-size`), and batch-service's multipart limits (4MB) have to rise with it; [Batch API design](../operations/batch-api.md) covers the rest of the surface. Production does not offer batch at all while `batch-enabled` is false ([ADR 0009](../decisions/0009-the-batch-api-is-built-and-hidden-in-production.md)) |
+| 10 | **`POST /v1/embeddings` does not exist.** The inference service has three routes: `POST /v1/chat/completions`, `GET /v1/models` and `GET /v1/models/{id}`, so any other OpenAI path is not served — see [Inference](../services/inference.md) | unbuilt scope, out of scope until there is a reason | A decision first, then an engine that serves it. Note that a batch file whose `endpoint` is `/v1/embeddings` is already refused at creation with `invalid_line` |
 
 ## 2 · What blocks the second customer, or the second engineer
 
 | # | The gap | Kind | The concrete fix |
 |---|---|---|---|
-| 11 | **Password-reset mail has a per-IP throttle and no per-email one**, so the per-IP bucket is the only ceiling on reset mail to one address | deliberate deferral | A per-email counter in Valkey beside the per-IP bucket |
-| 12 | **Invitations are not built, and the SMTP credentials for a real provider wait for hosting.** Registration, verification, reset and the "already registered" notice all work, through Mailpit in compose | unbuilt scope | Invitations, and a real SMTP provider — the mail path itself already exists |
+| 12 | **Invitations are not built, and the SMTP credentials for a real provider wait for hosting.** An organization's manager can add an account that already exists, by its email, as a member; nobody is mailed and there is no way to invite someone who has no account. Registration, verification, reset and the "already registered" notice all work, through Mailpit in compose | unbuilt scope | Invitations, and a real SMTP provider — the mail path itself already exists |
 | 13 | **No `last_used_at` on API keys**, so a customer cannot tell which key is safe to revoke | deliberate deferral | A throttled writer fed by usage events rather than a write on the request path: `UsageEvent` already carries `api_key_id` |
 | 14 | **Per-service p95/p99 is not computable**: Micrometer publishes `http_server_requests_seconds` with `_count`, `_sum` and `_max` and no `_bucket` | deliberate deferral, recorded with the exact property | `management.metrics.distribution.percentiles-histogram.http.server.requests: true` in each `api/*/application.yaml`. The inference SLOs are unaffected; those timers publish their own buckets |
-| 15 | **Three revenue panels have no metric behind them**: `carmona_usage_seal_lag_seconds`, `carmona_billing_debit_lag_seconds` and `carmona_billing_no_credit_organizations` are named in a dashboard and published by no service | unbuilt scope | Instrument the seal job, the debit job and `CreditFlags`; the panels light up as soon as the series exist |
 | 16 | **The gateway's `uri` tag is `UNKNOWN` for every public request**, so `http_server_requests_seconds` cannot break public traffic down by route | deliberate deferral | Set the route pattern on the exchange in gateway-service; the gateway's own `spring_cloud_gateway_requests_seconds_count{routeId,…}` covers route-level RED meanwhile |
 | 17 | **The two pinned-version advisories were never independently verified.** The review names a vLLM error-message path leak and a Netty request-smuggling family, and says itself that it did not verify them | defect in the record, not in the code | Open both advisories against the pinned image and the resolved Netty version, then either bump or record that the pin is already past them |
 | 18 | **vLLM's own key protects only `/v1`, `/v2`, `/inference` and `/cohere`**; `/invocations`, `/pause`, `/abort_requests` and `/update_weights` stay open to anything that can reach the port | deliberate deferral, safe only on a private network | A path allowlist (`/v1/*`, `/health`, `/metrics`) at the edge of any host where the engine is not on an internal network |
 | 19 | **The bench's workers ignore `retry-after-ms`.** The service side is fixed — a paying tier now waits up to 1.5 s for a slot — but `docker/bench.sh`'s curl workers retry immediately, so a start race can still show a goodput number the service did not cause | deliberate deferral, offered as the next fix | Make the bench workers honour the header, as an SDK does, and re-run the three-tier check |
-| 20 | **The engine gauges refresh once an hour**, because they are read by the reconciler's scrape rather than a per-second pipeline | deliberate deferral | The per-second scrape into memory that the plan places with the multi-replica work; until then `EngineQueueSustained` is a slow trend, and a metric the engine does not expose stays absent rather than reading a false 0 |
 
 ## 3 · Recorded ceilings that block nothing today
 
 | # | The gap | Kind | The concrete fix |
 |---|---|---|---|
-| 21 | **A new organization can call `/v1` until its first debit**, because it has no balance row and therefore no flag. The overshoot is at most one window of usage | deliberate deferral | Trial credit at organization creation — a decision, not a bug |
 | 22 | **Flex usage is recorded as mode `batch`**, so a flex request appears in a batch report and is priced like a batch line | deliberate deferral | A `flex` mode of its own: CHECK constraints, price rows and `UsageService.MODES` |
 | 23 | **The usage summary prices per day, not per window.** A price that changes inside a day misprices that day's earlier tokens, by under 1 micro-BRL per window; the ledger charge itself stays exact | deliberate deferral | Per-window pricing in the summary, when the price history or the read needs bounding |
 | 24 | **No maximum API key lifetime**: the caller decides, and null means never | deliberate deferral | A policy in the console; the server takes what the caller asks for, on purpose |
 | 25 | **A crash between an answer's last byte and its `XADD` still loses that event**, about a millisecond of window | accepted risk | None wanted: billing before answering would put a write in front of every request. The reconciliation is what makes it visible |
 | 26 | **The reconciliation warns rather than alerts.** Past `max(0.5%, the tokens that can be in flight)` it logs a WARN and sets `carmona_inference_reconcile_mismatch`; the rule fires and, with no destination, nobody is paged | deliberate deferral | The alerting destination in row 4. The metric and the rule are already there |
 | 27 | **The gateway's flood brake falls back to per-replica memory when Valkey is down.** It fails open by design, so an outage multiplies the effective limit by the number of replicas — one today | deliberate deferral | None: the checks that must fail closed are the API-key lookup and the credit flag, and they do |
-| 28 | **`client_ip` in the access log is the TCP peer**, so a request that arrived through a proxy would be logged as the proxy | deliberate deferral | nginx with `X-Forwarded-For $remote_addr` (overwritten, never appended) plus the gateway's forwarded-headers strategy, before the log is relied on for a Marco Civil request |
-| 29 | **A cancelled stream on the CPU engine is estimated** — input from body bytes, output from content chunks — because llama.cpp reports usage only at the end of a stream | deliberate deferral, CPU only | Nothing while the CPU engine is the CI engine; vLLM reports running usage, so the GPU path is measured, not estimated |
+| 28 | **`client_ip` in the access log is the TCP peer until the proxy's network is listed.** `carmona.gateway.trusted-proxies` ships empty (`CARMONA_GATEWAY_TRUSTED_PROXIES`), so a request that arrived through a proxy is logged, and limited on `/auth`, as the proxy | deliberate deferral | Set the property to the proxy's network when the proxy is put in front. `ClientAddress` then takes the last `X-Forwarded-For` entry, which is one trusted hop; a second proxy needs a hop count there |
 | 30 | **The Batch API's shape differs from OpenAI's in three places**: validation happens at creation with a 400 naming the bad line instead of an asynchronous `validating` → `failed`, there are no list endpoints and no `metadata`, and a file must POST to `/v1/chat/completions` | deliberate deviation | Only if a customer's client depends on the polling state; the deviation is deliberate and cheaper |
 | 31 | **`BillingJobs` logs only the exception class**, which hides the cause | defect | Log the root cause's class too. It is one line, and this is the job whose failure means nobody is billed |
 | 32 | **Leftover synthetic data in the local database** — bench accounts and organizations, files of experiment organizations | local only, harmless | Nothing; it is the developer's database, and deleting user data is not an agent's decision |
@@ -201,9 +194,26 @@ One caveat about the sources. The handoff's own ranked list is a snapshot from 2
 | 41 | **The 413 that reached a caller as the gateway's 503 was not reproduced, so the drain is not shown to cure it.** In the live check of 2026-11-13 the same 17 MiB chat request got the 413 in two runs and the gateway's own 503 `inference_unavailable` in the third (its connection to inference-service closed before it had read the answer). On the laptop, which runs Windows and the NIO transport, 0 of 109 such requests failed before the drain and 0 after. Whether a direct caller that sends `Expect: 100-continue` now uploads its whole body before the 413 was not run | defect, with a fix that is not shown to work | The 17 MiB request through the gateway on the compose stack on Linux, three times or more, after the merge, and one with `Expect: 100-continue` straight to inference-service |
 | 42 | **The input bucket lets one request far above a tier's limit pass.** Admission asks only that each bucket holds at least 1 and charges the whole estimate: a body of 5 MiB (1,310,720 estimated tokens) was admitted for a trial organization whose limit is 20,000, and its header read 0. The estimate is corrected to the engine's own count when the request ends, so what stays owed is the real prompt's. What a second request of that organization gets was not tried; by `buckets.lua` it is refused while the bucket is below 1 | deliberate deferral, the rule `Admission` states for the output bucket | A decision for the first model with a large window: refuse a request whose estimate exceeds the tier's whole per-minute input limit (it then can never pass), or leave it and size that model's own `tiers` from the bench ([Adding a model](../services/inference.md#adding-a-model)) |
 | 43 | **The start log of inference-service does not state the request-size bound or the body budget.** The 21 lines of its start in the live check have nothing about either, so an operator cannot read from them what a model's window made of the bound | unbuilt scope | One INFO line at start: each model's bound in bytes, the largest bound, the body budget and `drain-up-to` |
-| 44 | **An organization with no credit cannot call its own model.** The gateway applies the credit flag to every `/v1` request before any model is looked at, so it cannot tell a model the caller rented from a public one. An organization's own model never lowers its balance, but a new organization has the flag until its first grant | open decision, the owner's | Keep it (a customer needs credit on the account even for his own GPU), or a small grant when the model is registered, or let the gateway know the models a caller owns, which it does not today |
+| 44 | **An organization with no credit cannot call its own model.** The gateway applies the credit flag to every `/v1` request before any model is looked at, so it cannot tell a model the caller rented from a public one. An organization's own model never lowers its balance, but a new organization has the flag until its first grant | open decision | Keep it (a customer needs credit on the account even for his own GPU), or a small grant when the model is registered, or let the gateway know the models a caller owns, which it does not today |
 | 45 | **A registered model has no roles or control-token patterns of its own.** It runs on the global ones. A pattern a customer registers would be compiled and run over every request body of the shared JVM, and the check that exists refuses only an invalid or empty-matching one | deliberate deferral | Patterns bounded at registration (a length cap, a compile check, an adversarial probe) and a counting wrapper at match time, about thirty lines on each side |
 | 46 | **The url of a replica is checked by its name, not by what it resolves to.** A public name that later resolves to an internal address is not caught at registration, nor is a name such as `x.internal`, and inference-service calls the url from inside the network with the engine's key | deliberate deferral | Egress filtering of inference-service, which is not in this repository |
+| 47 | **A request with no tier throws a `NullPointerException` instead of being refused.** In batch-service, `Caller.from` asks `Set.of(...).contains(tier)` of a missing `tier` header, which throws, so the caller gets a 500 where the code means a 401 `invalid_api_key`. In usage-service, `UsageService.validate` does the same with an event whose `tier` is null, so the post fails with a 500 where it means a 400. The gateway always sends a tier and `organization.tier` is `NOT NULL`, so only a direct caller of either service reaches it | defect, found by the architecture review and left alone because fixing it changes behaviour | Test for null before the set lookup in both places and answer the refusal each already names, with a test that sends no tier. It is a change of behaviour, so it needs a decision first |
+
+## 4 · Closed since the last pass
+
+The numbers above are ids: a row that closed keeps its number and leaves the list, so a link to "row 6" still means the same thing. These are the ones this page used to carry and the code has since closed.
+
+| # | What the row said | What the code does now |
+|---|---|---|
+| 5 | One engine endpoint per model, no replica routing | A model can list `replicas` (`InferenceProperties.Model`); `lease-take.lua` takes a slot on the replica with room, picked from two random candidates, and a replica that fails its health checks is taken out ([Inference](../services/inference.md)) |
+| 6 | In-flight caps live in one JVM's memory | They are slot leases in Valkey, sorted sets `lease:{model}:…` taken, renewed and released by four Lua scripts, with a `lease-ttl` of 30 s; only the virtual token counters stay in memory ([ADR 0001](../decisions/0001-slot-leases-in-shared-store.md)) |
+| 11 | Password-reset mail has no per-email throttle | At most 3 unspent reset links per account in one hour; the next request mails nothing and answers the same (`AccountService`, `MAX_RESETS`) |
+| 15 | Three revenue panels have no metric behind them | `UsageGauges` publishes `carmona_usage_seal_lag_seconds`; `BillingGauges` publishes `carmona_billing_debit_lag_seconds` and `carmona_billing_no_credit_organizations` |
+| 20 | The engine gauges refresh once an hour | inference-service scrapes its replicas' `/metrics` every 5 s (`scrape-every`) |
+| 21 | A new organization can call `/v1` until its first debit | A new organization starts with a zero balance, which is out of credit: its first `/v1` call gets a 402 until a grant lifts it (`BillingService.open`) |
+| 29 | A cancelled stream on the CPU engine is estimated | There is no CPU engine in the code; the engine is vLLM, or the simulator that stands in for it ([ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)) |
+
+What else is not built, and what the observability work chose to leave out, is on [What is not built](not-built.md).
 
 ## Why it is like this
 
@@ -211,7 +221,7 @@ One caveat about the sources. The handoff's own ranked list is a snapshot from 2
   and should be fixed. A **deliberate deferral** is a decision with a trigger, and it should be revisited when
   the trigger fires rather than when somebody notices the note. **Unbuilt scope** is a product that does not
   exist, and the only question worth asking is whether to build it at all.
-- **A deferral is not a defect.** Row 9 (batch files in Postgres) and row 6 (in-flight caps in one JVM) are
+- **A deferral is not a defect.** Row 9 (the 4 MB batch file cap) and row 28 (the proxy is not trusted until its network is listed) are
   shortcuts taken on purpose, with their ceilings written into the code as `ponytail:` comments. Calling them
   bugs would make the honest rows harder to find.
 - **Dates are kept because a closed gap is information.** "This was broken and now is not" is worth as much to the next engineer as an open row, so a closed gap stays on the page for a while instead of vanishing.
@@ -219,7 +229,7 @@ One caveat about the sources. The handoff's own ranked list is a snapshot from 2
 
 ## What would change it
 
-A gap leaves this page when the code changes, and the rows above name their own triggers: a hosting decision closes rows 9 and 12 together and unblocks rows 5 and 18; a payment provider closes row 1; a console closes row 2 and with it row 13; a second replica must close row 6 first, which is why row 6 is ranked above row 7; an alerting destination closes rows 4 and 26 at once; and the legal checklist closes row 3, the only row here that no amount of engineering can close.
+A gap leaves this page when the code changes, and the rows above name their own triggers: a hosting decision closes rows 12 and 28 and unblocks row 18, and raises the cap of row 9 once object storage is chosen at a provider; a payment provider closes row 1; a console closes row 2 and with it row 13; an alerting destination closes rows 4 and 26 at once; and the legal checklist closes row 3, the only row here that no amount of engineering can close.
 
 ## Where to look
 

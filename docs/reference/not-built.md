@@ -1,0 +1,31 @@
+# What is not built
+
+**The things the backend does not do, and the things it was decided to leave out. [Known gaps](gaps.md) ranks the rest.**
+
+This page is a list, not a plan. It holds two kinds of entry: what the request-records work left open, and what was ruled out of scope on purpose. Each line says what the code does today.
+
+## Left open by the request-records work
+
+The records and the numbers built on them are described in [ADR 0007](../decisions/0007-request-records-live-in-the-usage-events-table.md) and [ADR 0008](../decisions/0008-refusal-records-are-kept-apart-and-best-effort.md). These parts were not specified:
+
+- **Retention per organization.** Request records are kept 90 days for everyone (`PartitionJob.RETENTION_DAYS`). The retention periods of the rest of the data wait for a decision.
+- **Batch lines in the request list.** A batch line is stored with the mode `batch` and keeps its batch's creation time as its start, so the reads leave it out: a line with no passed-on moment is a batch line (`UsageRepository`, `BATCH_LINE`). Showing them needs a mark of their own and their true start.
+- **Calls to a public model.** The list and the lookup by id are read by deployment name, and the index is on model id and start time. A call an organization makes to a public model belongs to no deployment, so it has no list.
+- **A mark for numbers that come from a simulated engine.** Nothing on a record or a number says that the engine that answered was the simulator.
+- **Refusals made before the deployment is known.** The gateway's own refusals (401, 402, 403 and its 429) and inference-service's before it finds the model leave no record. Only a refusal made after the model was found, for an organization's own model, gets one, and only 15 error codes qualify (`RefusalRecords`).
+- **Credit before model.** An organization with no credit gets a 402 on every key before the gateway reads which model is called, so it cannot call its own model ([gap 44](gaps.md)).
+- **A first password without a console.** An operator can open a verified account with a password nobody knows (`AccountService.provision`); the customer then sets one through the password-reset link, and no page in this repository takes that link.
+- **Windows over the record limit.** A window that holds more than 1,500,000 request records is refused with `over_limit` and nothing is computed from part of it (`carmona.usage.numbers.record-limit`). The next step is hourly sums, which would make the percentiles approximate.
+- **More from the request list.** It pages by a cursor and filters by state, API key and duration. It has no total count, no other sort order and no filter by HTTP status or error code, because its one index serves model id and start time, and each of those would read the whole range.
+
+## Left out on purpose
+
+- **Prompt and answer text.** No record holds the text of a request or an answer: a record has ids, the status and the moments the request reached. Storing text would reverse a recorded decision and needs a legal review first.
+- **Tracing.** There is no tracing library and no collector. The request id is the key that ties one request together across the logs.
+- **Cost per request.** The price of a model an organization registered itself is 0 per token (`Price`, ids that start with `org-`), and the backend knows no GPU price.
+- **More than one loaded model per deployment.** A deployment's name is its one model id ([ADR 0005](../decisions/0005-a-deployments-name-is-its-model-id.md)).
+- **Grouping deployments into a project.**
+
+## Later work with no start
+
+Four further initiatives were named after the request-records work and have no design yet: a GPU resource explorer, alerts and SLO monitoring, advanced cost analytics and a timeline of a deployment's events. Each starts with its own design note, and none is scheduled.

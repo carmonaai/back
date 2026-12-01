@@ -224,9 +224,8 @@ Nothing below has been chosen, and each blocks a named thing. Two further decisi
 The expensive part of a project is not the code — it is knowing why the code is shaped that way six months
 later. Three habits follow from that:
 
-- **The rejected alternative is part of the decision.** "Batch files live in Postgres" is a fact; "batch files
-  live in Postgres because object storage needs hosting first, and the ceiling is a 4 MB upload" is a decision,
-  and only the second one says when to revisit it.
+- **The rejected alternative is part of the decision.** "The Batch API is hidden in production" is a fact; "the Batch API is hidden in production because it was listed with the
+  launch's non-goals" is a decision, and only the second one says when to revisit it.
 - **Open is written as open.** The payment provider, the retention periods and the legal questions are marked
   undecided rather than quietly resolved by whichever default was convenient. A default nobody chose is the
   most expensive kind of decision, because nobody knows to revisit it.
@@ -237,8 +236,8 @@ later. Three habits follow from that:
 
 Most rows carry a ceiling in their *why* column, and each ceiling names its own trigger. The shortcuts with a
 real trigger are collected on [Known gaps](gaps.md) and [Abandoned ideas](abandoned.md): separate database
-roles when the database is shared, object storage when hosting is decided, Kafka when an event gets a second
-consumer, shared counters before a second replica, a `flex` mode of its own when flex needs its own price or
+roles when the database is shared, Kafka when an event gets a second
+consumer, a `flex` mode of its own when flex needs its own price or
 report, and a maximum API key lifetime if a customer asks for a policy.
 
 ## Where to look

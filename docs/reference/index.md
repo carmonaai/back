@@ -154,9 +154,9 @@ Those carry no packet, because reading a file is not a hop through the system.</
 Three conventions hold across the four pages, and they are what make the section worth reading rather than
 skimming:
 
-- **A decision carries its reason and its rejected alternative.** "Batch files live in Postgres" is a fact.
-  "Batch files live in Postgres because object storage needs the hosting decision first, and the ceiling is a
-  4 MB upload" is a decision — and only the second one tells you when to revisit it.
+- **A decision carries its reason and its rejected alternative.** "The Batch API is hidden in production" is a fact.
+  "The Batch API is hidden in production because it was listed with the launch's non-goals" is a decision —
+  and only the second one tells you when to revisit it.
 - **A gap carries its kind as well as its fix.** A defect is a bug. A deliberate deferral is a decision with a
   trigger. Unbuilt scope is a product that does not exist. Calling all three "future work" hides the one row
   that actually blocks launch.
