@@ -183,4 +183,106 @@ nav:
       - Abandoned ideas: reference/abandoned.md
       - Known gaps: reference/gaps.md
       - Which notes to trust: reference/status.md
-      - Glossary: reference/glossary.md
+      - Glossary: reference/glossary.mdnav:
+  - Home: index.md
+  - Start here:
+      - start/index.md
+      - Run the stack: start/run-locally.md
+      - Make your first call: start/first-call.md
+  - API:
+      - api/index.md
+      - Chat and models: api/reference.md
+      - Console and keys: api/reference-console.md
+      - Balance and usage: api/reference-usage.md
+      - Files and batches: api/reference-batch.md
+  - The path of a request:
+      - requests/index.md
+      - 1 · The edge: requests/edge.md
+      - 2 · Who is calling: requests/identity.md
+      - 3 · Admission: requests/admission.md
+      - 4 · The relay: requests/relay.md
+      - 5 · The end, however it ends: requests/ending.md
+  - How inference runs:
+      - inference/index.md
+      - No batcher in Java: inference/batching.md
+      - How a token finds its client: inference/routing.md
+      - Capacity and fairness: inference/capacity.md
+      - Which replicas take work: inference/replicas.md
+      - Prompt caching: inference/prompt-caching.md
+      - The measured run: inference/prompt-caching-measurement.md
+  - Architecture:
+      - architecture/index.md
+      - The shape of the system: architecture/topology.md
+      - Service boundaries: architecture/boundaries.md
+      - Hardening overrides: architecture/hardening.md
+      - Resilience: architecture/resilience.md
+      - Security and privacy: architecture/security.md
+  - Services:
+      - services/index.md
+      - Gateway: services/gateway.md
+      - Errors and access log: services/gateway-errors.md
+      - Auth: services/auth.md
+      - Account: services/account.md
+      - Organization: services/organization.md
+      - Model: services/model.md
+      - Deployment: services/deployment.md
+      - Inference service: services/inference.md
+      - Add a model: services/inference-add-a-model.md
+      - Registered models: services/inference-registered-models.md
+      - Keys of a model entry: services/inference-configuration.md
+      - Request size limits: services/inference-request-limits.md
+      - The usage event: services/inference-usage-event.md
+      - Metering: services/metering.md
+      - Request and refusal records: services/metering-records.md
+      - What the reads return: services/metering-reads.md
+      - Billing: services/billing.md
+      - Batch: services/batch.md
+      - Libraries: services/libraries.md
+  - Data:
+      - data/index.md
+      - Schemas: data/schemas.md
+      - Money: data/money.md
+      - Tenancy: data/tenancy.md
+  - Operations:
+      - operations/index.md
+      - Beyond the first run: operations/running.md
+      - Scripts and ports: operations/scripts.md
+      - Settings by service: operations/configuration.md
+      - Inference timeouts and limits: operations/configuration-inference.md
+      - Observability: operations/observability.md
+      - Metric names: operations/metrics.md
+      - Alerts: operations/alerts.md
+      - Troubleshooting: operations/troubleshooting.md
+      - Add a service: operations/add-a-service.md
+      - CI and shipping: operations/ci.md
+      - Operate the Batch API: operations/batch-api.md
+      - Working notes: operations/knowledge-base.md
+  - Reference:
+      - reference/index.md
+      - Glossary:
+          - Machinery and practice: reference/glossary.md
+          - Requests and timings: reference/glossary-requests-and-timings.md
+          - Customers and capacity: reference/glossary-customers-and-capacity.md
+      - Known gaps:
+          - Gaps, ranked: reference/gaps.md
+          - Recorded ceilings: reference/gaps-ceilings.md
+      - What is not built: reference/not-built.md
+      - Abandoned ideas: reference/abandoned.md
+      - Smaller decisions:
+          - All areas: reference/decisions.md
+          - Product and billing: reference/decisions-product-and-billing.md
+          - Review rounds: reference/decisions-rounds.md
+      - Which notes to trust: reference/status.md
+  - Decision records:
+      - decisions/index.md
+      - 0001 · Slot leases: decisions/0001-slot-leases-in-shared-store.md
+      - 0002 · GPU-only engines: decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md
+      - 0003 · Any model by settings: decisions/0003-any-model-by-settings.md
+      - 0004 · Models registered live: decisions/0004-models-registered-while-the-system-runs.md
+      - 0005 · Deployment name: decisions/0005-a-deployments-name-is-its-model-id.md
+      - 0006 · Deployment service: decisions/0006-the-deployment-has-a-service-of-its-own.md
+      - 0007 · Request records: decisions/0007-request-records-live-in-the-usage-events-table.md
+      - 0008 · Refusal records: decisions/0008-refusal-records-are-kept-apart-and-best-effort.md
+      - 0009 · Hidden batch API: decisions/0009-the-batch-api-is-built-and-hidden-in-production.md
+      - 0010 · Copied secret guard: decisions/0010-no-shared-module-for-the-internal-secret.md
+  - What changed: changelog.md

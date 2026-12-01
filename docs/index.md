@@ -1,10 +1,74 @@
 # Carmona
 
-**An OpenAI-compatible inference platform for Brazil: prepaid credit in BRL, LGPD by design, sold in tiers.**
+**The backend of an OpenAI-compatible inference service for Brazil, with prepaid credit in BRL.**
 
-This site explains how the platform is built, for a reader who has the repository open beside them. Every
-page names the classes and files that do the work, and every number came from a measurement recorded in the
-repository rather than from a wish.
+Carmona is ten Spring Boot services that take a request from an API key to a model engine, count what it used, and
+bill it against a prepaid balance. This site is for the engineers who run it, call it or change it, and it is
+written for a reader who has the repository open beside it. Every page names the code behind its facts, and the
+pages on gaps and on what is not built say plainly what is missing.
+
+## What do you want to do?
+
+<div class="grid cards" markdown>
+
+-   **Run it on my machine**
+
+    ---
+
+    [Run the stack](start/run-locally.md) takes you from a clone of the repository to a running stack and a
+    passing smoke test, with a simulated engine and no GPU.
+
+-   **Make a first call**
+
+    ---
+
+    [Make your first call](start/first-call.md) sends a chat completion with `curl`, streams one, and finds the
+    request in the usage numbers.
+
+-   **Look up an API route**
+
+    ---
+
+    The [API overview](api/index.md) covers keys, errors and limits; the reference pages list every route with its
+    request and its answer.
+
+-   **Understand the request path**
+
+    ---
+
+    [The path of a request](requests/index.md) follows one `POST /v1/chat/completions` from the socket to the last
+    token, in five steps. [The shape of the system](architecture/topology.md) draws the whole stack.
+
+-   **Operate it**
+
+    ---
+
+    [Operations](operations/index.md) holds the [alerts](operations/alerts.md) and what to do when one fires, the
+    [settings of every service](operations/configuration.md), the scripts, and [troubleshooting](operations/troubleshooting.md).
+
+-   **See what is not built**
+
+    ---
+
+    [What is not built](reference/not-built.md) and the [known gaps](reference/gaps.md) list what is missing or
+    deferred on purpose, and why.
+
+-   **Read the decisions**
+
+    ---
+
+    The [decision records](decisions/index.md) keep each large choice next to its reason and the options that were
+    turned down.
+
+-   **See what changed**
+
+    ---
+
+    [What changed](changelog.md) lists the rounds of work that reached `main`, newest first.
+
+</div>
+
+## One request, end to end
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -132,7 +196,7 @@ window into a ledger entry. Only the gateway is reachable from outside the netwo
   <span><i class="is-money"></i> money moving (dashed, gold)</span>
 </div>
 
-1. **The client sends an API key and a request** to the gateway — the only service with a published port.
+1. **The client sends an API key and a request** to the gateway, the only service with a published port.
 2. **The gateway resolves the key**, checks the organization's credit flag, strips every identity header the
    client sent, and forwards the request with headers of its own.
 3. **Inference admits the request** against a rate budget and a share of the engine's slots, then asks the
@@ -146,45 +210,12 @@ window into a ledger entry. Only the gateway is reachable from outside the netwo
 Notice what is absent from that path: no database is touched while a token is being generated, and no service
 other than the gateway is reachable from outside. Those two facts shape most of the pages that follow.
 
-## Where to start
+## The system in one paragraph
 
-<div class="grid cards" markdown>
-
--   **I want the whole picture**
-
-    ---
-
-    [The shape of the system](architecture/topology.md) draws the services, the network boundary and the
-    direction every dependency points.
-
--   **I want to follow one request**
-
-    ---
-
-    [The path of a request](requests/index.md) walks a single `POST /v1/chat/completions` from the socket to
-    the last token, in five steps.
-
--   **I want to know how it stays correct**
-
-    ---
-
-    [Billing](services/billing.md) and [Metering](services/metering.md) explain how usage survives a crash and
-    is billed exactly once.
-
--   **I want the honest version**
-
-    ---
-
-    [Known gaps](reference/gaps.md) lists what is unbuilt or deliberately deferred, and why.
-
-</div>
-
-## The one-paragraph summary
-
-Ten Spring Boot services and seven shared libraries front two engines — vLLM on a GPU for the real model,
-llama.cpp on CPU for the cheap one. A customer authenticates with an API key, and every request is admitted
-against a rate budget and a share of the engine's slots before it can reach the model. While it runs, its usage
-is written to a durable stream; when it ends, that usage becomes an event, the event becomes a sealed
-five-minute window, and the window becomes a ledger entry against a prepaid balance in micro-BRL. If the
-balance runs out, a flag in Valkey turns the next request into a 402. Nothing in that sentence touches a
-prompt: the platform stores ids and counts, never content.
+Ten Spring Boot services and seven shared libraries front a model engine: vLLM on a GPU, or a simulator in
+development and CI ([ADR 0002](decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)). A customer
+authenticates with an API key, and every request is admitted against a rate budget and a share of the engine's
+slots before it can reach the model. While it runs, its usage is written to a durable stream; when it ends, that
+usage becomes an event, the event becomes a sealed five-minute window, and the window becomes a ledger entry
+against a prepaid balance in micro-BRL. If the balance runs out, a flag in Valkey turns the next request into a
+402. Nothing in that sentence touches a prompt: the platform stores ids and counts, never content.
