@@ -16,12 +16,12 @@ The Files and Batch API (`/v1/files...`, `/v1/batches...`) is built and tested. 
 
 ## Decision outcome
 
-Chosen: hide it. While `carmona.gateway.batch-enabled` is `false`, every method on those paths is answered by the gateway with the 404 `not_found` of an unknown URL, before the API key is looked at. A caller with no key, a wrong key and a valid key see the same answer, so a caller cannot tell hidden from absent. The production profile sets `false`; the base settings (the test harness, CI and the laptop) keep it `true`.
+Chosen: hide it. While `carmona.gateway.batch-enabled` is `false`, every method on those paths is answered by the gateway with the 404 `not_found` of an unknown URL, before the API key is looked at. A caller with no key, a wrong key and a valid key see the same answer, so a caller cannot tell hidden from absent. The production profile sets `false`; the base settings (the test harness, CI and the local stack) keep it `true`.
 
 ### Consequences
 
 - batch-service keeps running, so its storage path and its limits stay exercised and the smoke test keeps passing.
-- Offering batch later is one setting, `carmona.gateway.batch-enabled`.
+- Offering batch later is one setting, `carmona.gateway.batch-enabled` (see [Configuration](../operations/configuration.md#gateway-service)).
 - A production gateway started without the `prod` profile leaves batch visible, and also leaves the `cmn_test_` key prefix accepted.
 - Pages that describe batch describe a built feature that production does not offer. [Batch API design](../operations/batch-api.md) says so.
 

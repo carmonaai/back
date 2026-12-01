@@ -47,7 +47,7 @@ curl -s "$G/v1/files" -H "Authorization: Bearer $KEY" -F purpose=batch -F file=@
  "filename":"requests.jsonl","purpose":"batch"}
 ```
 
-A file is deleted 7 days after it is written (the shipped retention), and `expires_at` says when. Errors: 400
+A file is deleted 7 days after it is written (the shipped retention, `carmona.batch.file-retention`; see [Configuration](../operations/configuration.md#batch-service)), and `expires_at` says when. Errors: 400
 `invalid_purpose`, 400 `empty_file`, 400 `invalid_upload` (not multipart, or without the fields), 413
 `request_too_large` from the gateway for a body over 4 MB (`file_too_large` is the service's own backstop at the same size), 503 `storage_unavailable`.
 

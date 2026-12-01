@@ -24,7 +24,7 @@ Chosen: slot leases in Valkey. Any number of inference-service replicas see one 
 - One extra cache round trip per admitted request.
 - If the cache store is down, each replica admits against its fair share (the engine's slots divided by the configured replica count) and the `LeaseStoreDown` alert fires. It does not fall back to the full per-replica caps, which would multiply capacity by the replica count, and it does not refuse traffic.
 - Each lease is its own entry (unique id, expiry), not a bare counter, so a double release is harmless.
-- A lease carries an expiry (`carmona.inference.lease-ttl`, 30 s as shipped) and its holder renews it every third of that while the request runs. A crashed replica cannot hold slots for ever, and a request of any length keeps its slot.
+- A lease carries an expiry (`carmona.inference.lease-ttl`, 30 s as shipped; see [Configuration of inference-service](../operations/configuration-inference.md#limits-timeouts-and-leases)) and its holder renews it every third of that while the request runs. A crashed replica cannot hold slots for ever, and a request of any length keeps its slot.
 - Admission is a revenue-critical path: read every change to it line by line.
 
 ## More information

@@ -22,7 +22,7 @@ Chosen: the first option. A model nobody has measured can still be added with th
 
 ### Consequences
 
-- Adding a model is a settings change. [Adding a model](../services/inference-add-a-model.md) is the how-to.
+- Adding a model is a settings change. [Adding a model](../services/inference-add-a-model.md) is the how-to, and [Configuration of inference-service](../operations/configuration-inference.md#the-model-entry) lists every field of an entry.
 - The limits that stay global (the health gate, the contract check and `admission-wait`) are recorded as [known gaps](../reference/gaps.md).
 
 ## More information

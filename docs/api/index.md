@@ -2,7 +2,7 @@
 
 What you need to know before you call it: the two surfaces, how a caller proves who it is, the shape of an
 error, the limits that refuse a request, and how a stream ends. The routes themselves, one by one, are in the
-[reference](reference.md).
+[reference](reference.md). To make a first call from nothing, follow [Your first call](../start/first-call.md).
 
 ## The two surfaces
 
@@ -196,7 +196,7 @@ The anonymous bucket covers login, register, refresh, logout and the email-link 
 token is back. If Valkey is down the brake fails open, and each gateway replica counts alone until it is back.
 
 **2. The tier's limits.** One bucket per organization and model, in inference-service. A new organization is
-`trial`. These are the shipped values; the file says they are for the prototype.
+`trial`. These are the shipped values; the file says they are for the prototype. An operator can change them: see [Configuration of inference-service](../operations/configuration-inference.md#limits-timeouts-and-leases).
 
 | Tier | Requests per minute | Input tokens per minute | Output tokens per minute | Requests in flight |
 |---|---|---|---|---|
