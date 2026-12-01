@@ -176,7 +176,7 @@ which has `"choices": []` and the usage.
 | 503 | `engine_unavailable`, `engine_timeout`, `server_busy`, `inference_unavailable` or `server_draining` |
 | 504 | `upstream_timeout` |
 
-The 429 and 503 answers carry `Retry-After` and `Retry-After-Ms`. The full lists of codes are in the
+The gateway's own 429 and 503 answers carry `Retry-After` and `Retry-After-Ms`; the 503 from inference-service carries `Retry-After: 5` only. The full lists of codes are in the
 [overview](index.md#codes-the-gateway-writes) and [here](index.md#codes-inference-service-writes).
 
 ## Where to look

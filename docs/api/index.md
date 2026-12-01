@@ -104,9 +104,9 @@ message:
 ```
 
 `message` is a fixed text, never an echo of your request. `code` is the stable word to program against. `param` is
-always `null` from the gateway and absent from inference-service and batch-service. The gateway adds
-`Retry-After` and `Retry-After-Ms` to every 429 and 503 (seconds, and milliseconds), 5 seconds when nobody
-chose a value.
+always `null` from the gateway and absent from inference-service and batch-service. The gateway's own 429 and 503
+carry `Retry-After` and `Retry-After-Ms` (seconds, and milliseconds), 5 seconds when nobody chose a value. The 503
+that inference-service sends passes through with `Retry-After: 5` only.
 
 **The console services** (account, auth, organization, billing, usage, deployment) answer
 `application/problem+json`:
@@ -115,7 +115,7 @@ chose a value.
 {"title":"Forbidden","status":403,"detail":"only owners and admins manage API keys","code":"manager_required"}
 ```
 
-`title`, `status` and `detail` are always there. `code` is there where the reference lists one. A few failures
+`title` and `status` are always there; `detail` and `code` are there where the route sets them (the reference lists the codes). A few failures
 have no body at all: a 503 when a service behind the one you called did not answer, and a bare 401 or 404 in the
 cases the reference marks. A 404 for an organization you are not a member of is the same 404 as for one that does
 not exist, on purpose.
@@ -228,7 +228,7 @@ after the first chunk cannot change the status, which is already 200: the stream
 error object, in the shape above, then `data: [DONE]`.
 
 Usage is in the stream only when you ask: `"stream_options": {"include_usage": true}` adds a last chunk with
-`choices: []` and the `usage` object, and `usage: null` on the others. A non-streamed answer always has `usage`.
+`choices: []` and the `usage` object, and `usage: null` on the others. A non-streamed answer has `usage` when the engine reports it.
 
 The engine must send its first event within 30 seconds and a next event within 30 seconds of the last; a
 non-streamed answer has 600 seconds. A client that hangs up stops the generation, and the request is recorded as

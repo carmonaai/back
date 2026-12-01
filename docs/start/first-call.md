@@ -5,7 +5,9 @@ find the request in the usage numbers. It takes about ten minutes and uses plain
 
 You need the stack up. [Running it locally](../operations/running.md) gets you there, and `bash smoke.sh` passing
 there tells you the pieces work. The commands below run in the `docker` folder of the repository, in a Bash shell,
-and use the same compose files you started the stack with.
+and use the same compose files you started the stack with: if you started it with `-f` flags, repeat them after
+`docker compose` in the command below. On Git Bash for Windows, put `MSYS_NO_PATHCONV=1` in front of it, or the
+`@/run/secrets/...` argument is rewritten as a Windows path.
 
 On the default stack the model engine is a simulator: it answers by echoing your prompt, so you see the whole path
 a request takes, and the answer is not a real model's. The model is `carmona/qwen3-4b`, with a context window of
@@ -140,7 +142,7 @@ billing debits every 60 seconds.
 ## What you did
 
 You made an account, an organization and a key, called the model both ways, and read the result back. Two routes used
-the console token and the others the API key; the [overview](../api/index.md#who-is-calling-two-credentials) says
+the API key and the rest the console token; the [overview](../api/index.md#who-is-calling-two-credentials) says
 why. From here:
 
 - The [reference](../api/reference.md) lists every route, its fields and its status codes.

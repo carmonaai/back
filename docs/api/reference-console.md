@@ -101,7 +101,7 @@ Public. Mails a reset link, valid for 1 hour, to a known email; at most 3 links 
 curl -s -X POST "$G/accounts/password-reset" -H "Content-Type: application/json" -d '{"email":"ada@example.com"}'
 ```
 
-Always 202 with no body, so the route does not say who has an account.
+202 with no body, whether the email has an account or not. A bare 503 when the email could not be sent (the link is taken back): repeat the call. Only a known email reaches the send, so that 503 does say who has an account.
 
 ### POST /accounts/password-reset/confirm
 
@@ -202,7 +202,8 @@ Caller: the owner. Sets the status to `closed`, final: the API keys stop working
 curl -s -X DELETE "$G/organizations/$ORG" -H "Authorization: Bearer $TOKEN"
 ```
 
-204. 403 `owner_required` for a member who is not the owner. 404 for a non-member.
+204. 403 `owner_required` for a member who is not the owner. 404 for a non-member. 503 `cache_eviction_failed`: the
+organization is closed, but the gateway may keep the old key for up to 60 seconds; repeat the call to evict it.
 
 The organization's members are managed by the operator, not through the gateway: the routes
 `/organizations/{id}/members` have no gateway route and answer 404.
@@ -278,6 +279,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 | 409 | `organization_not_active`, `key_limit_reached` | API keys |
 | 409 | `organization_limit` | Create an organization |
 | 409 | `last_owner` | Erase an account |
+| 503 | `cache_eviction_failed` | Close an organization: it is closed, repeat the call |
 
 Other failures here have no `code`: a 400 for a bad account field or an organization name carries a `detail`
 alone, and a 404 or 503 may carry no body. A 4xx from a service behind the one you called is passed on as it came.
