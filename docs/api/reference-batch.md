@@ -1,6 +1,6 @@
 # API reference: files and batches
 
-OpenAI's Files and Batch endpoints, for work that can wait up to 24 hours at the half-price lane. The design is on
+OpenAI's Files and Batch endpoints, for work that can wait up to 24 hours at the batch lane, at batch prices. The design is on
 [Batch API design](../operations/batch-api.md); this page is the contract.
 
 !!! warning "Hidden in production for now"
@@ -11,6 +11,8 @@ OpenAI's Files and Batch endpoints, for work that can wait up to 24 hours at the
 The caller is an API key on every route. Errors use the OpenAI shape, with `type` `invalid_request_error` (`server_error` for `storage_busy`), and a
 file or batch of another organization is the same 404 `not_found` as one that does not exist. Variables used
 below: `G` the gateway, `KEY` an API key.
+
+There is no list of files and no list of batches: `GET /v1/files` and `GET /v1/batches` pass the gateway, but batch-service has no handler for them and answers with an error status. Keep the ids you are given.
 
 ## The input file
 

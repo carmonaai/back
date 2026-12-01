@@ -3,7 +3,7 @@
 You will take a stack running on your own machine from nothing to a chat completion, then a streamed one, and then
 find the request in the usage numbers. It takes about ten minutes and uses plain `curl`.
 
-You need the stack up. [Running it locally](../operations/running.md) gets you there, and `bash smoke.sh` passing
+You need the stack up. [Run it on your machine](run-locally.md) gets you there, and `bash smoke.sh` passing
 there tells you the pieces work. The commands below run in the `docker` folder of the repository, in a Bash shell,
 and use the same compose files you started the stack with: if you started it with `-f` flags, repeat them after
 `docker compose` in the command below. On Git Bash for Windows, put `MSYS_NO_PATHCONV=1` in front of it, or the
@@ -148,3 +148,4 @@ why. From here:
 - The [reference](../api/reference.md) lists every route, its fields and its status codes.
 - When a call fails, the [error codes](../api/index.md#errors) say what to do.
 - If you got a 429, [rate limits](../api/index.md#rate-limits) says which limit you hit.
+- If the stack does not start or the smoke test fails, [troubleshooting](../operations/troubleshooting.md) lists the causes by symptom.

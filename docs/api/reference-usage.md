@@ -56,7 +56,7 @@ curl -s "$G/usage/organizations/$ORG/summary?from=2026-11-01T00:00:00Z&to=2026-1
 | `reasoningTokens` | The part of the output that engines reported as thinking, already inside `outputTokens` and the price. Null when no request of the group reported it, never 0 |
 | `costMicroBrl` | The cost, or null when no price covers the group: the tokens are still reported |
 
-A day or hour with no usage is not listed.
+A day or hour with no usage is not listed. Requests that ended in `error` are left out of the sums.
 
 ## Deployments
 
