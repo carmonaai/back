@@ -103,7 +103,7 @@ message:
 {"error":{"message":"Missing or invalid API key.","type":"invalid_request_error","param":null,"code":"invalid_api_key"}}
 ```
 
-`message` is a fixed text, never an echo of your request. `code` is the stable word to program against. `param` is
+`message` is a fixed text that Carmona writes. The one exception is a 4xx from the model engine, which comes back with the engine's own error object (see the codes below). `code` is the stable word to program against. `param` is
 always `null` from the gateway and absent from inference-service and batch-service. The gateway's own 429 and 503
 carry `Retry-After` and `Retry-After-Ms` (seconds, and milliseconds), 5 seconds when nobody chose a value. The 503
 that inference-service sends passes through with `Retry-After: 5` only.
@@ -151,7 +151,7 @@ not exist, on purpose.
 
 ### Codes inference-service writes
 
-These come back through the gateway untouched, in the same shape. The first block is a refusal before the
+These come back through the gateway untouched, in the same shape, except the engine's own 4xx (below the table). The first block is a refusal before the
 engine is called; nothing was generated.
 
 | Status | `code` | When |
@@ -169,14 +169,13 @@ engine is called; nothing was generated.
 | 413 | `context_length_exceeded` | The body is larger than the model's context window allows |
 | 413 | `request_too_large` | The body is over what the service reads |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | See the limits below |
-| 400 | `engine_rejected` | The engine refused the request with a 4xx of its own; its message is passed on |
 | 502 | `engine_error` | The engine failed or sent no answer |
 | 503 | `engine_unavailable` | No engine replica may take work, or the engine is unreachable |
 | 503 | `engine_timeout` | The engine did not answer in time |
 | 503 | `server_busy` | The service is holding too many request bodies; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 
-`engine_rejected` carries the status the engine chose, which is a 4xx. The routes of the console services and
+When the engine itself refuses a request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and
 the Files and Batch API list their own codes in the reference.
 
 ## Rate limits
