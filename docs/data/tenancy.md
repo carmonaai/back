@@ -96,7 +96,7 @@ keeps one organization out of another's data — and where that separation stops
 <figcaption>Steps 1 and 2 bring two organizations' API keys to the only public port. Step 3 is the gateway
 throwing away every identity header the clients sent and writing its own; step 4 is inference reading them and
 nothing else. Step 5 is one of the two per-tenant enforcement points a request passes — a rate bucket keyed by
-organization and model; the other is the `cache_salt` on the way to the engine. What is not separated is the
+organization and model; the other is the <code>cache_salt</code> on the way to the engine. What is not separated is the
 engine, its KV cache and the single database behind it.</figcaption>
 </figure>
 

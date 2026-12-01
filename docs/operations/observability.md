@@ -96,9 +96,9 @@ fires on what, and what to do about it, is on [Alerts](alerts.md). To open Grafa
   <text class="cmn-label" x="500" y="162">no destination</text>
 </svg>
 </div>
-<figcaption>Step 1 is inference-service's own indicators on `:8081/actuator/prometheus`; step 2 is Prometheus
+<figcaption>Step 1 is inference-service's own indicators on <code>:8081/actuator/prometheus</code>; step 2 is Prometheus
 scraping them every 15 s; step 3 is the rule file, evaluated every 60 s; step 4 is Grafana drawing the
-provisioned dashboards and listing the Prometheus alert rules. The second input is the engine's own `/metrics`,
+provisioned dashboards and listing the Prometheus alert rules. The second input is the engine's own <code>/metrics</code>,
 scraped directly. The queue-depth alert reads it, but also inference-service's queue-places gauge, so it is quiet while that is not published.
 Step 5 is where it stops: a firing rule reaches no destination, because none has been chosen.</figcaption>
 </figure>

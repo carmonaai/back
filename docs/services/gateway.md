@@ -42,7 +42,7 @@ nothing else is reachable from outside the network.
 </svg>
 </div>
 <figcaption>The request enters at the top and travels down the chain in order: the access log assigns the
-request id and writes its line when the exchange ends, the `/v1` checks run before Spring Security, then the
+request id and writes its line when the exchange ends, the <code>/v1</code> checks run before Spring Security, then the
 key is resolved, the bucket charged, the identity headers replaced, and the route chosen. Only two things
 can happen next: the gateway writes a refusal itself, or the request reaches an upstream.</figcaption>
 </figure>

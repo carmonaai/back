@@ -83,6 +83,7 @@
   --md-primary-fg-color--light: #16304f;
   --md-primary-fg-color--dark:  #04101f;
   --md-accent-fg-color:         #0ea765;
+  --md-typeset-a-color:         var(--cmn-flow); /* links: clearly blue, not ink */
 }
 
 [data-md-color-scheme="slate"] {
@@ -90,4 +91,5 @@
   --md-primary-fg-color--light: #16304f;
   --md-primary-fg-color--dark:  #04101f;
   --md-accent-fg-color:         #3ddc97;
+  --md-typeset-a-color:         var(--cmn-flow); /* the navy primary is invisible as a link on slate */
 }

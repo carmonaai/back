@@ -122,11 +122,11 @@ is already running.
 </svg>
 </div>
 <figcaption>Steps 1 and 2 are the build: Maven verifies every module and its tests, then compose builds the
-images, starts the stack and waits for their health checks before returning. Step 3 is `smoke.sh`
+images, starts the stack and waits for their health checks before returning. Step 3 is <code>smoke.sh</code>
 driving the running stack through the gateway. Steps 4 and 5 are the two checks that need a running stack and
 a reason to run them — the GPU load bench and the books. Step 6 is the metrics flow, which is asynchronous and
-independent of every check: Prometheus scrapes each service's management port and the engine's own `/metrics`
-every 15 s. Step 7 is Grafana drawing the provisioned dashboards, and `rules.yml` evaluating twenty-four alert rules
+independent of every check: Prometheus scrapes each service's management port and the engine's own <code>/metrics</code>
+every 15 s. Step 7 is Grafana drawing the provisioned dashboards, and <code>rules.yml</code> evaluating twenty-four alert rules
 with nowhere to send them.</figcaption>
 </figure>
 

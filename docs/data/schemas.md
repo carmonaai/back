@@ -70,8 +70,8 @@ shape carries a decision rather than a column list.
   <text class="cmn-label" x="380" y="186">no foreign key</text>
 </svg>
 </div>
-<figcaption>The solid path is how a reference actually works here: `usage_event.organization_id` is a plain
-`VARCHAR(36)` that crosses both schema boundaries and lands on `organizations.organization`, with nothing in
+<figcaption>The solid path is how a reference actually works here: <code>usage_event.organization_id</code> is a plain
+<code>VARCHAR(36)</code> that crosses both schema boundaries and lands on <code>organizations.organization</code>, with nothing in
 the database checking that the row on the right exists. The dotted path underneath is the constraint that
 would have done that checking — it stops well short of the second wall.</figcaption>
 </figure>

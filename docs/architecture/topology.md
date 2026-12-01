@@ -108,7 +108,7 @@ and what it refuses to.
 </div>
 <figcaption>The gateway is inside the boundary and is the only way in: it fans out to the console
 services (steps 2–4), to the metering and money pair (steps 5–6), to deployment-service (see the table
-below) and to the `/v1` lane (steps 7–8); step 9 is the engine call. The picture leaves out model-service, which
+below) and to the <code>/v1</code> lane (steps 7–8); step 9 is the engine call. The picture leaves out model-service, which
 has no gateway route. Where two edges share a segment they are drawn on top of each other, so a line
 appears to pass behind a service rather than through it. The edge to deployment-service runs in the gap between the two rows.</figcaption>
 </figure>

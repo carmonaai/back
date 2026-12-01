@@ -79,11 +79,11 @@ engine's own memory.
   <rect class="cmn-label-plate" x="600" y="176" width="140" height="16" rx="4"/><text class="cmn-label" x="670" y="188">identity headers only</text>
 </svg>
 </div>
-<figcaption>Every `/v1` request passes the same three gates in the same order, and each gate has exactly one
+<figcaption>Every <code>/v1</code> request passes the same three gates in the same order, and each gate has exactly one
 way out: the framing checks (step 1) refuse a body whose length can be read two ways, authentication (step 2)
 refuses a key without ever touching the database for a malformed one, and the credit flag (step 3) refuses an
 organization whose prepaid balance is spent. What reaches inference (step 4) carries identity headers and no
-`Authorization` header at all.</figcaption>
+<code>Authorization</code> header at all.</figcaption>
 </figure>
 
 <div class="cmn-legend">
