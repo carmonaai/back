@@ -124,14 +124,14 @@ appears to pass behind a service rather than through it.</figcaption>
 7. **Inference** is the only caller of the engines and the only writer of usage events. It has no database.
 8. **Batch** runs Files and Batch API lines *through* inference-service over HTTP with a `batch-line` header.
 9. **One or more engine replicas per model**: the simulator by default, vLLM on a GPU with `compose.gpu.yaml`.
-   Inference picks the replica; see [resilience](resilience.md).
+   A model has a list of replicas, and inference picks one per request, taking a slot lease on it ([why](../decisions/0001-slot-leases-in-shared-store.md)); see [resilience](resilience.md).
 
 ## What each service owns
 
 | Service | Schema | Holds | Reached by the gateway at |
 |---|---|---|---|
 | `gateway-service` | — | no data; it is the edge | — |
-| `auth-service` | `auth` | `api_key`, `session` | `/auth/*`, `/organizations/{id}/api-keys**` |
+| `auth-service` | `auth` | `api_key`, `session` | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/organizations/{id}/api-keys**` |
 | `account-service` | `accounts` | `account`, `account_token`, `terms_acceptance` | `/accounts/{id}`, `/accounts/{id}/export`, the public email endpoints |
 | `organization-service` | `organizations` | `organization`, `membership` | `/organizations`, `/organizations/{id}` |
 | `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model` | `/organizations/{organization}/deployments**` |
@@ -184,8 +184,9 @@ off), `compose.fleet.yaml` (two simulators, `engine-a` and `engine-b`, with the 
 (the model list read from a file). There is one network, `internal`, and the gateway is on it with everything
 else.
 
-Compose wires readiness, not just startup: every healthcheck opens a socket to its own management port and
-greps `/actuator/health/readiness` for `UP`, so `service_healthy` means "answering".
+Compose wires readiness, not just startup: the healthcheck of each of the ten Java services opens a socket to its own
+management port and greps `/actuator/health/readiness` for `UP`, so `service_healthy` means "answering". The other
+containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/health`, `promtool`).
 
 ## The direction every dependency points
 
@@ -224,14 +225,13 @@ cycle costs.
 - **Valkey rather than Postgres for the request-path checks.** Key lookup, credit flag, rate buckets and
   slot leases are reads and writes a request cannot afford to do against a disk, and each one expires or is
   re-synced on its own.
-- **The engines are the only Python.** Java never runs a model, never batches tokens and never touches a KV
-  cache; it relays a stream and counts. See [Inference](../services/inference.md).
+- **The engines are separate processes.** Java never runs a model, never batches tokens and never touches a KV
+  cache; it relays a stream and counts. The engine is vLLM on a GPU and a Go simulator by default. See [Inference](../services/inference.md).
 
 ## What would change it
 
 An edge proxy in front of gateway replicas (Caddy is the design), a network split in three, and Kubernetes
-with a Deployment per service are written down in `.claude/skills/carmona-architecture/references/platform.md`
-and are not built. A second replica of the gateway or of inference-service already works: the flood brake,
+with a Deployment per service are design only and are not built ([what is not built](../reference/not-built.md)). A second replica of the gateway or of inference-service already works: the flood brake,
 the key cache, the credit flag and the in-flight slot leases are in Valkey. What stays in one JVM's memory is
 the gateway's route bulkhead permits and fallback buckets, and inference-service's virtual token counters and
 replica health opinion. [Known gaps](../reference/gaps.md) has them.

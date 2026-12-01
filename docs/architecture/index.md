@@ -155,7 +155,7 @@ while the client is still waiting.</figcaption>
   schemas keep the boundary honest without paying for separate servers. The alternative we did not take — one
   shared schema with joins across modules — is quicker to write and impossible to split later.
 - **Valkey on the request path, not Postgres.** A key lookup, a credit flag, a rate bucket and a slot
-  lease are the only things a request must read or write, and all four are in memory (a key-cache miss asks
+  lease are the only things a request must read or write, and all four are answered from Valkey's memory (a key-cache miss asks
   auth-service, which reads one table). A database round trip
   on every request would sit in the latency of every token.
 - **Two lanes instead of one credential.** An API key cannot log into the console and a JWT cannot call
@@ -168,12 +168,12 @@ while the client is still waiting.</figcaption>
 
 The prototype runs on one laptop with no Kubernetes. More than one replica of the gateway or of
 inference-service already works: the flood brake, the API-key cache, the credit flag and the in-flight slot
-leases are all in Valkey, so every replica sees one count. What is still in one JVM's memory is smaller: the
+leases ([why leases](../decisions/0001-slot-leases-in-shared-store.md)) are all in Valkey, so every replica sees one count. What is still in one JVM's memory is smaller: the
 gateway's route bulkhead permits and its fallback buckets (used only while Valkey is down), and
 inference-service's virtual token counters, which only order the requests that wait, and its replica health
 opinion. An edge proxy in front of the gateway (Caddy is the design) and Kafka once an event has a second
-consumer are not built; their ceilings are written down in [known gaps](../reference/gaps.md) and in the
-phase notes under `.claude/skills/carmona-architecture/`.
+consumer are not built; their ceilings are written down in [known gaps](../reference/gaps.md) and what was left out on purpose is in
+[what is not built](../reference/not-built.md).
 
 ## Where to look
 
@@ -183,5 +183,5 @@ phase notes under `.claude/skills/carmona-architecture/`.
   — the two security chains and the JWKS-backed decoder.
 - [application.yaml](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/resources/application.yaml)
   — the route table, with a comment per route naming its timeout and its bulkhead.
-- [.claude/skills/carmona-architecture/SKILL.md](https://github.com/carmonaai/back/blob/main/.claude/skills/carmona-architecture/SKILL.md)
-  — the rules this section explains, in their original form.
+- [Decisions](../decisions/index.md) — one page for each large choice behind this section, with what was weighed and what it costs.
+- [Run it locally](../start/run-locally.md) and [Configuration](../operations/configuration.md) — start the system, and the default of every setting.

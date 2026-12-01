@@ -159,4 +159,5 @@ pass asks again. It publishes no metric of its own; the standard JVM and HTTP se
 - [DeploymentService.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentService.java) — connect, stop, end and the two steps.
 - [DeploymentSweeper.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentSweeper.java) — ending the deployments of a closed organization.
 - [DeploymentController.java](https://github.com/carmonaai/back/blob/main/api/deployment/src/main/java/ai/carmona/deployment/DeploymentController.java) — the two reads and what each answers.
+- [API reference: deployments](../api/reference-usage.md#deployments) — the reads a caller can make.
 - [create_tables.sql](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/resources/db/migration/V2026.11.15.001__create_tables.sql) — the three tables and their checks.

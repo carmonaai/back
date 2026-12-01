@@ -118,8 +118,8 @@ engine, its KV cache and the single database behind it.</figcaption>
    share a budget and two replicas never multiply one.
 6. **`cache_salt` is set to the organization id** on the way to vLLM, so each tenant gets its own prefix cache
    and cannot infer another's prompt by timing a request that shares its prefix.
-7. **What is shared stays shared**: one PostgreSQL database with eight schemas, one Valkey, and one engine whose
-   KV cache holds both tenants' conversations at once.
+7. **What is shared stays shared**: one PostgreSQL database with eight schemas, one Valkey, and one engine replica whose
+   KV cache holds both tenants' conversations at once (a model may have several replicas; each has its own cache).
 
 ## What it is
 
@@ -212,7 +212,7 @@ same tier have exactly the same rights.
 - **One database.** Eight schemas, one PostgreSQL instance, one application role. Isolation between tenants is
   `WHERE organization_id = ?` in the read paths plus the membership checks above — no row-level security policy
   and no per-tenant role.
-- **One engine.** vLLM serves both organizations from one KV cache and one queue. `cache_salt` partitions the
+- **One engine replica.** vLLM serves both organizations from one KV cache and one queue, for each replica of a model. `cache_salt` partitions the
   prefix cache; priority and the tier caps decide who runs first. Neither is a hard boundary.
 - **One Valkey.** Buckets, leases, flags and the usage stream are keyed by organization, but a single instance
   holds them, with no per-tenant database or ACL.

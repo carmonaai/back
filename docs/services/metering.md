@@ -86,7 +86,7 @@ still lands instead of failing the batch. Partitions are created a week ahead, s
 
 Validation is narrow and explicit: `eventId` must parse as a UUID; `requestId` (≤ 64), `organizationId`
 (≤ 36), `apiKeyId` (≤ 36) and `model` (≤ 128) must be non-blank; `mode`, `tier` and `status` must be one of the
-known words; token counts must be non-negative with `cachedInputTokens ≤ inputTokens`; `startedAt` must be
+known words; token counts must be non-negative, with `cachedInputTokens ≤ inputTokens` and input and output tokens at most 10,000,000 each; `startedAt` must be
 present, `durationMs` non-negative and `ttftMs` either absent or non-negative. Two fields are the exception to
 "narrow and explicit": `reasoningTokens` and `firstOutputMs` are never checked. A figure that does not fit (reasoning
 below 0 or above `outputTokens`, a first output below 0) is stored as null, "not reported", because an event refused
@@ -170,7 +170,7 @@ rather than everybody's numbers. Then it calls organization-service's `member(id
 reads exactly the 404 organization-service gives and never discovers that an organization exists. Only then
 does it read the sums for a period of at most 31 days. `groupBy` is `model` (the default), `day`, `hour` or `apiKey`,
 and an `apiKeyId` keeps one key's usage. `limit` caps the groups at 100, and at 745 for `hour`, and more groups than
-the limit is a 400, never a silent cut. A day or hour with no usage is not listed. An `apiKey` group names the key by
+the limit is a 400, never a silent cut. So is a period that holds more than 50,000 hourly rows: narrow it or pass `apiKeyId`. A day or hour with no usage is not listed. An `apiKey` group names the key by
 its id and never shows the key.
 
 The prices come from billing-service's `GET /billing/prices` and the arithmetic from the library's `Price`
@@ -290,6 +290,8 @@ failure rate readable.
 
 - [UsageController.java](https://github.com/carmonaai/back/blob/main/api/usage/src/main/java/ai/carmona/usage/UsageController.java) — the nine endpoints, internal and customer-facing.
 - [UsageService.java](https://github.com/carmonaai/back/blob/main/api/usage-service/src/main/java/ai/carmona/usage/UsageService.java) — validation, the summary and its pricing.
+- [API reference: balance, usage and deployments](../api/reference-usage.md) — the customer-facing reads as a caller sees them.
+- [Alerts: is the money right](../operations/alerts.md#is-the-money-right) — the rules on ingestion and sealing.
 - [SealJob.java](https://github.com/carmonaai/back/blob/main/api/usage-service/src/main/java/ai/carmona/usage/SealJob.java) — the window, the grace and the cursor lock.
 - [PartitionJob.java](https://github.com/carmonaai/back/blob/main/api/usage-service/src/main/java/ai/carmona/usage/PartitionJob.java) — partition creation, retention and the advisory lock.
 - [create_tables.sql](https://github.com/carmonaai/back/blob/main/api/usage-service/src/main/resources/db/migration/V2026.10.03.001__create_tables.sql) — the partitioned table and the seal cursor.

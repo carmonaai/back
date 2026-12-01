@@ -97,7 +97,7 @@ Compose pins every image it pulls by digest the same way (`postgres:17.11-bookwo
 the simulator engine, which is built locally and never pulled. Readiness is a real check: bash opens a socket to
 `127.0.0.1:8081` and greps `/actuator/health/readiness` for `UP`, because the JRE image has no `curl`.
 **The Kubernetes half of this override is not built** — no manifest exists, and the only resource limits are
-`mem_limit` on the engines, the replica picker, the tools container, Prometheus and Grafana in compose (and `cpus` on the last two).
+`mem_limit` on the engines, the replica picker, the tools container, Prometheus and Grafana in the base compose file (and `cpus` on the last two). The MinIO and fleet overlays set `mem_limit` on their own containers too.
 
 ## 2 · Passwords: Argon2id (override 1)
 

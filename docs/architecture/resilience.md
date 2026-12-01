@@ -216,7 +216,7 @@ so when the lease store is down each replica admits on its own share of the slot
 ## What would change it
 
 The gateway's bulkhead permits and the flood brake's fallback buckets are per-JVM memory, so a second gateway
-replica doubles both limits. The in-flight caps are not: they are leases in Valkey, shared by every
+replica doubles both limits. The in-flight caps are not: they are leases in Valkey ([why](../decisions/0001-slot-leases-in-shared-store.md)), shared by every
 inference replica. What stays in each inference JVM is the virtual token counters (they only order the requests
 that wait) and the replica health gate, a state for each model and replica that each inference JVM forms from its own scrapes; the gate
 is off by default (`health.enabled`, on only in the fleet overlay) and it fails open. The reconciler's mismatch is a metric and a log line, not a page: there is no Alertmanager

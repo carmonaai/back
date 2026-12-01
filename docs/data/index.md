@@ -167,7 +167,8 @@ The rule that shapes this whole section: **after a key-cache hit, nothing on the
 PostgreSQL.** Not the gateway, not the inference service — which has no schema at all — and not the engine. A cache
 miss is the one exception: the gateway asks the auth service, which reads the `api_key` table, and a key that does
 not exist is cached as unknown for 60 seconds, so each garbage key reaches the database at most once a minute. A
-Postgres outage is invisible to `/v1` only until the 60-second cache entries expire; then new and expired keys fail with 503.
+Postgres outage is invisible to `/v1` only until the 60-second cache entries expire. An entry is set once and a read does not
+renew it, so within a minute every key fails with 503, even one in steady use.
 
 ## The eight schemas
 
@@ -216,12 +217,12 @@ code review. The cost is paid in the code: an id that crosses a schema is a plai
 **Valkey on the path, PostgreSQL off it.** An API-key lookup against PostgreSQL is a network round trip and a
 connection from a pool the streaming path would otherwise never touch, so the gateway caches the answer in Valkey
 for 60 seconds and asks auth-service only on a miss. Keeping the hot path free of the database is also what lets
-the engines be restarted and a table vacuumed without a customer noticing, as long as the keys in use are cached.
+the engines be restarted and a table vacuumed without a customer noticing, for as long as a key's 60-second entry lasts.
 
 **Usage leaves the path asynchronously.** A synchronous write per request would put the database in the
 latency budget. The cost of the asynchronous version is named rather than hidden: a crash between an answer's
 last byte and its `XADD`, about a millisecond wide, loses that request's usage event. The in-flight caps are
-leases in Valkey rather than rows, for the same reason — a lease never touches the database.
+[leases in Valkey](../decisions/0001-slot-leases-in-shared-store.md) rather than rows, for the same reason — a lease never touches the database.
 
 ## What would change it
 

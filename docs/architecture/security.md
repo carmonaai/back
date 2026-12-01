@@ -139,7 +139,7 @@ The rule is that logs, metrics, events, error bodies and caches carry **ids and 
   string), `status`, `duration_ms`, `client_ip`, `client_closed`, and the ids the gateway resolved. No
   headers, no bodies.
 - inference-service's `Metrics` tags its meters with `model` and, where it applies, `tier`, `outcome`, `code`,
-  `mode` or `replica`; an account, API key, request id or prompt never becomes a tag, and per-organization
+  `mode`, `replica`, `kind`, `result`, `reason` or `cache`; an account, API key, request id or prompt never becomes a tag, and per-organization
   numbers live in usage data. The one way an organization id reaches a metric is inside the id of a model that
   organization registered (`org-<organization id>/<name>`).
 - `UsageEvent` carries ids (event, request, organization, API key), model, mode, tier, token counts, status,
@@ -226,8 +226,7 @@ restricted access, and that is unwritten. Password resets have a per-IP throttle
 per-account one (three links an hour), so a distributed attacker cannot spam one mailbox past three. There is no DPA gate, no CSAM reporting flow and no
 second factor. TLS in transit is a deployment concern that is not configured anywhere in this repository —
 the edge proxy terminates it (Caddy is the design), and it is not built. Every one of those is listed in
-[known gaps](../reference/gaps.md); the LGPD working rules themselves are in
-`.claude/skills/carmona-architecture/SKILL.md` and are marked "confirm with legal/DPO".
+[known gaps](../reference/gaps.md); the LGPD rules the code follows are engineering working rules, to be confirmed with legal counsel and a data protection officer before a launch.
 
 ## Where to look
 

@@ -267,4 +267,5 @@ The service publishes no metric of its own; the standard series are on the manag
 - [OrganizationService.java](https://github.com/carmonaai/back/blob/main/api/organization-service/src/main/java/ai/carmona/organization/OrganizationService.java) — creation, closing and the lock-before-count erasure.
 - [create_tables.sql](https://github.com/carmonaai/back/blob/main/api/organization-service/src/main/resources/db/migration/V2026.10.03.001__create_tables.sql) — the two tables and the LGPD comments on them.
 - [TenantOut.java](https://github.com/carmonaai/back/blob/main/api/organization/src/main/java/ai/carmona/organization/TenantOut.java) — the three fields that authenticate an API key.
+- [API reference: sessions, accounts, organizations and keys](../api/reference-console.md#organizations) — the public routes as a caller sees them.
 - [BatchFinisher.java](https://github.com/carmonaai/back/blob/main/api/batch-service/src/main/java/ai/carmona/batch/BatchFinisher.java) — the sweep that asks this service for status.

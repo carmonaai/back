@@ -54,7 +54,7 @@ A library that needed a database driver would be a sign that a service had leake
 
 ## What an aggregate is here
 
-The schema **is** the aggregate boundary, and it is named after the aggregate in the plural:
+The schema **is** the aggregate boundary, and it is named after the service's subject (a plural for four, a mass noun for the others):
 `accounts`, `auth`, `organizations`, `models`, `deployments`, `usage`, `billing`, `batch`. Inside a service:
 
 - the **domain class** (`Account`) has no persistence annotations;

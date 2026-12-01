@@ -96,7 +96,7 @@ One rule sits ahead of the rows. `Price.at` answers a zero price, `effective_fro
 a rule and not rows because a row can be forgotten or superseded, and a rule needs no endpoint and no migration. The debit job and
 the customer's summary both pick their price through `Price.at`, so both see the zero.
 
-Two triggers guard the table. The first refuses `UPDATE`, `DELETE` and `TRUNCATE`. The second,
+Three triggers guard the table. `price_append_only` refuses `UPDATE` and `DELETE`, and `price_no_truncate` refuses `TRUNCATE`. The third,
 `price_starts_in_the_future`, refuses an insert whose `effective_from` is not in the future, so a price can
 never be back-dated onto a window already billed. The batch seed turns that trigger off for its own insert and
 back on, inside the migration's transaction.
@@ -296,4 +296,6 @@ clients have a circuit breaker and a bulkhead of 25, and a 4xx from them is an a
 - [BillingService.java](https://github.com/carmonaai/back/blob/main/api/billing-service/src/main/java/ai/carmona/billing/BillingService.java) — one window, one transaction, and the missing-price stop.
 - [BillingRepository.java](https://github.com/carmonaai/back/blob/main/api/billing-service/src/main/java/ai/carmona/billing/BillingRepository.java) — the idempotent insert, the balance upsert and the outer join.
 - [CreditFlags.java](https://github.com/carmonaai/back/blob/main/api/billing-service/src/main/java/ai/carmona/billing/CreditFlags.java) — the flag the gateway reads.
+- [API reference: balance, usage and deployments](../api/reference-usage.md#get-billingorganizationsidbalance) — the balance read as a caller sees it.
+- [Alerts: is the money right](../operations/alerts.md#is-the-money-right) — the rules on the ledger and the credit flags.
 - [Price.java](https://github.com/carmonaai/back/blob/main/api/billing/src/main/java/ai/carmona/billing/Price.java) — the one arithmetic both sides of the money use.

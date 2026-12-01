@@ -149,7 +149,7 @@ first customer.
 
 ## What would change it
 
-- **A second replica of anything.** The rate buckets and the in-flight leases live in Valkey and are shared,
+- **A second replica of anything.** The rate buckets and the in-flight [leases](../decisions/0001-slot-leases-in-shared-store.md) live in Valkey and are shared,
   so a second gateway or inference replica works. With Valkey down each inference replica admits its slots divided
   by `carmona.inference.expected-replicas`, a setting someone has to keep true. The account retention sweep, the batch
   workers and the batch finisher take rows with `FOR UPDATE SKIP LOCKED`, so replicas take different rows. The model
@@ -168,6 +168,9 @@ first customer.
 - [organization/pom.xml](https://github.com/carmonaai/back/blob/main/api/organization/pom.xml) — what a library module actually contains.
 - [auth-service application.yaml](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/resources/application.yaml) — one schema, one datasource, one service.
 - [organization-service migration](https://github.com/carmonaai/back/blob/main/api/organization-service/src/main/resources/db/migration/V2026.10.03.001__create_tables.sql) — the schema a service calls its own.
+- [Add a service](../operations/add-a-service.md) — the steps, including the counts on this page and on [Libraries](libraries.md) that change when one is added.
+- [Configuration](../operations/configuration.md) — the default of every setting of every service.
+- [API reference](../api/reference.md) — the public routes these services sit behind, as a caller sees them.
 
 <div class="grid cards" markdown>
 

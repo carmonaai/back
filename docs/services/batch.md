@@ -75,7 +75,7 @@ once. [Operate the Batch API](../operations/batch-api.md) is the short page for 
   <g class="cmn-node cmn-node--soft" id="batch-inference" aria-labelledby="batch-inference-l">
     <rect x="522" y="196" width="200" height="48" rx="10"/>
     <text id="batch-inference-l" x="622" y="216">inference-service</text>
-    <text class="cmn-sub" x="622" y="232">priority 30, half price</text>
+    <text class="cmn-sub" x="622" y="232">priority 30, batch price</text>
   </g>
   <path id="batch-hop6" class="cmn-link cmn-link--quiet" d="M579 158 V196" marker-end="url(#batch-arrow-flow)"/>
   <path id="batch-hop7" class="cmn-link cmn-link--quiet" d="M640 196 V158"/>
@@ -322,3 +322,6 @@ are the worker poll, the finisher, the erasure sweep and the file expiry, on a s
 - [`BatchRepository.java`](https://github.com/carmonaai/back/blob/main/api/batch-service/src/main/java/ai/carmona/batch/BatchRepository.java): `FOR UPDATE SKIP LOCKED`, the whole lease.
 - [`Bucket.java`](https://github.com/carmonaai/back/blob/main/api/batch-service/src/main/java/ai/carmona/batch/Bucket.java): the S3 client, parts, download permits.
 - [`BatchHiddenFilter.java`](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/BatchHiddenFilter.java): the switch that hides it in production.
+- [API reference: files and batches](../api/reference-batch.md): the routes as a caller sees them.
+- [Configuration](../operations/configuration.md): the storage variables, `file-retention` and the production profile.
+- [Troubleshooting](../operations/troubleshooting.md#the-batch-section-fails) and [Alerts](../operations/alerts.md): a batch section of the smoke test that fails, and the rules that watch the stack.

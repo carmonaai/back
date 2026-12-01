@@ -294,3 +294,5 @@ requires STARTTLS. Without it a stack could send reset links that point at `loca
 - [AccountTokens.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/AccountTokens.java) — issue and spend, in one statement.
 - [Mailer.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/Mailer.java) — the three emails and the console links.
 - [email_flows.sql](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/resources/db/migration/V2026.10.03.001__email_flows.sql) — the token table and the verified column.
+- [First call](../start/first-call.md) — register, verify, create a key and call the API, step by step.
+- [API reference: sessions, accounts, organizations and keys](../api/reference-console.md) — these routes as a caller sees them.
