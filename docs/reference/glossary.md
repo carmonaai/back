@@ -7,7 +7,7 @@ than they do outside.**
 
 Every term a reader will meet on these pages that is either project-specific or used in a narrower sense than
 elsewhere. Each entry says what it means *here* in one or two sentences and names the page that uses it. The
-words are alphabetical, because a glossary is looked up rather than read.
+first table is alphabetical, because a glossary is looked up rather than read. The words of customers, serving capacity and money are on [Glossary: customers and capacity](glossary-customers-and-capacity.md). The words of requests, timings, windows and guards are on [Glossary: requests and timings](glossary-requests-and-timings.md).
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -96,6 +96,8 @@ deferral*, *unbuilt scope* — are defined below and used on [Decisions](decisio
 
 ## The vocabulary
 
+The terms of the machinery and of the practice, alphabetical. The words that are in the project's vocabulary file as well (Tier, Engine, Prompt cache, Cache hit ratio, Prompt layout contract, Usage event and TTFT) are on the two glossary pages named above, with their pages named in the definition.
+
 | Term | What it means here | Where it is used |
 |---|---|---|
 | Access log | One JSON line per request in the gateway's own file, refusals included: request id, method, path without the query, status, duration, client IP and ids. Daily files are kept 184 days, for Marco Civil art. 15 | [Gateway](../services/gateway.md) |
@@ -104,18 +106,16 @@ deferral*, *unbuilt scope* — are defined below and used on [Decisions](decisio
 | `batch-line` | The internal header batch-service sends when it runs a batch line through inference-service. It means priority 30, no rate buckets, credit checked per line, and batch prices; the gateway strips it from clients | [Batch API design](../operations/batch-api.md) |
 | Bench | `docker/bench.sh` (three tiers at once through the gateway) and `docker/batch-bench.sh` (10,000 lines beside interactive traffic). Goodput is their pass mark, and a number they print is a measurement, not a price | [Observability](../operations/observability.md) |
 | C and q | C is the number of concurrent requests the engine serves while still meeting the latency targets — 4 on the RTX 3050. q is how many more may wait in its queue — 2, because a longer queue pushes TTFT p95 past two seconds | [Capacity and fairness](../inference/capacity.md) |
-| Cache hit ratio | The share of prompt tokens the engine read back from its prefix cache instead of computing: hit tokens over hit plus miss tokens, counted once per engine run whose final usage chunk was seen, by `carmona_inference_prompt_cache_tokens_total`, and read as a rate over a window. A number per model, never per organization | [Prompt caching](../inference/prompt-caching.md) |
 | `cache_salt` | The per-organization salt inference-service puts on vLLM's prefix cache, so one tenant cannot detect another tenant's cached prompts by timing it | [Inference](../services/inference.md) |
 | Cached tokens | The part of a request's prompt the engine served from its prefix cache, reported as `usage.prompt_tokens_details.cached_tokens` on the final usage chunk. Part of the input count, not an addition to it, and priced apart | [Prompt caching](../inference/prompt-caching.md) |
 | Canary check | A `CANARY-<uuid>` string sent through every kind of request in the smoke test; every log, the access log and a database dump are then grepped for it. It is how "no personal data in logs" is held to | [Security and privacy](../architecture/security.md) |
 | Ceiling | The limit a deliberate shortcut accepts, written next to the shortcut in a `ponytail:` comment together with the upgrade path | [Abandoned ideas](abandoned.md) |
-| `cmn_test_` | The API-key prefix used outside production. Production rejects it before any lookup, so a test key cannot become a production key by accident | [Auth](../services/auth.md) |
+| `cmn_test_` | The API-key prefix used outside production. Production uses `cmn_live_` and refuses `cmn_test_` before any lookup, so a test key cannot become a production key by accident | [Auth](../services/auth.md) |
 | Continuous batching | The engine re-forms its batch at every generated token, so a request joins and leaves mid-flight. Iteration-level scheduling is the same thing under its paper name | [Batching](../inference/batching.md) |
 | `custom_id` | The caller's own identifier for a batch line, unique within the file. The output and error files key on it, which is how a customer matches an answer to a request | [Batch API design](../operations/batch-api.md) |
 | Defect | A bug, as distinct from a deliberate deferral or unbuilt scope. Sorting gaps into these three kinds is what stops "future work" from flattening them | [Known gaps](gaps.md) |
 | Deliberate deferral | A shortcut taken on purpose, with a trigger that would revisit it. It is a decision, and calling it a bug would hide the honest rows | [Known gaps](gaps.md) |
 | DPA | The data-processing agreement that makes the customer the controller of prompts and outputs and Carmona the operator. Sub-operators are named in it, and changes get 30 days' notice | [Security and privacy](../architecture/security.md) |
-| Engine | The process that runs the model: vLLM on the GPU, llama.cpp on the CPU. Only inference-service talks to it, with a key, and its port is never published | [Inference](../inference/index.md) |
 | Erasure | Deleting an account or closing an organization, which must also remove memberships, sessions and batch data. The sole owner of an active organization gets 409 instead, until the organization is closed | [Tenancy](../data/tenancy.md) |
 | Exit check | The one runnable check that ends a phase — a bench, a smoke script, or SIGKILLing a service mid-call. Nothing starts before the previous phase's exit holds | [CI and shipping](../operations/ci.md) |
 | Flex | `service_tier: "flex"`: a live request served in the batch lane, at batch prices, on spare capacity only. With no spare capacity it is refused at once with 429 `resource_unavailable` and is not billed | [Inference](../services/inference.md) |
@@ -133,8 +133,6 @@ deferral*, *unbuilt scope* — are defined below and used on [Decisions](decisio
 | Pix | The Brazilian instant-payment rail the product will take money on, once a payment provider is chosen. Until then, credit is granted by staff | [Decisions](decisions.md) |
 | Ponytail | The house coding style: the least code that works, with each deliberate shortcut marked by a `ponytail:` comment naming its ceiling and upgrade path, and one runnable check behind non-trivial logic | [Decisions](decisions.md) |
 | Priority | The number inference-service sends the engine per tier: enterprise 0, standard 10, trial 20, batch 30. Any priority a client sends is overwritten, never passed through | [Admission](../requests/admission.md) |
-| Prompt cache | The engine's reuse of the work it did on the start of earlier prompts (vLLM's prefix cache). Best effort, kept apart per organization by `cache_salt`, and empty after an engine restart | [Prompt caching](../inference/prompt-caching.md) |
-| Prompt layout contract | The six rules for ordering a customer's prompt so the cache can use it: what never changes first, then the history appended unchanged, then everything that varies per request | [Prompt caching](../inference/prompt-caching.md) |
 | PSP | Payment service provider — the open decision that stands between the platform and its first paying customer | [Decisions](decisions.md) |
 | Rate bucket | A Valkey token bucket per organization and model, covering requests, input tokens and output tokens per minute, refilled and debited atomically by one Lua script. Refusals carry `retry-after` and `retry-after-ms` | [Admission](../requests/admission.md) |
 | Reconciliation | Two checks with one purpose. Billing re-syncs every credit flag and compares every balance with the sum of its ledger every 10 minutes; inference-service compares each engine's own token counters with the usage stored, every hour. Both report; neither fixes anything | [Billing](../services/billing.md) |
@@ -145,13 +143,10 @@ deferral*, *unbuilt scope* — are defined below and used on [Decisions](decisio
 | Settlement | Giving back the output tokens a request reserved at admission and did not generate. It is written *before* the usage event and the metrics, because it is the correction the next request from that organization sees | [The end, however it ends](../requests/ending.md) |
 | SLO | The latency targets per model class: TTFT and inter-token latency at p95, plus whole-request latency for non-streamed calls. Goodput is the share of requests that met all of them | [Observability](../operations/observability.md) |
 | Smoke test | `docker/smoke.sh`: the end-to-end check CI runs, including the canary grep, the revoked-key path and the no-credit path | [CI and shipping](../operations/ci.md) |
-| Tenant | The organization. It is the unit of billing, of rate limiting and of identity; `tenant(id)` answers status and tier for API-key authentication, with ids only and no name | [Tenancy](../data/tenancy.md) |
-| Tier | `trial`, `standard` or `enterprise`, held by the organization. It sets the rate buckets, the share of slots and the engine priority. There is no free tier | [Capacity and fairness](../inference/capacity.md) |
+| Tenant | The organization, in the code's older word. Prefer "organization" in prose. It is the unit of billing, of rate limiting and of identity; `tenant(id)` answers status and tier for API-key authentication, with ids only and no name | [Tenancy](../data/tenancy.md) |
 | Tier share | The largest number of requests in flight on a model at which a tier is still admitted: trial `C/2`, standard `0.85·C`, enterprise `C+q` | [Capacity and fairness](../inference/capacity.md) |
-| Trigger | The observable event that would bring a rejected idea back — a second consumer for an event, a file above 4 MB, a second replica. A rejection without one is a "never" | [Abandoned ideas](abandoned.md) |
-| TTFT, TPOT | Time to the first token, and time per output token after it. Both are compared at p95, because a good average with a bad tail is a bad product. TPOT is also called inter-token latency | [The relay](../requests/relay.md) |
+| Trigger | The observable event that would bring a rejected idea back — a second consumer for an event, a model whose window the input bucket cannot pass. A rejection without one is a "never" | [Abandoned ideas](abandoned.md) |
 | Unbuilt scope | A capability that does not exist at all, as opposed to one deferred on purpose. The payment rail and `/v1/embeddings` are this kind of gap | [Known gaps](gaps.md) |
-| Usage event | What one request consumed: organization, API key, model, mode, tier, input tokens, cached input tokens, output tokens, status, start time, TTFT, duration, and, when the engine and the service could know them, the reasoning tokens (a part of the output tokens) and the time to the first output. Never a prompt or an answer | [Metering](../services/metering.md) |
 | Virtual token counter (VTC) | The per-organization counter that orders *waiting* requests within a model: `estimatedInputTokens + max_tokens` is charged at admission and settled to the real counts, and the lowest counter goes first | [Capacity and fairness](../inference/capacity.md) |
 | `x-ratelimit-*` | The headers on an admitted answer, covering requests and input tokens under OpenAI's names. There are no reset headers yet | [Admission](../requests/admission.md) |
 | `__Host-carmona-rt` | The console's refresh cookie: HttpOnly, Secure, SameSite=Strict, Path=/, and deliberately no Domain — which is what the `__Host-` prefix requires | [Who is calling](../requests/identity.md) |
