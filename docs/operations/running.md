@@ -3,7 +3,8 @@
 [Run it on your machine](../start/run-locally.md) takes you from a clone to a passing smoke test, with the simulated engine. This
 page is what comes after it, for a person who already has that stack: the secret files, the GPU overlay, a model list from a file,
 registering a model while the stack runs, the daily GPU window, the memory the stack needs, and stopping. What is in each compose
-file, the variable names and the ports are in [Scripts, compose files and ports](scripts.md).
+file, the variable names and the ports are in [Scripts, compose files and ports](scripts.md); every setting and its default is in the
+[configuration reference](configuration.md); a failure is in [Troubleshooting](troubleshooting.md).
 
 ## The secret files
 
@@ -29,20 +30,18 @@ ENGINE=vllm bash smoke.sh
 ```
 
 The MinIO overlay stays in the command because `smoke.sh` always uses it for its batch section, and with `ENGINE=vllm` it adds
-`compose.gpu.yaml` to every compose call itself. `VLLM_API_KEY` must be in `docker/.env`. `compose.gpu.yaml` adds a `vllm` service serving `cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit` — the planned
-Qwen3-4B-Instruct-2507 in 4-bit AWQ, revision pinned — as `carmona/qwen3-4b`, and points inference-service at it
-as the only model (the first entry of its model list). The flags encode everything the 6 GB card forced:
+`compose.gpu.yaml` to every compose call itself. `VLLM_API_KEY` must be in `docker/.env`. `compose.gpu.yaml` adds a `vllm` service serving `cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit` (Qwen3-4B-Instruct-2507 in 4-bit AWQ,
+revision pinned) as `carmona/qwen3-4b`, and points inference-service at it as the only model (the first entry of its model list).
+The file sizes the engine for a small card, and a comment on each flag says why:
 `--max-model-len 4096 --max-num-seqs 4 --max-num-queued-reqs 6 --shutdown-timeout 600 --kv-cache-dtype fp8
---gpu-memory-utilization 0.78 --scheduling-policy priority --enable-prompt-tokens-details
---enable-auto-tool-choice --tool-call-parser hermes`. The queue cap is 6, not the 8 it once was: vLLM counts running
-plus waiting against it, so it is the 4 slots plus the 2 queue places inference-service admits (a cap of 8 let 4
-requests wait where admission lets 2). `--shutdown-timeout 600` with `stop_grace_period: 660s` lets vLLM finish the
-streams it holds on a restart; by default it aborts them.
+--gpu-memory-utilization 0.78 --scheduling-policy priority --enable-prompt-tokens-details --enable-per-request-metrics
+--enable-auto-tool-choice --tool-call-parser hermes`. The queue cap is 6: vLLM counts running plus waiting against it, so it
+is the 4 slots plus the 2 queue places inference-service admits (a cap of 8 would let 4 requests wait where admission lets 2).
+`--shutdown-timeout 600` with `stop_grace_period: 660s` lets vLLM finish the streams it holds on a restart; by default it
+aborts them.
 
-`C = 4` comes from `--max-num-seqs`: four concurrent requests is where output throughput stops rising and TTFT
-p95 is still 801 ms. Eight measured 159 output tok/s against 157 at four — the same throughput with a TTFT p95
-of 4,033 ms and 10% goodput. The engine's port is not published, and `smoke.sh` asserts that: it
-curls `localhost:8000` and fails if anything answers.
+The number of concurrent requests, `C`, comes from `--max-num-seqs`. The engine's port is not published, and `smoke.sh`
+asserts that: it curls `localhost:8000` and fails if anything answers.
 
 ## The model list from a file
 
@@ -57,14 +56,14 @@ docker compose -f compose.yaml -f compose.minio.yaml -f compose.models.yaml up -
 
 `models.yaml` must exist before the first `up`. The overlay mounts it read-only into inference-service, takes the model keys of
 `compose.yaml` out of the environment (an environment beats a file, and replaces a list whole), and starts no simulator: the engine
-is whatever the entry's `url` reaches, a rented node, vLLM on the host or in a container of your own, or the simulator, started
+is whatever the entry's `url` reaches, a remote machine, vLLM on the host or in a container of your own, or the simulator, started
 with `--profile simulator-off`. The engines' keys and addresses stay in `docker/.env`; the file reads them as `${NAME}` placeholders,
 one line for each name in the overlay. The overlay is not combined with `compose.gpu.yaml` or `compose.fleet.yaml`.
 
 To add, change or remove a model, edit `models.yaml` and recreate only inference-service (`up -d --force-recreate inference` with the
 same `-f` flags): it lets the streams it holds finish, its `stop_grace_period` being 720 s. The file is read once, at start, and a
-mistake in it stops the service, naming the model and the rule. [Adding a model](../services/inference.md#adding-a-model) says what each
-key means and what to measure first. Prometheus finds its engine jobs by DNS name, so a remote engine is not scraped there; the
+mistake in it stops the service, naming the model and the rule. [Adding a model](../services/inference-add-a-model.md) says what each
+key means and what to measure first, and [the inference settings](configuration-inference.md) list the defaults. Prometheus finds its engine jobs by DNS name, so a remote engine is not scraped there; the
 service's own `carmona_engine_*` gauges still show it. The simulator takes request bodies of up to 4 MB, while the service takes the
 window x 16 bytes: for a simulator entry with a window above 262,144 tokens, set `ENGINE_MAX_REQUEST_BODY_MB` to the largest body in MB
 (16 for 1,048,576 tokens) and recreate the engine.
@@ -77,13 +76,14 @@ summary carries the key `reasoningTokens`, a number or null.
 
 The stack starts `model` (model-service) and inference-service reads its list every 5 s, so a model that an operator or a deploy tool
 registers is served within a few seconds, with no restart. The calls are internal: they carry the shared secret, so they run from
-the `tools` container, which has it, and the port of `model` is not published. There is no change in place: retire a model and
+the `tools` container, which has it, and the port of `model` is not published. (How the list is read and refreshed is on
+[Models registered while the service runs](../services/inference-registered-models.md).) There is no change in place: retire a model and
 register it again, with the new address in the body, to move it.
 
 ```bash
 cd docker
 reg() { MSYS_NO_PATHCONV=1 docker compose exec -T tools curl -s -H @/run/secrets/internal_token -H 'Content-Type: application/json' "$@"; }
-ORG=7d0c4a52-9a3b-4f0e-8c56-1e2d3f4a5b6c   # the organization that rented the machine: its id, a UUID in lower case
+ORG=7d0c4a52-9a3b-4f0e-8c56-1e2d3f4a5b6c   # the organization that owns the model: its id, a UUID in lower case
 
 # 1. Register. 201 and the entry, which never shows the key; the same body again is 200, other content for the same id is 422.
 reg -X POST http://model:8080/models -d '{
@@ -115,18 +115,17 @@ window a registration may state, and one variable feeds both services' ceilings;
 
 ## The daily GPU window
 
-The rented card runs for a daily window and is destroyed after it. Four steps, in
+An engine can run for a daily window and be destroyed after it. Four steps, in
 this order, each with the signal that says it is done. The commands that reach the management port (8081, never
 published) run from the `tools` container, which has curl and is on the compose network:
 `docker compose exec -T tools curl -s http://inference:8081/actuator/drain`.
 
-**1. Start the engine and wait for the contract.** Start vLLM with the flags of `compose.gpu.yaml` (or the Day A
-runbook for the rented card, `bench/RUNBOOK-DAY-A.md`). `carmona_engine_contract_ok` appears once inference-service has asked the engine
+**1. Start the engine and wait for the contract.** Start vLLM with the flags of `compose.gpu.yaml`. `carmona_engine_contract_ok` appears once inference-service has asked the engine
 (it retries from 1 s to 30 s and says nothing for the first 120 s), and every check of every replica must read 1:
-`models`, `models_len`, `metrics`, `kv_tokens`, `capacity`, `prefix_caching`. `EngineContractMismatch` firing, or a
+`models`, `models_len`, `metrics`, `kv_tokens`, `capacity`, `prefix_caching`. [EngineContractMismatch](alerts.md#enginecontractmismatch) firing, or a
 0 you can read with `min by (model, replica, check) (carmona_engine_contract_ok)`, names the check; the WARN in the
 inference-service log has the numbers. Fix the engine's flags and wait for the next recheck (10 m), or restart
-inference-service to look at once. With the health gate on, `ReplicaUnhealthy` must also be quiet: an engine that is
+inference-service to look at once. With the health gate on, [ReplicaUnhealthy](alerts.md#replicaunhealthy) must also be quiet: an engine that is
 still loading is out of rotation, and comes back by itself after two answered scrapes. One thing to expect on a real
 engine and not yet seen: vLLM may create its token and prefix-cache counters only with the first request,
 and then `metrics` reads 0 on a fresh engine until a request exists and the next recheck has run (up to 10 m), which
@@ -134,11 +133,11 @@ makes `EngineContractMismatch` fire after 5 m for a reason that is not a deploym
 and the families it names in the WARN are those counters, go on to step 2 and look again after the warm-up.
 
 **2. Warm the shared prefix, once, before opening traffic.** The first request of the day pays the full cold prefill of the
-customer's long prefix (up to 30 s is what Day A accepts; more is a NO-GO for the card, not a timeout to raise). Send one request
+customer's long prefix (about 30 s is the most the default first-token timeout allows). Send one request
 with the customer's own shared prefix and `max_tokens: 1`, through the gateway, with **a key of the customer's organization**:
 inference-service sets `cache_salt` to the organization id, so the prefix cache is per organization, and a warm-up from another
 organization warms nothing the customer can hit. It is a real request: it is billed and counted like any other. Until
-`prefill.ms-per-token` is set from the Day A cold curve, the first-token timeout is the plain 30 s (`ttft-timeout`), and a longer
+`prefill.ms-per-token` is set from a cold-prefill curve you measured, the first-token timeout is the plain 30 s (`ttft-timeout`), and a longer
 prefill is cut and answers 503 `engine_timeout`: do not retry it, set the allowance first. Both are settings of a model's own entry
 as well (`ttft-timeout` and `prefill`), each falling back to the global key. Repeat the step after any engine restart; the cache does
 not survive one. Watch `carmona_inference_first_output_seconds{cache}`: the warm-up is one `cache="none"` sample and the customer's
@@ -148,10 +147,10 @@ requests after it should be `full`. A customer whose requests stay `none` is not
 `QueueWaitHigh` say it is full. A 503 `engine_unavailable` has two sources with two messages and the same code: the gates answer
 "No engine replica is available; retry shortly." with a `retry-after` (a replica is unhealthy or drained; nothing was charged, the
 request never reached the engine), and a refused or timed-out connection to the engine answers "The model engine is unavailable; try
-again shortly." (the engine did not answer). `PromptCacheHitRatioLow` (a signal, not a page) says the prefix cache is not carrying
+again shortly." (the engine did not answer). [PromptCacheHitRatioLow](alerts.md#promptcachehitratiolow) (a signal, not a page) says the prefix cache is not carrying
 the load: under 30 % of the measured prompt tokens served from it over 30 minutes, for 15, on at least 300000 tokens. A cold start
 does not fire it as long as hits follow within the 15 minutes, and it is quiet while no prompt tokens are coming in and while the
-engine contract reports prefix caching off. The 0.30 line and the floor are placeholders until Day A.
+engine contract reports prefix caching off. The 0.30 line and the floor are placeholders until you have measured your own traffic.
 
 **4. Before destroying the instance, drain it.**
 
@@ -186,31 +185,28 @@ compose call, fails if fewer than two replicas are listed, and expects the organ
 check that the engine goes idle after a client hangs up asks the name `engine`, which here answers with either
 simulator, so on the drill stack that one check can read the idle one and pass without having looked at the busy one.
 
-## The memory reality
+## Memory on one host
 
-Docker Desktop's VM is **7.6 GB** on the reference machine, and the GPU stack asks it for roughly **5.2 GB**
-before the services are counted. The arithmetic is in `compose.gpu.yaml`: `--gpu-memory-utilization 0.78` of
-the 6 GB card is about 4.7 GiB, split by the file's own comment into 3.29 GiB of weights, ~0.9 GiB of CUDA/WSL
-overhead and 0.44 GiB of KV cache, with `shm_size: 2gb` on top.
+The whole stack, ten JVMs included, runs in one Docker VM, and the GPU overlay asks the most of the host. The arithmetic is in
+`compose.gpu.yaml`: `--gpu-memory-utilization 0.78` of the card's memory is split by the file's own comment into weights,
+CUDA overhead and KV cache, with `shm_size: 2gb` on top.
 
-Two rules follow, and both were learned the hard way. **Never run a second Python or torch process beside
-vLLM**: `vllm bench serve` was tried twice on this machine and both times exhausted the VM, hung WSL and got
-vLLM OOM-killed — which is why `bench.sh` drives load with `curl` workers inside the `tools` container. And
-**leave the GPU stack down when the host is short on memory**: after it had run for hours the Docker VM stopped
-answering the API with under a gigabyte free on the host, and `docker desktop restart` brought it back with its
-volumes intact. Under about 3 GB free, do not start it. `prometheus` and `grafana` are capped at 512m/0.5 cpu
-and 384m/0.5 cpu for the same reason: this VM also runs ten JVMs, one for each service.
+Two rules follow. **Do not run a second Python or torch process beside vLLM** on a small host: it can exhaust the VM, which is
+why `bench.sh` drives load with `curl` workers inside the `tools` container. And **leave the GPU stack down when the host is
+short on memory**: a Docker VM that is out of memory stops answering the API, and restarting Docker Desktop brings it back with
+its volumes. `prometheus` and `grafana` are capped at 512m/0.5 cpu and 384m/0.5 cpu (compose.yaml) for the same reason: the VM
+also runs ten JVMs, one for each service.
 
 ## Stopping and starting over
 
 `docker compose down` stops and removes the containers and keeps the volumes; `docker compose down -v` also
 drops `db-data`, `valkey-data`, `access-logs` and `prometheus-data`, and `minio-data` and `hf-cache` when those overlays are in the
 command. CI runs `down -v` so a run never inherits state. Locally, `down` is usually what you want: `hf-cache` in the GPU overlay
-holds about 3 GB of weights, and it is slow to get again. Use the same `-f` files for `down` as for `up`.
+holds the model weights (about 3 GB on the first start), and it is slow to get again. Use the same `-f` files for `down` as for `up`.
 
 ## Why it is like this
 
-**`--wait` instead of a sleep.** Every service already reports readiness on its management port for
+**`--wait` instead of a sleep.** Every Java service already reports readiness on its management port for
 Kubernetes' benefit later; compose reads the same probe. That removes the guesswork from a script that has to
 be correct on a laptop and in CI with no change.
 
@@ -229,7 +225,7 @@ forgetting one is a startup error with a readable message rather than a service 
 - **A machine without an NVIDIA GPU.** The default engine is the simulator, not a model, and it is the one the smoke test
   covers, which makes it the configuration CI always exercises.
 - **More memory.** The container limits, `--gpu-memory-utilization` and the decision to run the engine beside
-  the services are all consequences of 7.6 GB; on a larger host they should be re-derived rather than copied.
+  the services are sized for one small host; on a larger one they should be re-derived rather than copied.
 - **A real mail provider.** Mailpit stands in for SMTP; the credentials wait for hosting, and
   `spring.mail.host` already comes from the environment.
 

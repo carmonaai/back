@@ -135,7 +135,7 @@ You set `FLEET=1` on a stack that was not started with `compose.fleet.yaml`. Sta
 ### An alert fires while you work
 
 [Running it locally](running.md#the-daily-gpu-window) says what `EngineContractMismatch`, `ReplicaUnhealthy` and the others mean for
-the engine. If the Docker VM stops answering, see [the memory section](running.md#the-memory-reality).
+the engine. If the Docker VM stops answering, see [the memory section](running.md#memory-on-one-host).
 
 ## The docs site
 
