@@ -63,7 +63,7 @@ The sweep runs hourly, at minute 17.
 | `503 storage_busy` with `Retry-After: 1` | all download permits are taken (`STORAGE_MAX_DOWNLOADS`, 16) | retry; raise the limit if it persists |
 | `413 file_too_large` | the file is over 4 MB | split it; the cap is the gateway's and batch-service's |
 | a batch stays `in_progress` | the model is busy (429), the organization has no credit (402), or inference answers 503: the line stays pending and is tried again | check the model's load and the organization's balance |
-| lines end `failed` with `server_error` | inference did not answer, or answered a 5xx other than 503: a line is tried 3 times, then it fails | check inference-service |
+| lines end `failed` | inference could not be reached (`server_error`), or answered a 5xx other than 503: a line is tried 3 times, then it fails with the last answer | check inference-service |
 | a batch ends `expired` | its 24-hour window passed; the lines still pending failed with `batch_expired` | resubmit the failed lines |
 | log line `batch ... could not finish` | the finisher could not write the files or commit; the next run tries again | check the bucket |
 | log line `could not delete file` | a sweep could not delete an object; the row stays for the next run | check the bucket |
