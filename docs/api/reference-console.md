@@ -194,6 +194,21 @@ curl -s "$G/organizations/$ORG" -H "Authorization: Bearer $TOKEN"
 
 200: the organization object. 404 for a non-member, the same as for an id that does not exist.
 
+### PUT /organizations/{id}
+
+Caller: the owner. Renames the organization. Request: `name`, 1 to 256 characters once the spaces at both ends are
+removed. Names are not unique: another organization may have the same one.
+
+```bash
+curl -s -X PUT "$G/organizations/$ORG" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"Platform team"}'
+```
+
+200: the organization object with the new name; `GET /organizations` and `GET /organizations/{id}` show it from
+then on. 400 for a name outside the rule, with a `detail` alone. 403 `owner_required` for an admin or a member. 404
+for a non-member, the same as for an id that does not exist; it comes before every other answer, so a bad name tells
+a stranger nothing. 409 `organization_not_active` for a closed organization. A suspended one can be renamed.
+
 ### DELETE /organizations/{id}
 
 Caller: the owner. Sets the status to `closed`, final: the API keys stop working at once.
@@ -323,9 +338,10 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 |---|---|---|
 | 400 | `invalid_name`, `invalid_expires_at`, `invalid_page`, `invalid_request` | API keys |
 | 403 | `manager_required` | API keys, Members |
-| 403 | `owner_required` | Close an organization, Members |
+| 403 | `owner_required` | Close or rename an organization, Members |
 | 409 | `organization_not_active`, `key_limit_reached` | API keys |
 | 409 | `already_member`, `organization_not_active` | Members |
+| 409 | `organization_not_active` | Rename an organization |
 | 409 | `organization_limit` | Create an organization |
 | 409 | `last_owner` | Erase an account, Members |
 | 503 | `cache_eviction_failed` | Close an organization: it is closed, repeat the call |

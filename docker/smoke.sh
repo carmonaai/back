@@ -184,6 +184,8 @@ expect 404 "${A[@]}" "$G/organizations/$org/tenant"                 # internal
 expect 404 "${A[@]}" "$G/organizations/$org/members/$id"            # internal
 expect 200 "${A[@]}" "$G/organizations/$org/members"                  # organization-service behind the member route (the caller, alone, as owner)
 expect 409 "${A[@]}" "${J[@]}" -X PUT "$G/organizations/$org/members/$id" -d '{"role":"admin"}'   # the sole owner cannot demote themselves: last_owner, nothing changes
+expect 200 "${A[@]}" "${J[@]}" -X PUT "$G/organizations/$org" -d '{"name":"Smoke Org Renamed"}'   # organization-service behind the rename route: the owner renames (no later line reads the name)
+expect 400 "${A[@]}" "${J[@]}" -X PUT "$G/organizations/$org" -d '{"name":""}'                    # an empty name is refused, the name stays
 
 ## API keys: shown once, /v1 takes keys only, revocation is immediate
 expect 201 "${A[@]}" "${J[@]}" -X POST "$G/organizations/$org/api-keys" -d '{"name":"smoke"}'

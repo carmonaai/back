@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-03, an organization can be renamed
+
+The owner renames an organization with `PUT /organizations/{id}`, a gateway route of its own. The name is stripped and has 1 to 256 characters, names are not unique, and a closed organization answers 409 `organization_not_active`. Nothing caches a name, so the call deletes no cached key lookup. See the [API reference](api/reference-console.md#organizations), [Organization](services/organization.md#renaming) and the [route table](services/gateway.md#the-route-table).
+
 ## 2026-12-03, the members of an organization through the gateway
 
 The gateway routes the four member calls of organization-service: list and add on `/organizations/{id}/members`, change a role and remove or leave on `/organizations/{id}/members/{idMember}`. The internal role lookup on the same item path stays unrouted. See the [API reference](api/reference-console.md#organizations), [Organization](services/organization.md) and the [route table](services/gateway.md#the-route-table).
