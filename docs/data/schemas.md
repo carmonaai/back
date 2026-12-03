@@ -189,7 +189,9 @@ must match `^[a-z0-9][a-z0-9._-]{0,63}$` and the state is `serving`, `stopped` o
 `machine` (the computers the operator declared, `UNIQUE (deployment_id, position)`) and `loaded_model` (one line for each
 connect, `stopped_at` null while it serves). A deployment row is never deleted or renamed: an ended deployment keeps its
 row, and because the key does not look at the state, its name stays taken. A second migration adds a partial unique index,
-`loaded_model_one_open_per_deployment`, so that at most one line of a deployment is open whatever the code above does. The
+`loaded_model_one_open_per_deployment`, so that at most one line of a deployment is open whatever the code above does. A third
+migration adds the nullable `declared_model` column to `deployment`: the Hugging Face repository the operator said the deployment will
+run, for one that no engine has connected to yet (no default, and no existing row changes). The
 columns that are the operator's own references (`registry_id`, `provider_machine_id`) are kept and never answered.
 
 ## accounts: what outlives an account

@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-03, a deployment says which model it will run
+
+The operator's create of a deployment takes an optional `declaredModel`, a Hugging Face repository (`owner/name`, 200 characters at most, the rule of a connect's repository; a broken one is `400 invalid_request` and nothing is written). Both reads answer it as a new last field, null when the operator said nothing, so a deployment that no engine has connected to has a model to show. A connect, a stop or an end never changes it. The `deployments` schema gets a nullable `declared_model` column and no existing row changes. See [the usage reference](api/reference-usage.md#deployments) and [Deployment](services/deployment.md).
+
 ## 2026-12-03, what the live answers say
 
 The API pages now state what the live answers carry: `previousTotals` holds `from` and `to` and `previousRefused` a null `byCode`; `avg` is a key of every percentile group and null outside `duration` and `queueWait`; each stream chunk carries `id`, `object`, `created` and `model`, and a thinking model sends its thinking under `reasoning` and `reasoning_content`; the organization 404 for a stranger has no `code`. No route, field or status changed. See [usage](api/reference-usage.md), [chat completions](api/reference.md) and [the console reference](api/reference-console.md).

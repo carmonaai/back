@@ -70,6 +70,7 @@ and ends it.
 | `createdAt` | When it was made |
 | `machines[]` | The computers rented for it, in the order the operator declared: `provider`, `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `place`. Any field but `provider` may be null |
 | `loadedModels[]` | What its engines ran, newest first, at most 100: `repository` and `revision` on Hugging Face, `connectedAt`, and `stoppedAt` (null while it serves) |
+| `declaredModel` | The Hugging Face repository the operator declared when it made the deployment, or null. A deployment that never connected has no `loadedModels` line; a client shows `loadedModels[0].repository`, else this, else `modelId` |
 
 The engine's address and key never appear.
 
