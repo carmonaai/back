@@ -76,7 +76,7 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
 | Order | Component | Kind | What it decides |
 |---|---|---|---|
 | first | `AccessLogFilter` | `WebFilter` | the request id, the moment the request was accepted (the start of the request's clock), and the access line written on the way out |
-| +1 | `ShutdownDrain`, `OriginFilter`, `V1RequestFilter` | `WebFilter` | a replica that is restarting answers 503 `server_draining`; a browser `POST` to the four cookie endpoints must come from a console origin; framing, body size and credentials in the URL, for `/v1/` |
+| +1 | `ShutdownDrain`, `OriginFilter`, `V1RequestFilter` | `WebFilter` | a replica that is restarting answers 503 `server_draining`; a browser `POST` to the five session endpoints must come from a console origin; framing, body size and credentials in the URL, for `/v1/` |
 | +2 | `RegistrationFilter` | `WebFilter` | `POST /auth/register` is 403 `registration_closed` unless `carmona.gateway.registration-open` is true |
 | +3 | `BatchHiddenFilter` | `WebFilter` | with `carmona.gateway.batch-enabled` false (the production profile), every method on `/v1/files/**` and `/v1/batches/**` is a 404 `not_found`, before the key is looked at |
 | next | Security chains | Spring Security | `apiKeys` on `/v1/**`, the JWT chain everywhere else |
