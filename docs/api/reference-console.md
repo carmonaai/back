@@ -78,6 +78,19 @@ curl -s -X POST "$G/auth/logout" -H "Cookie: __Host-carmona-rt=$RT"
 
 204 with an expired `Set-Cookie`.
 
+### POST /auth/logout-all
+
+Caller: token. Ends every session of the account, this one included, and expires the cookie. It needs no cookie:
+the account is the one in the token.
+
+```bash
+curl -s -X POST "$G/auth/logout-all" -H "Authorization: Bearer $TOKEN"
+```
+
+204 with no body and an expired `Set-Cookie`, also when the account had no session. 401 `invalid_token` without a
+valid token. Access tokens already issued stay valid until they expire (up to 15 minutes); the other devices
+cannot refresh. Resetting the password does the same.
+
 ### GET /auth/whoami
 
 Caller: token. Returns the account.
@@ -88,7 +101,7 @@ curl -s "$G/auth/whoami" -H "Authorization: Bearer $TOKEN"
 
 200: `{"id": "...", "name": "...", "email": "..."}`.
 
-The four session routes also check the browser `Origin` header, as the [overview](index.md#who-is-calling-two-credentials)
+The five session routes also check the browser `Origin` header, as the [overview](index.md#who-is-calling-two-credentials)
 says. A request with no `Origin`, such as curl, passes.
 
 ## Account recovery and the account itself

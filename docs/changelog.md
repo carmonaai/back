@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-03, signing out of every device
+
+A signed-in caller ends every session of their own account with `POST /auth/logout-all`, one more path on the `auth` gateway route. The account comes from the access token, so the call needs no cookie and the gateway sends none: auth-service deletes every session row of the account, this one included, expires the cookie and answers 204, also when the account had no session. Access tokens already issued keep working until they expire, at most 15 minutes; the other devices cannot refresh. Like the other session routes it refuses a foreign browser `Origin`. See the [API reference](api/reference-console.md#sessions), [Auth](services/auth.md) and the [route table](services/gateway.md#the-route-table).
+
 ## 2026-12-03, an organization can be renamed
 
 The owner renames an organization with `PUT /organizations/{id}`, a gateway route of its own. The name is stripped and has 1 to 256 characters, names are not unique, and a closed organization answers 409 `organization_not_active`. Nothing caches a name, so the call deletes no cached key lookup. See the [API reference](api/reference-console.md#organizations), [Organization](services/organization.md#renaming) and the [route table](services/gateway.md#the-route-table).

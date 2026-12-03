@@ -124,10 +124,11 @@ expires the cookie. Expired sessions are deleted by a nightly job. Public sign-u
 default: `POST /auth/register` answers `403 registration_closed` unless `carmona.gateway.registration-open` is
 true (compose sets it, because the smoke test registers through the gateway).
 
-Because the cookie exists, the four POST endpoints that touch it are guarded twice: `SameSite=Strict` keeps
+Because the cookie exists, the five POST endpoints that touch it are guarded twice: `SameSite=Strict` keeps
 it off cross-site requests, and `OriginFilter` refuses a POST to `/auth/login`, `/auth/register`,
-`/auth/refresh` or `/auth/logout` whose `Origin` is not in `carmona.console.origins`
-(`CONSOLE_ORIGINS`, `http://localhost:3000` in compose). No `Origin` at all means not a browser — which is
+`/auth/refresh`, `/auth/logout` or `/auth/logout-all` whose `Origin` is not in `carmona.console.origins`
+(`CONSOLE_ORIGINS`, `http://localhost:3000` in compose). `/auth/logout-all` clears the cookie but is called with the
+access token, never the cookie, so for it the filter is a second lock behind the token. No `Origin` at all means not a browser — which is
 why curl and SDKs still work. There is no CSRF token because there is no form; the two locks above are the
 whole defence, and `/v1` has no CORS configuration at all.
 

@@ -190,7 +190,7 @@ forgot to declare one.
 
 | Route id | Methods | Paths | Target | `response-timeout` | Guards |
 |---|---|---|---|---|---|
-| `auth` | any | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout` | `auth:8080` | 15 s | — |
+| `auth` | any | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all` | `auth:8080` | 15 s | — |
 | `account-public` | `POST` | `/accounts/verify-email`, `/accounts/password-reset`, `/accounts/password-reset/confirm` | `account:8080` | 15 s | no login |
 | `account` | `GET`, `DELETE` | `/accounts/{id}`, `/accounts/{id}/export` | `account:8080` | 15 s | — |
 | `organization` | `GET`, `POST`, `DELETE` | `/organizations`, `/organizations/{id}` | `organization:8080` | 15 s | — |
@@ -246,7 +246,8 @@ an API key is resolved from a 60 s Valkey cache.
 `batch-line`, `x-internal-token`, `gateway-held-ms`, `cookie`, every `x-forwarded-*`, `forwarded`, `traceparent`,
 `tracestate` and `baggage` from the inbound request before adding its own. Services trust these headers and
 nothing else, so an inbound copy would be a complete authentication bypass. `Cookie` is removed too, except on the
-two paths that need `__Host-carmona-rt`, `/auth/refresh` and `/auth/logout`.
+two paths that need `__Host-carmona-rt`, `/auth/refresh` and `/auth/logout`. `/auth/logout-all` gets none: the account
+comes from the token.
 
 ## What would change it
 

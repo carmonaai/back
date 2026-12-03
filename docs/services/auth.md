@@ -92,7 +92,7 @@ integration test can point the decoder at a stub.
 The name is `__Host-carmona-rt`, and the prefix is load-bearing: `__Host-` cookies are only accepted with
 `Secure`, `Path=/` and no `Domain`, so no subdomain can set or overwrite it. The attributes are `HttpOnly`,
 `Secure`, `SameSite=Strict`, `Path=/`. `Max-Age` is 30 days at login, the remaining lifetime on each refresh,
-and zero on logout or a rejected refresh.
+and zero on logout, on logging out everywhere or on a rejected refresh.
 
 Behind it, `session(id, account_id, token_hash, created_at, last_used_at, expires_at)`. The secret is 32
 random bytes, base64url-encoded, and only its SHA-256 is stored — a database dump does not yield a usable
@@ -106,8 +106,11 @@ refreshes race with the same cookie exactly one wins and the loser gets a 401 ra
 secret. A nightly job at 03:23 deletes sessions past either limit.
 
 Logout is deliberately narrow: `close()` deletes the session only if the presented cookie is the *current*
-one, so a stale copy cannot end someone else's session. `DELETE /auth/sessions/accounts/{idAccount}` is the
-blunt version, internal only, and it is called when the account is erased and when a password is reset.
+one, so a stale copy cannot end someone else's session. `POST /auth/logout-all` is the wide version for a signed-in
+caller: it deletes every session row of the account in the access token, this one included, and needs no cookie. An
+access token already issued keeps working until it expires, at most 15 minutes; only the refresh stops.
+`DELETE /auth/sessions/accounts/{idAccount}` is the same delete, internal only, and it is called when the account is
+erased and when a password is reset.
 
 ## API keys
 
@@ -217,6 +220,7 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 | `POST /auth/register` | public, anonymous, **403 by default** | 202 when `registration-open` is true (400 for invalid input, 503 when the mail fails), else 403 `registration_closed` |
 | `POST /auth/refresh` | public, the cookie | 200 with a new token and cookie, or 401 |
 | `POST /auth/logout` | public, the cookie | 204, cookie expired |
+| `POST /auth/logout-all` | public, console session | 204, every session of the account ends, cookie expired |
 | `GET /auth/whoami` | public, console session | the account's `AccountOut`, read from account-service |
 | `GET /auth/jwks` | open internal | the public key set the gateway verifies tokens with |
 | `GET /api-keys/{hash}` | open internal | the key's organization, status, tier and expiry |
@@ -224,7 +228,7 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 | `DELETE /api-keys/cache/organizations/{organization}` | internal token | 204 |
 | `POST`, `GET`, `DELETE /organizations/{organization}/api-keys...` | public, console session | the table under API keys |
 
-The four `POST /auth/...` session endpoints are guarded at the gateway by `OriginFilter`: a request that sends an
+The five `POST /auth/...` session endpoints are guarded at the gateway by `OriginFilter`: a request that sends an
 `Origin` header must send a console origin (`carmona.console.origins`, from `CONSOLE_ORIGINS`), or it gets a 403.
 A request with no `Origin` is not a browser and passes.
 

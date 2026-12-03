@@ -56,7 +56,7 @@ refresh cookie, `__Host-carmona-rt` (HttpOnly, Secure, SameSite=Strict), and `PO
 cookie returns a new token and rotates the cookie. A session idles out after 7 days and ends after 30 days.
 A cookie used twice ends its session, because it was copied.
 
-The four session routes (`login`, `register`, `refresh`, `logout`) refuse a browser `Origin` that is not in the
+The five session routes (`login`, `register`, `refresh`, `logout`, `logout-all`) refuse a browser `Origin` that is not in the
 console's list (403 `forbidden_origin`). A request with no `Origin` header, such as curl or a script, passes.
 
 ### What a bad credential gets
