@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-03, a code on the account 400s
+
+Every 400 for an account field or a mailed link now also carries a stable `code` (`invalid_name`, `invalid_email`, `invalid_password`, `invalid_link`; `invalid_page` on the internal list), so a client no longer matches the sentence. The detail texts and statuses are unchanged, and auth-service passes the body on as it came. See [the console reference](api/reference-console.md) and [the account service](services/account.md).
+
 ## 2026-11-18, what one request leaves behind
 
 Request records (2026-11-15 to 2026-11-18 by commit date; the decisions are dated 2026-11-14) make a deployment's traffic readable. The usage event carries a request's moments (passed on, understood, engine call, first token, last token), the engine's own timing report in three lengths, the reasoning tokens and the time to the first answer token, and a refusal for an organization's own deployment leaves a best-effort record of its own. usage-service answers the reads that sit on those records: a deployment's requests, one request by its id, and a window of numbers that is refused above 1,500,000 records. The gateway passes on how long it held a request in `gateway-held-ms`, and the simulated engine sends vLLM's per-request timing report. The dashboards and alert rules grew with it, and the stack now has 24 alert rules ([Alerts](operations/alerts.md)). See [ADR 0007](decisions/0007-request-records-live-in-the-usage-events-table.md) and [ADR 0008](decisions/0008-refusal-records-are-kept-apart-and-best-effort.md).

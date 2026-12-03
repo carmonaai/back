@@ -28,8 +28,8 @@ curl -s -X POST "$G/auth/register" -H "Content-Type: application/json" \
 ```
 
 202 with no body, whether the email is new or already has an account: an owner of a known email gets an email
-instead, so the route does not say who has an account. 400 for a field that breaks its rule (the `detail` names
-it). 403 `registration_closed`. 503 when the verification email could not be sent: nothing was saved, repeat
+instead, so the route does not say who has an account. 400 with `code` `invalid_name`, `invalid_email` or
+`invalid_password` for the first field that breaks its rule (name, then email, then password), and a fixed `detail`. 403 `registration_closed`. 503 when the verification email could not be sent: nothing was saved, repeat
 the call.
 
 ### POST /accounts/verify-email
@@ -40,7 +40,7 @@ Confirms an address with the token in the verification email (the link is valid 
 curl -s -X POST "$G/accounts/verify-email" -H "Content-Type: application/json" -d '{"token":"..."}'
 ```
 
-204 with no body. 400 when the link is invalid, used or expired.
+204 with no body. 400 `invalid_link` when the link is invalid, used or expired.
 
 ### POST /auth/login
 
@@ -113,7 +113,7 @@ curl -s -X POST "$G/accounts/password-reset/confirm" -H "Content-Type: applicati
   -d '{"token":"...","password":"a-new-password"}'
 ```
 
-204. 400 for a bad link or a password outside 8 to 128 characters.
+204. 400 `invalid_password` for a password outside 8 to 128 characters (the link is not used up), or 400 `invalid_link` for a bad, used or expired link.
 
 ### GET /accounts/{id}
 
@@ -273,6 +273,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 
 | Status | `code` | Where |
 |---|---|---|
+| 400 | `invalid_name`, `invalid_email`, `invalid_password`, `invalid_link` | Register, verify email, password reset |
 | 400 | `invalid_name`, `invalid_expires_at`, `invalid_page`, `invalid_request` | API keys |
 | 403 | `manager_required` | API keys |
 | 403 | `owner_required` | Close an organization |
@@ -281,5 +282,5 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 | 409 | `last_owner` | Erase an account |
 | 503 | `cache_eviction_failed` | Close an organization: it is closed, repeat the call |
 
-Other failures here have no `code`: a 400 for a bad account field or an organization name carries a `detail`
+Other failures here have no `code`: a 400 for an organization name carries a `detail`
 alone, and a 404 or 503 may carry no body. A 4xx from a service behind the one you called is passed on as it came.
