@@ -150,7 +150,7 @@ The service removes the engine's internal timing report from the body and passes
 ### Streamed response
 
 With `"stream": true` the answer is `text/event-stream`. Each `data:` line is a `chat.completion.chunk` whose
-`choices[0].delta` holds the next piece, and the last line is `data: [DONE]`.
+`choices[0].delta` holds the next piece. Every chunk carries `id`, `object`, `created` (Unix seconds) and `model` (the id you sent). A model that thinks sends its thinking in `choices[0].delta` under both `reasoning` and `reasoning_content`, as the whole answer does. The last line is `data: [DONE]`.
 
 ```bash
 curl -sN "$G/v1/chat/completions" -H "Authorization: Bearer $KEY" \

@@ -4,6 +4,18 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-03, a deployment says which model it will run
+
+The operator's create of a deployment takes an optional `declaredModel`, a Hugging Face repository (`owner/name`, 200 characters at most, the rule of a connect's repository; a broken one is `400 invalid_request` and nothing is written). Both reads answer it as a new last field, null when the operator said nothing, so a deployment that no engine has connected to has a model to show. A connect, a stop or an end never changes it. The `deployments` schema gets a nullable `declared_model` column and no existing row changes. See [the usage reference](api/reference-usage.md#deployments) and [Deployment](services/deployment.md).
+
+## 2026-12-03, what the live answers say
+
+The API pages now state what the live answers carry: `previousTotals` holds `from` and `to` and `previousRefused` a null `byCode`; `avg` is a key of every percentile group and null outside `duration` and `queueWait`; each stream chunk carries `id`, `object`, `created` and `model`, and a thinking model sends its thinking under `reasoning` and `reasoning_content`; the organization 404 for a stranger has no `code`. No route, field or status changed. See [usage](api/reference-usage.md), [chat completions](api/reference.md) and [the console reference](api/reference-console.md).
+
+## 2026-12-03, a code on the account 400s
+
+Every 400 for an account field or a mailed link now also carries a stable `code` (`invalid_name`, `invalid_email`, `invalid_password`, `invalid_link`; `invalid_page` on the internal list), so a client no longer matches the sentence. The detail texts and statuses are unchanged, and auth-service passes the body on as it came. See [the console reference](api/reference-console.md) and [the account service](services/account.md).
+
 ## 2026-11-18, what one request leaves behind
 
 Request records (2026-11-15 to 2026-11-18 by commit date; the decisions are dated 2026-11-14) make a deployment's traffic readable. The usage event carries a request's moments (passed on, understood, engine call, first token, last token), the engine's own timing report in three lengths, the reasoning tokens and the time to the first answer token, and a refusal for an organization's own deployment leaves a best-effort record of its own. usage-service answers the reads that sit on those records: a deployment's requests, one request by its id, and a window of numbers that is refused above 1,500,000 records. The gateway passes on how long it held a request in `gateway-held-ms`, and the simulated engine sends vLLM's per-request timing report. The dashboards and alert rules grew with it, and the stack now has 24 alert rules ([Alerts](operations/alerts.md)). See [ADR 0007](decisions/0007-request-records-live-in-the-usage-events-table.md) and [ADR 0008](decisions/0008-refusal-records-are-kept-apart-and-best-effort.md).

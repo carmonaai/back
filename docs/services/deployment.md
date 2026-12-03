@@ -56,8 +56,8 @@ caller's membership is asked of organization-service before anything of the orga
   <span><i class="is-accent"></i> a member's read (dashed)</span>
 </div>
 
-1. **The operator creates a deployment** with `POST /organizations/{organization}/deployments`: a name and the machines it declares.
-   The organization must exist and must not be closed.
+1. **The operator creates a deployment** with `POST /organizations/{organization}/deployments`: a name, the machines it declares and,
+   optionally, the model it will run (`declaredModel`). The organization must exist and must not be closed.
 2. **The operator connects an engine** with `PUT /organizations/{organization}/deployments/{name}/engine`, the loaded model (a Hugging Face
    repository at a revision), the engine's key and its spec.
 3. **The service registers the model id with model-service**, `org-<organization id>/<name>`, for that organization.
@@ -87,7 +87,10 @@ response. A field the records do not have is a 400, not read with a default.
 
 A deployment answers `id`, `organizationId`, `name`, `modelId`, `state` (`serving`, `stopped` or `ended`) and `stateSince`, `createdAt`,
 the `machines` in the order declared (provider, GPU name, count, memory and place) and `loadedModels`, newest first, at most 100 (repository, revision,
-`connectedAt`, and `stoppedAt` while it serves). Never in it: the engine's address or key, the provider's own id of a machine, the registry's id of the entry.
+`connectedAt`, and `stoppedAt` while it serves), and last `declaredModel`: the Hugging Face repository the operator stated when it made the deployment, or null.
+A deployment that no engine has connected to has no loaded line, so this is the one model it can show; a connect, a stop or an end never changes it, and a connect that loads another
+repository leaves the two different, the loaded line being what runs. The create refuses a `declaredModel` that is not an `owner/name` of 200 characters at most, with the same
+`400 invalid_request` as a bad name. Never in it: the engine's address or key, the provider's own id of a machine, the registry's id of the entry.
 
 ## A name is the model id
 
@@ -138,11 +141,11 @@ record always finds its deployment. **Pulled, not pushed**, as model-service's s
 
 ### Tables, settings and calls out
 
-Schema `deployments`, migrations `V2026.11.15.001` and `.002`:
+Schema `deployments`, migrations `V2026.11.15.001`, `.002` and `V2026.12.03.001`:
 
 | Table | Holds | Index |
 |---|---|---|
-| `deployment` | the name, the organization, the state and its start | the name is unique in the organization |
+| `deployment` | the name, the organization, the state and its start, and the model the operator declared (`declared_model`, nullable) | the name is unique in the organization |
 | `machine` | the machines declared for a deployment, in order | |
 | `loaded_model` | one line for each connect: repository, revision, `connected_at`, `stopped_at` | `(deployment_id, connected_at DESC)`, and a unique index that allows one open line for each deployment |
 

@@ -77,14 +77,14 @@ account gone.</figcaption>
 
 When registration is open, `POST /auth/register` **answers 202 whether the email is new, already
 registered, or being registered twice at the same instant**. That is enumeration resistance: the endpoint cannot
-be used to ask whether an address has an account. It answers 400 for an invalid name, email or password, and
-503 when the mail fails.
+be used to ask whether an address has an account. It answers 400, with a `code` per rule (`invalid_name`, `invalid_email`, `invalid_password`), for an invalid name,
+email or password, and 503 when the mail fails.
 
 Behind it, the two cases are genuinely different, and `POST /accounts` shows it:
 
 | Case | What happens | Status |
 |---|---|---|
-| invalid name, email or password | nothing is saved | 400 |
+| invalid name, email or password | nothing is saved | 400, with a `code` per rule |
 | new email | the account is saved and a verification email is sent in the same transaction | 201, `Location: /accounts/{id}` |
 | known email | the owner is sent a "you already have an account" email instead | 202 |
 | two at once | the loser hits the unique constraint and answers like a known email | 202 |
@@ -229,9 +229,9 @@ gateway does not route them.
 
 | Method and path | Who calls it | Answer |
 |---|---|---|
-| `POST /accounts/verify-email` | public, no login | 204, or 400 for an unknown, used or expired token |
+| `POST /accounts/verify-email` | public, no login | 204, or 400 `invalid_link` for an unknown, used or expired token |
 | `POST /accounts/password-reset` | public, no login | 202, or 503 when the mail cannot be sent |
-| `POST /accounts/password-reset/confirm` | public, no login | 204, or 400 |
+| `POST /accounts/password-reset/confirm` | public, no login | 204, or 400 `invalid_password` or `invalid_link` |
 | `GET /accounts/{id}` | public, console session, self only | 200, or 403 for another id |
 | `GET /accounts/{id}/export` | public, console session, self only | 200 with the export |
 | `DELETE /accounts/{id}` | public, console session, self only | 204, or the 409 of organization-service |
