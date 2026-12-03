@@ -117,8 +117,8 @@ The owner promotes them afterwards with `PUT`, and only an owner makes an owner 
 themselves. The last owner of an open organization cannot be demoted or removed, whoever asks: 409 `last_owner`.
 The answers are 409 `already_member` and 409 `organization_not_active`.
 
-The gateway routes only create, list mine, read and close (`/organizations` and `/organizations/{id}`). The four
-member routes above are not routed, so a customer cannot reach them through the public gateway today.
+The gateway routes create, list mine, read and close (`/organizations` and `/organizations/{id}`) and the four
+member calls; the internal role lookup stays unrouted.
 
 The role checks are not made here for API keys: auth-service calls `member(id, idAccount)` and asks the role
 what it may do, with `Role.managesKeys()` from the organization library. This service answers who is a member
@@ -225,8 +225,8 @@ endpoints carry no secret, because auth, billing, usage, batch, deployment and m
 | `GET /organizations` | public, console session | the caller's organizations, paged, size capped at 100 |
 | `GET /organizations/{id}` | public, console session | 200, or 404 for a non-member |
 | `DELETE /organizations/{id}` | public, console session | 204; 403 `owner_required`; 503 `cache_eviction_failed` |
-| `GET`, `POST /organizations/{id}/members` | not routed | list (size capped at 100), add by email |
-| `PUT`, `DELETE /organizations/{id}/members/{idMember}` | not routed | change a role, remove or leave |
+| `GET`, `POST /organizations/{id}/members` | public, console session | list (size capped at 100), add by email |
+| `PUT`, `DELETE /organizations/{id}/members/{idMember}` | public, console session | change a role, remove or leave |
 | `GET /organizations/{id}/members/{idAccount}` | open internal | `MemberOut`, 404 for a non-member |
 | `GET /organizations/{id}/tenant` | open internal | `TenantOut(id, status, tier)` |
 | `PUT /organizations/{id}/admin` | internal token, the operator | the new `TenantOut`; 400, 404, 409 `organization_not_active`, 503 |

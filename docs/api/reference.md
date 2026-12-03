@@ -40,6 +40,10 @@ organization in the path; anyone else gets 404.
 | `GET /organizations` | Token | 200 | [console](reference-console.md) |
 | `GET /organizations/{id}` | Member | 200 | [console](reference-console.md) |
 | `DELETE /organizations/{id}` | Owner | 204 | [console](reference-console.md) |
+| `GET /organizations/{id}/members` | Member | 200 | [console](reference-console.md) |
+| `POST /organizations/{id}/members` | Owner or admin | 201 | [console](reference-console.md) |
+| `PUT /organizations/{id}/members/{idMember}` | Owner or admin | 200 | [console](reference-console.md) |
+| `DELETE /organizations/{id}/members/{idMember}` | Owner or admin, or the member itself | 204 | [console](reference-console.md) |
 | `POST /organizations/{org}/api-keys` | Owner or admin | 201 | [console](reference-console.md) |
 | `GET /organizations/{org}/api-keys` | Member | 200 | [console](reference-console.md) |
 | `POST /organizations/{org}/api-keys/{id}/rotate` | Owner or admin | 201 | [console](reference-console.md) |
@@ -52,7 +56,7 @@ organization in the path; anyone else gets 404.
 | `GET /usage/organizations/{org}/deployments/{name}/requests/{requestId}` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployments/{name}/window` | Member | 200 | [usage](reference-usage.md) |
 
-Thirty-six routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
+Forty routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
 batch, which is the case in production for now. A role is the one the organization gives the account: `owner`,
 `admin` or `member`. An API key reaches no console route, and a token reaches no `/v1` route.
 

@@ -194,6 +194,8 @@ forgot to declare one.
 | `account-public` | `POST` | `/accounts/verify-email`, `/accounts/password-reset`, `/accounts/password-reset/confirm` | `account:8080` | 15 s | no login |
 | `account` | `GET`, `DELETE` | `/accounts/{id}`, `/accounts/{id}/export` | `account:8080` | 15 s | — |
 | `organization` | `GET`, `POST`, `DELETE` | `/organizations`, `/organizations/{id}` | `organization:8080` | 15 s | — |
+| `organization-members` | `GET`, `POST` | `/organizations/{id}/members` | `organization:8080` | 15 s | — |
+| `organization-member` | `PUT`, `DELETE` | `/organizations/{id}/members/{idMember}` | `organization:8080` | 15 s | — |
 | `api-keys` | `GET`, `POST`, `DELETE` | `/organizations/{organization}/api-keys`, `.../api-keys/{id}`, `.../api-keys/{id}/rotate` | `auth:8080` | 15 s | — |
 | `billing-balance` | `GET` | `/billing/organizations/{id}/balance` | `billing:8080` | 15 s | — |
 | `usage-summary` | `GET` | `/usage/organizations/{id}/summary` | `usage:8080` | 15 s | — |

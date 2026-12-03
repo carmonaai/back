@@ -205,8 +205,56 @@ curl -s -X DELETE "$G/organizations/$ORG" -H "Authorization: Bearer $TOKEN"
 204. 403 `owner_required` for a member who is not the owner. 404 for a non-member. 503 `cache_eviction_failed`: the
 organization is closed, but the gateway may keep the old key for up to 60 seconds; repeat the call to evict it.
 
-The organization's members are managed by the operator, not through the gateway: the routes
-`/organizations/{id}/members` have no gateway route and answer 404.
+### GET /organizations/{id}/members
+
+Caller: any member. Query: `page`, `size`. The members of the organization, ordered by account id.
+
+```bash
+curl -s "$G/organizations/$ORG/members" -H "Authorization: Bearer $TOKEN"
+```
+
+200: an array of `{"organizationId", "accountId", "role"}`, ids only, no names or e-mails. 404 for a non-member.
+
+### POST /organizations/{id}/members
+
+Caller: owner or admin. Request: `email` (required). The email must belong to an existing account that has
+verified it; otherwise the answer is a bare 404, so the route does not say who has an account. The account joins
+as `member` whatever the request says, and a `role` other than `member` is a 400.
+
+```bash
+curl -s -X POST "$G/organizations/$ORG/members" -H "Authorization: Bearer $TOKEN"   -H "Content-Type: application/json" -d '{"email":"ana@example.com"}'
+```
+
+201 with `{"organizationId", "accountId", "role"}` and a `Location` header. 403 `manager_required` for a member.
+404 for a non-member or an unknown address. 409 `already_member`. 409 `organization_not_active` when the
+organization is not `active`, a suspended one included.
+
+### PUT /organizations/{id}/members/{idMember}
+
+Caller: owner or admin. Request: `role` (`owner`, `admin` or `member`). Sets the member's role; repeating the call
+changes nothing. Only an owner grants `owner` or changes an owner's role, so nobody promotes themselves.
+
+```bash
+curl -s -X PUT "$G/organizations/$ORG/members/$MEMBER" -H "Authorization: Bearer $TOKEN"   -H "Content-Type: application/json" -d '{"role":"admin"}'
+```
+
+200 with `{"organizationId", "accountId", "role"}`. 403 `manager_required`, 403 `owner_required`. 404 for a
+non-member. 409 `last_owner` for the only owner of an open organization. 409 `organization_not_active` only when
+the organization is closed: a suspended one accepts the change.
+
+### DELETE /organizations/{id}/members/{idMember}
+
+Caller: owner or admin removes a member; any member removes themselves (`idMember` equal to the caller), which is
+leaving. Only an owner removes an owner.
+
+```bash
+curl -s -X DELETE "$G/organizations/$ORG/members/$MEMBER" -H "Authorization: Bearer $TOKEN"
+```
+
+204. 403 `manager_required`, 403 `owner_required`. 404 for a non-member. 409 `last_owner` while the organization
+would be left without an owner. It works on a suspended organization.
+
+`GET /organizations/{id}/members/{idAccount}` is not routed and answers 404: it is the lookup the services use.
 
 ## API keys
 
@@ -274,11 +322,12 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 | Status | `code` | Where |
 |---|---|---|
 | 400 | `invalid_name`, `invalid_expires_at`, `invalid_page`, `invalid_request` | API keys |
-| 403 | `manager_required` | API keys |
-| 403 | `owner_required` | Close an organization |
+| 403 | `manager_required` | API keys, Members |
+| 403 | `owner_required` | Close an organization, Members |
 | 409 | `organization_not_active`, `key_limit_reached` | API keys |
+| 409 | `already_member`, `organization_not_active` | Members |
 | 409 | `organization_limit` | Create an organization |
-| 409 | `last_owner` | Erase an account |
+| 409 | `last_owner` | Erase an account, Members |
 | 503 | `cache_eviction_failed` | Close an organization: it is closed, repeat the call |
 
 Other failures here have no `code`: a 400 for a bad account field or an organization name carries a `detail`
