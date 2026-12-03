@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-03, what the live answers say
+
+The API pages now state what the live answers carry: `previousTotals` holds `from` and `to` and `previousRefused` a null `byCode`; `avg` is a key of every percentile group and null outside `duration` and `queueWait`; each stream chunk carries `id`, `object`, `created` and `model`, and a thinking model sends its thinking under `reasoning` and `reasoning_content`; the organization 404 for a stranger has no `code`. No route, field or status changed. See [usage](api/reference-usage.md), [chat completions](api/reference.md) and [the console reference](api/reference-console.md).
+
 ## 2026-12-03, a code on the account 400s
 
 Every 400 for an account field or a mailed link now also carries a stable `code` (`invalid_name`, `invalid_email`, `invalid_password`, `invalid_link`; `invalid_page` on the internal list), so a client no longer matches the sentence. The detail texts and statuses are unchanged, and auth-service passes the body on as it came. See [the console reference](api/reference-console.md) and [the account service](services/account.md).

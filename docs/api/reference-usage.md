@@ -181,11 +181,11 @@ curl -s "$G/usage/organizations/$ORG/deployments/$DEP/window?from=2026-11-30T09:
 | Field | Meaning |
 |---|---|
 | `from`, `to`, `bucketSeconds`, `computedAt` | The range used, the bucket, and when the numbers were computed |
-| `totals` | The window's numbers: `requests`, `ok`, `error`, `cancelled`, `timeouts`, `httpStatuses` (count by status; `no_answer` for a client that left first), `requestsPerSecond`, `requestsPerMinute`, `errorRate` (0 to 1), and `duration`, `queueWait`, `ttft`, `tpot`, `prefill`, `generation`, `generationSpeed`, each with `p50`, `p95`, `p99` (and `avg` for `duration` and `queueWait`), `throughput` (`output`, `input`, `total` tokens a second), `inputTokensPerRequest`, `outputTokensPerRequest` |
+| `totals` | The window's numbers: `requests`, `ok`, `error`, `cancelled`, `timeouts`, `httpStatuses` (count by status; `no_answer` for a client that left first), `requestsPerSecond`, `requestsPerMinute`, `errorRate` (0 to 1), and `duration`, `queueWait`, `ttft`, `tpot`, `prefill`, `generation`, `generationSpeed`, each with `p50`, `p95`, `p99` (each group has an `avg` key: a number for `duration` and `queueWait`, null for the others), `throughput` (`output`, `input`, `total` tokens a second), `inputTokensPerRequest`, `outputTokensPerRequest` |
 | `series[]` | One entry per bucket from `from`: `start`, `partial`, `requests`, `requestsPerMinute`, `errors`, `durationP50`, `durationP95`, `ttftP50`, `ttftP95`, `outputThroughput`, `refused`, `refusedCapped`, `peakConcurrency` |
 | `concurrency` | The window's peak concurrency |
 | `refused` | The Refused count: `total`, `byCode` and `capped` (`true` makes the total a floor) |
-| `previousTotals`, `previousRefused` | The same numbers for the stretch of equal length that ends at `from` |
+| `previousTotals`, `previousRefused` | The same numbers for the stretch of equal length that ends at `from`. `previousTotals` also holds that stretch's two ends in `from` and `to` (both are null inside `totals`). `previousRefused` has `total` and `capped` and a null `byCode` |
 | `notComputed` | An object from the name of each part that is null to the reason: `over_limit` (more than 1,500,000 request records in the window), `beyond_retention` (the previous window starts before the 90 days kept), `timeout`, or `failed`. Empty when nothing is missing |
 
 Times are in milliseconds, and the percentiles are over the requests that ended `ok` and have the value. What has

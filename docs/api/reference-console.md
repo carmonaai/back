@@ -192,7 +192,7 @@ Caller: a member of the organization.
 curl -s "$G/organizations/$ORG" -H "Authorization: Bearer $TOKEN"
 ```
 
-200: the organization object. 404 for a non-member, the same as for an id that does not exist.
+200: the organization object. 404 for a non-member, the same as for an id that does not exist: both carry `title` and `status` and no `code`, on purpose.
 
 ### DELETE /organizations/{id}
 
