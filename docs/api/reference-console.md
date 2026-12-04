@@ -64,8 +64,11 @@ rotates on every refresh, so use the one from the last answer.
 curl -s -X POST "$G/auth/refresh" -H "Cookie: __Host-carmona-rt=$RT"
 ```
 
-200 with `{"token": "..."}` and the new `Set-Cookie`. 401, with the cookie expired, when the cookie is unknown,
-expired, or was already used: a cookie that is used twice ends its session. A session ends after 7 days
+200 with `{"token": "..."}` and the new `Set-Cookie`. One case answers 200 with a token and no `Set-Cookie`: a
+cookie that the last refresh spent less than 10 seconds ago, which is what the second of two refreshes sent
+together carries (two tabs, a reload). Keep the cookie you hold: the first refresh set it, and the session lives
+on. 401, with the cookie expired, when the cookie is unknown or expired, or was spent more than 10 seconds
+ago: a spent cookie that is used again after that ends its session. A session ends after 7 days
 without a refresh, or 30 days after login.
 
 ### POST /auth/logout

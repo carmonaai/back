@@ -50,8 +50,8 @@ verification uses, and stores API keys in a form that is useless to whoever stea
 </div>
 <figcaption>The browser logs in and gets two things: an access token it sends as a bearer header, and a refresh
 cookie whose secret exists in the database only as a hash. Every refresh replaces that secret. When a secret
-that is no longer current arrives — which means the cookie was copied — the session ends for whoever holds
-it.</figcaption>
+that is no longer current arrives more than 10 seconds after it was spent — which means the cookie was copied —
+the session ends for whoever holds it.</figcaption>
 </figure>
 
 <div class="cmn-legend">
@@ -66,9 +66,13 @@ it.</figcaption>
 3. **An RS256 access token comes back in the body**, valid for 15 minutes, next to a `Set-Cookie` carrying
    the refresh cookie. The response is `Cache-Control: no-store`.
 4. **The browser refreshes.** `POST /auth/refresh` presents the cookie; the service issues a new secret,
-   replaces `token_hash` in the row, and answers with a new access token and a new cookie.
-5. **A copy of the previous secret arrives later.** The hash no longer matches the row, so this is the only
-   signal the platform gets that the cookie was duplicated.
+   replaces `token_hash` in the row, keeps the spent hash in `previous_hash`, and answers with a new access
+   token and a new cookie.
+5. **The spent secret arrives again.** Within 10 seconds of the refresh that spent it, this is the second of
+   two refreshes sent together (two tabs, a reload): the answer is a new access token and no cookie, and the
+   session stays, so the browser keeps the cookie the first refresh set. After 10 seconds the hash no longer
+   matches the row's current hash or a recent previous one, so this is the only signal the platform gets that
+   the cookie was duplicated.
 6. **Every copy ends.** The row is deleted, so the thief's copy and the honest one are both dead, and the
    answer is 401 with an already-expired cookie.
 
@@ -94,7 +98,7 @@ The name is `__Host-carmona-rt`, and the prefix is load-bearing: `__Host-` cooki
 `Secure`, `SameSite=Strict`, `Path=/`. `Max-Age` is 30 days at login, the remaining lifetime on each refresh,
 and zero on logout or a rejected refresh.
 
-Behind it, `session(id, account_id, token_hash, created_at, last_used_at, expires_at)`. The secret is 32
+Behind it, `session(id, account_id, token_hash, created_at, last_used_at, expires_at, previous_hash)`. The secret is 32
 random bytes, base64url-encoded, and only its SHA-256 is stored — a database dump does not yield a usable
 cookie. Two limits apply, and they answer different questions: **idle 7 days** (`last_used_at + IDLE`, so a
 session nobody uses stops working) and **absolute 30 days** (`expires_at`, so a session that is used
@@ -102,8 +106,10 @@ continuously still ends).
 
 `SessionService.refresh` compares hashes with `MessageDigest.isEqual`, then rotates with a conditional
 update: `sessions.rotate(id, currentHash, newHash, now)` returns the number of rows changed, so if two
-refreshes race with the same cookie exactly one wins and the loser gets a 401 rather than a second live
-secret. A nightly job at 03:23 deletes sessions past either limit.
+refreshes race with the same cookie exactly one wins. The rotation also writes the spent hash to `previous_hash`
+in the same statement, and a cookie that matches it is honoured for `GRACE` (10 seconds, a constant next to
+`IDLE`) after `last_used_at`: the loser gets an access token and no cookie, never a second live secret. A nightly
+job at 03:23 deletes sessions past either limit.
 
 Logout is deliberately narrow: `close()` deletes the session only if the presented cookie is the *current*
 one, so a stale copy cannot end someone else's session. `DELETE /auth/sessions/accounts/{idAccount}` is the
@@ -178,6 +184,13 @@ that *is* revocable, and it never travels in a header a script can read.
 which holder is the thief. Ending the session is the only answer that is safe for the customer; the honest
 user logs in again.
 
+**The one exception is the 10 seconds after a rotation.** Two tabs, or a reload, send the same cookie together,
+and the second one carries the secret the first just spent. Ending the session would sign out someone who did
+nothing wrong, and a 401 with an expired cookie could erase the new cookie in the browser. Only the hash of the
+new secret is stored, so no cookie can be handed back: the answer is a 15-minute access token and no
+`Set-Cookie`. A thief who presents a copy inside the window gets that one token and nothing renewable, and the
+same copy used later ends the session.
+
 **SHA-256 for keys and session secrets, Argon2id only for passwords.** An API key and a session secret carry
 256 random bits, so there is nothing to brute-force and a slow hash would only add latency to a request-path
 lookup. A password is low-entropy and gets a memory-hard hash — in [Account](account.md).
@@ -215,7 +228,7 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 |---|---|---|
 | `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401, or 403 while unverified |
 | `POST /auth/register` | public, anonymous, **403 by default** | 202 when `registration-open` is true (400 for invalid input, 503 when the mail fails), else 403 `registration_closed` |
-| `POST /auth/refresh` | public, the cookie | 200 with a new token and cookie, or 401 |
+| `POST /auth/refresh` | public, the cookie | 200 with a new token and cookie (no cookie for one spent less than 10 seconds ago), or 401 |
 | `POST /auth/logout` | public, the cookie | 204, cookie expired |
 | `GET /auth/whoami` | public, console session | the account's `AccountOut`, read from account-service |
 | `GET /auth/jwks` | open internal | the public key set the gateway verifies tokens with |
@@ -243,12 +256,12 @@ The refusals of the API-key endpoints carry a stable `code` in the body:
 
 ### Tables
 
-Schema `auth`, migrations `V2026.10.03.001` to `V2026.10.05.001`.
+Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.03.001`.
 
 | Table | Holds | Notes |
 |---|---|---|
 | `api_key` | id, organization, name, 4-character hint, `secret_hash` (unique), `created_at`, `revoked_at`, `expires_at` | index on the organization |
-| `session` | id, account, `token_hash`, `created_at`, `last_used_at`, `expires_at` | index on the account |
+| `session` | id, account, `token_hash`, `created_at`, `last_used_at`, `expires_at`, `previous_hash` | index on the account; `previous_hash` is null until the first refresh |
 
 ### Jobs, settings and calls
 
@@ -270,7 +283,7 @@ timeout. It publishes no metric of its own; the standard JVM and HTTP series are
 
 - [AuthController.java](https://github.com/carmonaai/back/blob/main/api/auth/src/main/java/ai/carmona/auth/AuthController.java) — the contract, including the two raw-cookie methods.
 - [JwtService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/JwtService.java) — RS256, the 15-minute TTL and the JWKS.
-- [SessionService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/SessionService.java) — the rotation, the reuse check and the idle and absolute limits; `AuthResource` builds the `Set-Cookie` from what it returns.
+- [SessionService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/SessionService.java) — the rotation, the grace for the loser of a race, the reuse check and the idle and absolute limits; `AuthResource` builds the `Set-Cookie` from what it returns.
 - [ApiKeyService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/ApiKeyService.java) — the cap, the expiry rule and the transactional rotate.
 - [ApiKeys.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/ApiKeys.java) — the key's shape, mirrored by the gateway.
 - [First call](../start/first-call.md) — create a key and use it, step by step.

@@ -54,7 +54,8 @@ A JWT on `/v1` is an invalid key (401), and an API key on a console route is an 
 `Authorization: Bearer <token>` on every console call. The token lives 15 minutes. The same response sets a
 refresh cookie, `__Host-carmona-rt` (HttpOnly, Secure, SameSite=Strict), and `POST /auth/refresh` with that
 cookie returns a new token and rotates the cookie. A session idles out after 7 days and ends after 30 days.
-A cookie used twice ends its session, because it was copied.
+A spent cookie used again more than 10 seconds later ends its session, because it was copied; inside those 10
+seconds the answer is a token and no new cookie.
 
 The four session routes (`login`, `register`, `refresh`, `logout`) refuse a browser `Origin` that is not in the
 console's list (403 `forbidden_origin`). A request with no `Origin` header, such as curl or a script, passes.

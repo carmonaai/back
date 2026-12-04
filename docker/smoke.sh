@@ -137,7 +137,12 @@ expect 200 -D "$HDRS" -X POST "$G/auth/refresh" -H "Cookie: $first"
 rotated=$(cookie)
 [[ -n $(json token) && -n $rotated && $rotated != "$first" ]] && echo "ok   refresh: a new access token and a rotated cookie" \
   || { echo "FAIL refresh did not rotate"; note_fail; }
-expect 401 -X POST "$G/auth/refresh" -H "Cookie: $first"                 # used twice: it was copied
+# The spent cookie again, a moment later (the second of two tabs): a token and no cookie, and the session lives on.
+expect 200 -D "$HDRS" -X POST "$G/auth/refresh" -H "Cookie: $first"
+[[ -n $(json token) && -z $(cookie) ]] && echo "ok   refresh: a cookie spent a moment ago gets a token and no cookie" \
+  || { echo "FAIL the spent cookie did not get a token without a cookie"; note_fail; }
+sleep 11                                                                 # past the 10 s grace: from here a spent cookie was copied
+expect 401 -X POST "$G/auth/refresh" -H "Cookie: $first"                 # used again after the grace: it was copied
 expect 401 -X POST "$G/auth/refresh" -H "Cookie: $rotated"               # so the session is gone for both
 expect 200 -D "$HDRS" "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"$email\",\"password\":\"$pass\"}"
 live=$(cookie)

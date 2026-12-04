@@ -118,8 +118,10 @@ organization whose prepaid balance is spent. What reaches inference (step 4) car
 
 The console session is a rotating refresh cookie: `__Host-carmona-rt`, `HttpOnly`, `Secure`,
 `SameSite=Strict`, `Path=/`, holding `{id}.{secret}` where only the secret's SHA-256 is stored. Every
-refresh rotates it, and a cookie presented twice ends **every** copy of that session — that is the reuse
-detection, and the reason a stolen cookie has a short life. Idle limit 7 days, absolute 30 days, and logout
+refresh rotates it, and a spent cookie presented again more than 10 seconds later ends **every** copy of that
+session — that is the reuse detection, and the reason a stolen cookie has a short life. Inside those 10 seconds
+a spent cookie is the second of two refreshes sent together (two tabs, a reload): it gets an access token and no
+cookie, and the session stays. Idle limit 7 days, absolute 30 days, and logout
 expires the cookie. Expired sessions are deleted by a nightly job. Public sign-up is closed by
 default: `POST /auth/register` answers `403 registration_closed` unless `carmona.gateway.registration-open` is
 true (compose sets it, because the smoke test registers through the gateway).
