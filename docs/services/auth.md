@@ -68,9 +68,9 @@ the session ends for whoever holds it.</figcaption>
 4. **The browser refreshes.** `POST /auth/refresh` presents the cookie; the service issues a new secret,
    replaces `token_hash` in the row, keeps the spent hash in `previous_hash`, and answers with a new access
    token and a new cookie.
-5. **The spent secret arrives again.** Within 10 seconds of the refresh that spent it, this is the second of
-   two refreshes sent together (two tabs, a reload): the answer is a new access token and no cookie, and the
-   session stays, so the browser keeps the cookie the first refresh set. After 10 seconds the hash no longer
+5. **The spent secret arrives again.** Within 10 seconds of the refresh that spent it, and only for the secret
+   that last refresh spent, the answer is a new access token and no cookie, and the
+   session stays (the service cannot tell a second tab or a reload from a copy), so the browser keeps the cookie the first refresh set. After 10 seconds the hash no longer
    matches the row's current hash or a recent previous one, so this is the only signal the platform gets that
    the cookie was duplicated.
 6. **Every copy ends.** The row is deleted, so the thief's copy and the honest one are both dead, and the
