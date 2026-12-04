@@ -32,9 +32,11 @@ organization in the path; anyone else gets 404.
 | `POST /auth/logout-all` | Token | 204 | [console](reference-console.md) |
 | `GET /auth/whoami` | Token | 200 | [console](reference-console.md) |
 | `POST /accounts/verify-email` | Nobody | 204 | [console](reference-console.md) |
+| `POST /accounts/verify-email/resend` | Nobody | 202 | [console](reference-console.md) |
 | `POST /accounts/password-reset` | Nobody | 202 | [console](reference-console.md) |
 | `POST /accounts/password-reset/confirm` | Nobody | 204 | [console](reference-console.md) |
 | `GET /accounts/{id}` | Token, own account | 200 | [console](reference-console.md) |
+| `PUT /accounts/{id}` | Token, own account | 200 | [console](reference-console.md) |
 | `GET /accounts/{id}/export` | Token, own account | 200 | [console](reference-console.md) |
 | `DELETE /accounts/{id}` | Token, own account | 204 | [console](reference-console.md) |
 | `POST /organizations` | Token | 201 | [console](reference-console.md) |
@@ -58,7 +60,7 @@ organization in the path; anyone else gets 404.
 | `GET /usage/organizations/{org}/deployments/{name}/requests/{requestId}` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployments/{name}/window` | Member | 200 | [usage](reference-usage.md) |
 
-Forty-two routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
+Forty-three routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
 batch, which is the case in production for now. A role is the one the organization gives the account: `owner`,
 `admin` or `member`. An API key reaches no console route, and a token reaches no `/v1` route.
 

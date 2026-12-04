@@ -166,7 +166,7 @@ buckets in inference-service ([Admission](../requests/admission.md)).
 |---|---|---|---|---|
 | `key` | the API key's id, on `/v1` | 6,000 | 100 | `rl:gw:key:{id}` |
 | `account` | the console account, on a JWT | 20 | 10 | `rl:gw:account:{id}` |
-| `anonymous` | the client address, for every call with no token: login, register, refresh, logout, verify-email and the two password-reset calls | 20 | 1 | `rl:gw:anonymous:{address}` |
+| `anonymous` | the client address, for every call with no token: login, register, refresh, logout, verify-email, its resend and the two password-reset calls | 20 | 1 | `rl:gw:anonymous:{address}` |
 
 These are the values under `carmona.gateway.rate-limit` in `application.yaml`. The `key` bucket is sized from the
 biggest tier of inference-service, twice its 3,000 requests per minute, so the brake never refuses a key before the
@@ -191,8 +191,9 @@ forgot to declare one.
 | Route id | Methods | Paths | Target | `response-timeout` | Guards |
 |---|---|---|---|---|---|
 | `auth` | any | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all` | `auth:8080` | 15 s | — |
-| `account-public` | `POST` | `/accounts/verify-email`, `/accounts/password-reset`, `/accounts/password-reset/confirm` | `account:8080` | 15 s | no login |
+| `account-public` | `POST` | `/accounts/verify-email`, `/accounts/password-reset`, `/accounts/password-reset/confirm`, `/accounts/verify-email/resend` | `account:8080` | 15 s | no login |
 | `account` | `GET`, `DELETE` | `/accounts/{id}`, `/accounts/{id}/export` | `account:8080` | 15 s | — |
+| `account-rename` | `PUT` | `/accounts/{id}` | `account:8080` | 15 s | — |
 | `organization` | `GET`, `POST`, `DELETE` | `/organizations`, `/organizations/{id}` | `organization:8080` | 15 s | — |
 | `organization-members` | `GET`, `POST` | `/organizations/{id}/members` | `organization:8080` | 15 s | — |
 | `organization-member` | `PUT`, `DELETE` | `/organizations/{id}/members/{idMember}` | `organization:8080` | 15 s | — |

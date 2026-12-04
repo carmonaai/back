@@ -125,8 +125,9 @@ Two details make the login path uninformative in the other direction too:
   `"carmona-timing-dummy"` when the lookup misses, so the response time does not reveal whether the address
   exists.
 - **Only a correct password learns that the email is unverified.** `POST /accounts/login` answers 401 for a
-  wrong password, and 403 with "verify your email first: follow the link we sent" for a right password on an
-  unverified account.
+  wrong password, and 403 with "verify your email first: follow the link we sent" and the code
+  `email_not_verified` for a right password on an unverified account. The code lets the console offer a new link
+  without matching the sentence.
 
 The hash never leaves the service: `AccountOut` is `(id, name, email)`, and no `Out` record in the library has
 a field for it.
@@ -168,6 +169,17 @@ the account, so a burst cannot get past the limit; a request that cannot get the
 and mails nothing. The link is issued in its own short transaction and mailed after the commit, so a slow SMTP
 server never holds the row. If the send fails the link is taken back and the request answers 503. The per-IP
 bucket at the gateway comes on top of this.
+
+**A verification link can be asked for again.** `POST /accounts/verify-email/resend` answers 202 for every
+address, and mails a new link (24 h) only when the address has an account whose email is not verified yet. It
+uses the same two numbers as the reset, counting its own links apart: an account holds at most 3 unspent
+verification links issued within the last hour, and the one mailed at sign-up is among them, so the sign-up and two
+resends fill the hour. The link is issued as the reset's is, under the row lock, and a request that cannot get the
+lock quickly mails nothing. Unlike the reset, the mail is sent after the answer, on a virtual thread, so the mail
+server's speed or failure shows to nobody: a failed send takes the link back, the log names the class of the failure
+alone, and the answer was 202 already. The lookup and, for an unverified account, the lock, the count and the insert
+still come before the answer and are not padded. Links already mailed stay valid. The gateway closes only
+`POST /auth/register` with the sign-up, so the resend stays open.
 
 A successful reset does two extra things inside the same transaction: it marks the email as verified, since
 receiving the link proves the mailbox, and it calls `closeSessions` on auth-service, so every console session
@@ -219,6 +231,9 @@ is an account nobody can log into; leaving it behind would also occupy the addre
   memberships, which is fine at today's sizes and would not be at a large one.
 - **Mail is plain text over SMTP with a two-second connect timeout.** A provider that is slow to accept a
   connection makes registration answer 503 rather than delay it.
+- **A resend mail has no queue.** It is sent on a virtual thread after the answer, so a send still running when the
+  service stops is lost, and its link stays unspent until it expires; the person asks again. A table of mails to send
+  would keep it.
 
 ## Reference
 
@@ -230,12 +245,14 @@ gateway does not route them.
 | Method and path | Who calls it | Answer |
 |---|---|---|
 | `POST /accounts/verify-email` | public, no login | 204, or 400 `invalid_link` for an unknown, used or expired token |
+| `POST /accounts/verify-email/resend` | public, no login | 202 for every address |
 | `POST /accounts/password-reset` | public, no login | 202, or 503 when the mail cannot be sent |
 | `POST /accounts/password-reset/confirm` | public, no login | 204, or 400 `invalid_password` or `invalid_link` |
 | `GET /accounts/{id}` | public, console session, self only | 200, or 403 for another id |
+| `PUT /accounts/{id}` | public, console session, self only | 200 with the new name, 400 `invalid_name`, or 403 for another id |
 | `GET /accounts/{id}/export` | public, console session, self only | 200 with the export |
 | `DELETE /accounts/{id}` | public, console session, self only | 204, or the 409 of organization-service |
-| `POST /accounts/login` | internal token, auth-service | 200, 401 for a wrong password, 403 while unverified |
+| `POST /accounts/login` | internal token, auth-service | 200, 401 for a wrong password, 403 `email_not_verified` while unverified |
 | `POST /accounts/provision` | internal token, the operator | 200 with the id, 400 for a refused request |
 | `POST /accounts/lookup` | internal token, organization-service | 200 with the id, 404 |
 | `GET /accounts` | internal token, nobody calls it | a page of accounts, size capped at 100 |

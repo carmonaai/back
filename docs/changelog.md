@@ -4,6 +4,14 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-03, change my name
+
+A person renames their own account with `PUT /accounts/{id}` and a body `{"name": "..."}`: 1 to 256 characters, no control character, surrounding spaces removed, the same rule as sign-up. It answers 200 with the account, 400 `invalid_name` for a name outside the rule and 403 for another account's id, and the new name shows in `GET /auth/whoami` at once. The gateway takes it on a route of its own, `account-rename`, so `account` keeps GET and DELETE and a PUT on the export path has no route. The email cannot be changed by it. See [the console reference](api/reference-console.md), [the account service](services/account.md) and the [route table](services/gateway.md#the-route-table).
+
+## 2026-12-03, a new verification link, and a code on the unverified login
+
+A person whose account is not verified yet asks for a new link with `POST /accounts/verify-email/resend`, one more path on the public `account-public` gateway route. It answers 202 with no body for every address and mails the link (24 hours) only to an existing account that is not verified; an account has at most 3 unspent verification links in an hour, the sign-up link among them, and the mail is sent after the answer, so the mail server's speed does not show in it. Links already mailed stay valid, and the sign-up being closed does not close it. The 403 of `POST /auth/login` for an unverified account now also carries the `code` `email_not_verified`; its status and sentence are unchanged. See [the console reference](api/reference-console.md), [the account service](services/account.md) and the [route table](services/gateway.md#the-route-table).
+
 ## 2026-12-03, a refresh that loses a race by seconds still gets a token
 
 `POST /auth/refresh` still rotates the cookie on every refresh, and a spent cookie used again later still ends its session. What changes is the cookie that the last refresh spent less than 10 seconds ago, which is what the second of two refreshes sent together carries (two tabs, a reload): it used to get a 401 with an expired cookie, which a browser could apply after the winner's cookie and so erase it, or it ended the session. Now it gets a 200 with an access token and no `Set-Cookie`, and the session stays under the winner's cookie. A copy used after those 10 seconds still ends the session. The `session` table gets a nullable `previous_hash` column. See [the console reference](api/reference-console.md), [Auth](services/auth.md) and [the decision log](reference/decisions.md).

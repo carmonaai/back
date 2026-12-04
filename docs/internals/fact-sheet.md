@@ -86,11 +86,13 @@ routed.
 `api/account-service/src/main/java/ai/carmona/account/` (schema `accounts`, 2 migrations)
 
 - `AccountResource`: register (the service answers **202** whether or not the email is known, so nobody can
-  probe who has an account; the gateway answers 403 first unless `registration-open` is true), verify-email,
-  password-reset request and confirm, `GET /accounts/{id}/export`, `DELETE /accounts/{id}`.
+  probe who has an account; the gateway answers 403 first unless `registration-open` is true), verify-email and
+  its resend (202 for every address; the mail goes after the answer), password-reset request and confirm,
+  `PUT /accounts/{id}` (name only), `GET /accounts/{id}/export`, `DELETE /accounts/{id}`.
 - Passwords: **Argon2id**. The hash never leaves this service and no `Out` record carries it.
 - Verification and reset links: 24 h and 1 h, single use, only the SHA-256 of the token stored. At most 3 unspent
-  reset links exist per account in an hour; the next request mails nothing (`AccountService.java` 36-41).
+  reset links exist per account in an hour, and the same number of verification links (the resend); the next request
+  mails nothing (`AccountService.java` 36-44).
 - Erasure removes memberships, then sessions, then the account, and answers **409** while the account is the
   sole owner of an organization that is not closed (the body names each one).
 - Email goes out through SMTP (Mailpit locally).
