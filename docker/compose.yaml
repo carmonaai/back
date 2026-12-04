@@ -384,7 +384,7 @@ services:
     volumes: ["access-logs:/var/log/carmona"]   # Marco Civil access log, 6 months (logback-spring.xml)
     environment:
       <<: *valkey
-      CONSOLE_ORIGINS: http://localhost:3000     # the only Origin allowed on login/register/refresh/logout
+      CONSOLE_ORIGINS: http://localhost:3000     # the only Origin allowed on login/register/refresh/logout/logout-all
       CARMONA_GATEWAY_REGISTRATIONOPEN: "true"  # the harness registers through the gateway; production must not set this
     depends_on:
       valkey: { condition: service_healthy }
