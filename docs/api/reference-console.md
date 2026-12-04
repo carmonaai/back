@@ -46,8 +46,8 @@ curl -s -X POST "$G/accounts/verify-email" -H "Content-Type: application/json" -
 
 Public. Mails a new verification link (valid for 24 hours) when the address has an account that is not verified yet.
 An account has at most 3 unspent verification links issued in an hour, the link of the sign-up among them, so the
-sign-up and two resends fill the hour: the next request mails nothing until a link is used or expires. The links
-already mailed keep working. It is not closed with the sign-up.
+sign-up and two resends fill the hour: the next request mails nothing until one of them is used or is more than an
+hour old. The links already mailed keep working. It is not closed with the sign-up.
 
 ```bash
 curl -s -X POST "$G/accounts/verify-email/resend" -H "Content-Type: application/json" -d '{"email":"ada@example.com"}'
