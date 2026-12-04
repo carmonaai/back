@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-03, the create-key and rotate-key answers carry the dates
+
+`POST /organizations/{org}/api-keys` and `POST /organizations/{org}/api-keys/{id}/rotate` still answer 201 with the secret once, and the body now ends with `createdAt` (an ISO-8601 instant, never null) and `expiresAt` (an instant, or null when the key never expires; a rotated key carries the old key's). `createdAt` is the same instant the list shows for that key. Nothing else changes. See [the console reference](api/reference-console.md#api-keys).
+
 ## 2026-12-03, the refusal to erase an account names the organizations
 
 `DELETE /accounts/{id}` still answers 409 `last_owner` and keeps the account while it is the only owner of an organization that is not closed. The body now also has `organizations`, an array of `{id, name}` ordered by id: every organization that is not closed (a suspended one too) where the account is the only owner, so a person is told which ones to hand over or close, all at once. Nothing else changes: the 204 and the other statuses are as before. See [the console reference](api/reference-console.md) and [Organization](services/organization.md).

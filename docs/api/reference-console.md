@@ -225,7 +225,7 @@ is stored, and no route returns it again. An organization has at most 50 live ke
 | `name` | 1 to 64 characters |
 | `hint` | The last 4 characters of the key, to tell keys apart |
 | `key` | The secret. Only in the answer of create and rotate |
-| `createdAt`, `expiresAt`, `revokedAt` | ISO-8601 instants. `expiresAt` and `revokedAt` are null when the key never expires or is not revoked |
+| `createdAt`, `expiresAt`, `revokedAt` | ISO-8601 instants. `expiresAt` and `revokedAt` are null when the key never expires or is not revoked. The answer of create and rotate also carries `createdAt` and `expiresAt` |
 
 ### POST /organizations/{org}/api-keys
 
@@ -237,7 +237,7 @@ curl -s -X POST "$G/organizations/$ORG/api-keys" -H "Authorization: Bearer $TOKE
   -H "Content-Type: application/json" -d '{"name":"backend"}'
 ```
 
-201 with `Cache-Control: no-store` and `{"id", "name", "hint", "key"}`. The key is sent to `/v1` as
+201 with `Cache-Control: no-store` and `{"id", "name", "hint", "key", "createdAt", "expiresAt"}`; `expiresAt` is null when the key never expires. The key is sent to `/v1` as
 `Authorization: Bearer <key>`; its format is in the [overview](index.md#api-key-for-v1). 400 `invalid_name`,
 400 `invalid_expires_at`. 403 `manager_required` for a plain member. 409 `organization_not_active`. 409
 `key_limit_reached` at 50 live keys. 404 for a non-member.
