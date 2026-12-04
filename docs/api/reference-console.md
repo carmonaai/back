@@ -42,6 +42,22 @@ curl -s -X POST "$G/accounts/verify-email" -H "Content-Type: application/json" -
 
 204 with no body. 400 `invalid_link` when the link is invalid, used or expired.
 
+### POST /accounts/verify-email/resend
+
+Public. Mails a new verification link (valid for 24 hours) when the address has an account that is not verified yet.
+An account has at most 3 unspent verification links issued in an hour, the link of the sign-up among them, so the
+sign-up and two resends fill the hour: the next request mails nothing until a link is used or expires. The links
+already mailed keep working. It is not closed with the sign-up.
+
+```bash
+curl -s -X POST "$G/accounts/verify-email/resend" -H "Content-Type: application/json" -d '{"email":"ada@example.com"}'
+```
+
+202 with no body for every address: one with no account, one already verified, one over the limit and one that gets
+the mail all answer the same, so the route does not say who has an account. The mail is sent after the answer, so an
+address with an account does not answer slower than one without, and a mail that fails is not reported: its link is
+taken back and the call can be repeated.
+
 ### POST /auth/login
 
 Public. Returns an access token and sets the refresh cookie.
@@ -53,7 +69,8 @@ curl -s -X POST "$G/auth/login" -H "Content-Type: application/json" \
 
 200 with `{"token": "..."}` and `Set-Cookie: __Host-carmona-rt=...` (`HttpOnly`, `Secure`, `SameSite=Strict`,
 `Path=/`), and `Cache-Control: no-store`. Send the token as `Authorization: Bearer <token>`; it is good for 15
-minutes. 401 for a wrong password or an unknown email (the same answer). 403 while the email is not verified.
+minutes. 401 for a wrong password or an unknown email (the same answer). 403 with `code` `email_not_verified` when the
+password is right and the email is not verified yet; `POST /accounts/verify-email/resend` sends a new link.
 
 ### POST /auth/refresh
 
@@ -351,6 +368,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 |---|---|---|
 | 400 | `invalid_name`, `invalid_email`, `invalid_password`, `invalid_link` | Register, verify email, password reset |
 | 400 | `invalid_name`, `invalid_expires_at`, `invalid_page`, `invalid_request` | API keys |
+| 403 | `email_not_verified` | Login |
 | 403 | `manager_required` | API keys, Members |
 | 403 | `owner_required` | Close or rename an organization, Members |
 | 409 | `organization_not_active`, `key_limit_reached` | API keys |

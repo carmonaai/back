@@ -113,6 +113,7 @@ account() {
   email="smoke-$RANDOM$RANDOM@example.com"
   expect 202 "${J[@]}" -X POST "$G/auth/register" -d "{\"name\":\"Smoke\",\"email\":\"$email\",\"password\":\"$pass\"}"
   expect 403 "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"$email\",\"password\":\"$pass\"}"   # not verified yet
+  grep -q '"code":"email_not_verified"' "$BODY" || { echo "FAIL the 403 of an unverified login lacks the code email_not_verified"; note_fail; }
   expect 204 "${J[@]}" -X POST "$G/accounts/verify-email" -d "{\"token\":\"$(mail_token "$email" verify-email)\"}"
   expect 200 -D "$HDRS" "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"$email\",\"password\":\"$pass\"}"
   token=$(json token)
@@ -1216,6 +1217,10 @@ done
 expect 404 "${S[@]}" "${J[@]}" -X POST "$G/organizations/$org/api-keys" -d '{"name":"x"}'
 expect 404 "${S[@]}" -X DELETE "$G/organizations/$org"
 expect 403 "${S[@]}" "$G/accounts/$id/export"
+
+## A new verification link: always 202, the same for an address with no account and for one already verified (nothing is mailed to either)
+expect 202 "${J[@]}" -X POST "$G/accounts/verify-email/resend" -d '{"email":"nobody-at-all@example.com"}'
+expect 202 "${J[@]}" -X POST "$G/accounts/verify-email/resend" -d "{\"email\":\"$email\"}"
 
 ## Password reset: always 202; the link sets a new password and ends every session of the account
 expect 202 "${J[@]}" -X POST "$G/accounts/password-reset" -d '{"email":"nobody-at-all@example.com"}'

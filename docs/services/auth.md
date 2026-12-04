@@ -216,7 +216,7 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 
 | Method and path | Kind | Answer |
 |---|---|---|
-| `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401, or 403 while unverified |
+| `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401, or 403 `email_not_verified` while unverified |
 | `POST /auth/register` | public, anonymous, **403 by default** | 202 when `registration-open` is true (400 for invalid input, 503 when the mail fails), else 403 `registration_closed` |
 | `POST /auth/refresh` | public, the cookie | 200 with a new token and cookie, or 401 |
 | `POST /auth/logout` | public, the cookie | 204, cookie expired |

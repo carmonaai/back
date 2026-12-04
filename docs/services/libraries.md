@@ -132,7 +132,7 @@ It contains no entity, no repository, no `@Service` and no `@SpringBootApplicati
 
 | Library | Interface | Records |
 |---|---|---|
-| `api/account` | `AccountController` | `AccountIn`, `AccountOut`, `AccountExportOut` (with `Membership` and `Acceptance`), `TokenIn`, `PasswordResetIn`, `PasswordResetConfirmIn`, `ProvisionIn`, `AccountLookupIn`, `AccountRefOut` |
+| `api/account` | `AccountController` | `AccountIn`, `AccountOut`, `AccountExportOut` (with `Membership` and `Acceptance`), `TokenIn`, `VerificationResendIn`, `PasswordResetIn`, `PasswordResetConfirmIn`, `ProvisionIn`, `AccountLookupIn`, `AccountRefOut` |
 | `api/auth` | `AuthController` | `RegisterIn`, `LoginIn`, `TokenOut`, `ApiKeyIn`, `ApiKeyCreatedOut`, `ApiKeyOut`, `ApiKeyPrincipalOut` |
 | `api/organization` | `OrganizationController` | `OrganizationIn`, `OrganizationOut`, `MemberIn`, `MemberOut`, `RoleIn`, `AdminIn`, `TenantOut`; the enums `Role`, `Status`, `Tier` |
 | `api/model` | `ModelController` | `ModelIn`, `ModelOut`, `ModelPage`, `ModelLive`, `ModelSpec` (with `ReplicaSpec`, `ReasoningSpec`, `LimitsSpec`, `PrefillSpec`) |
@@ -143,8 +143,8 @@ It contains no entity, no repository, no `@Service` and no `@SpringBootApplicati
 The split between public and internal is visible in the interfaces themselves. `AuthController` carries both
 `POST /auth/login`, which the gateway routes, and `GET /api-keys/{hash}`, which no route reaches and the gateway
 calls itself;
-`AccountController` carries `POST /accounts`, which auth-service calls, and `POST /accounts/verify-email`,
-which the gateway routes. The library does not mark which is which — the gateway's route table does, and
+`AccountController` carries `POST /accounts`, which auth-service calls, and `POST /accounts/verify-email`
+with its `/resend`, which the gateway routes. The library does not mark which is which — the gateway's route table does, and
 [Gateway](gateway.md) lists it.
 
 ## The `url` convention
