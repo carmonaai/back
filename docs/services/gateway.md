@@ -193,6 +193,7 @@ forgot to declare one.
 | `auth` | any | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all` | `auth:8080` | 15 s | — |
 | `account-public` | `POST` | `/accounts/verify-email`, `/accounts/password-reset`, `/accounts/password-reset/confirm`, `/accounts/verify-email/resend` | `account:8080` | 15 s | no login |
 | `account` | `GET`, `DELETE` | `/accounts/{id}`, `/accounts/{id}/export` | `account:8080` | 15 s | — |
+| `account-rename` | `PUT` | `/accounts/{id}` | `account:8080` | 15 s | — |
 | `organization` | `GET`, `POST`, `DELETE` | `/organizations`, `/organizations/{id}` | `organization:8080` | 15 s | — |
 | `organization-members` | `GET`, `POST` | `/organizations/{id}/members` | `organization:8080` | 15 s | — |
 | `organization-member` | `PUT`, `DELETE` | `/organizations/{id}/members/{idMember}` | `organization:8080` | 15 s | — |

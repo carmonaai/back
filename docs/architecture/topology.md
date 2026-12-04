@@ -137,7 +137,7 @@ appears to pass behind a service rather than through it. The edge to deployment-
 |---|---|---|---|
 | `gateway-service` | — | no data; it is the edge | — |
 | `auth-service` | `auth` | `api_key`, `session` | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/organizations/{organization}/api-keys/**` |
-| `account-service` | `accounts` | `account`, `account_token`, `terms_acceptance` | `/accounts/{id}`, `/accounts/{id}/export`, the public email endpoints |
+| `account-service` | `accounts` | `account`, `account_token`, `terms_acceptance` | `/accounts/{id}` (read, rename, erase), `/accounts/{id}/export`, the public email endpoints |
 | `organization-service` | `organizations` | `organization`, `membership` | `/organizations`, `/organizations/{id}`, `/organizations/{id}/members`, `/organizations/{id}/members/{idMember}` |
 | `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model` | `/organizations/{organization}/deployments/**` |
 | `model-service` | `models` | `model`, `model_clock` | none: four internal calls, no gateway route |

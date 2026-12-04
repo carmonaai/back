@@ -155,6 +155,14 @@ curl -s "$G/accounts/$ACCOUNT" -H "Authorization: Bearer $TOKEN"
 
 200: `{"id", "name", "email"}`.
 
+### PUT /accounts/{id}
+
+Caller: token, own account (403 otherwise). Changes the name. Body `{"name": "..."}`, 1 to 256 characters, no control character, surrounding spaces removed. 200 with `{"id", "name", "email"}`; 400 `invalid_name` for a name outside the rule; the new name is in `GET /auth/whoami` at once. The email cannot be changed here.
+
+```bash
+curl -s -X PUT "$G/accounts/$ACCOUNT" -H "Authorization: Bearer $TOKEN"   -H "Content-Type: application/json" -d '{"name": "Ana Maria"}'
+```
+
 ### GET /accounts/{id}/export
 
 Caller: token, own account (403 otherwise). What Carmona holds about the person, for access and portability.
@@ -366,7 +374,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 
 | Status | `code` | Where |
 |---|---|---|
-| 400 | `invalid_name`, `invalid_email`, `invalid_password`, `invalid_link` | Register, verify email, password reset |
+| 400 | `invalid_name`, `invalid_email`, `invalid_password`, `invalid_link` | Register, verify email, password reset, change my name |
 | 400 | `invalid_name`, `invalid_expires_at`, `invalid_page`, `invalid_request` | API keys |
 | 403 | `email_not_verified` | Login |
 | 403 | `manager_required` | API keys, Members |

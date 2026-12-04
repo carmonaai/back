@@ -249,6 +249,7 @@ gateway does not route them.
 | `POST /accounts/password-reset` | public, no login | 202, or 503 when the mail cannot be sent |
 | `POST /accounts/password-reset/confirm` | public, no login | 204, or 400 `invalid_password` or `invalid_link` |
 | `GET /accounts/{id}` | public, console session, self only | 200, or 403 for another id |
+| `PUT /accounts/{id}` | public, console session, self only | 200 with the new name, 400 `invalid_name`, or 403 for another id |
 | `GET /accounts/{id}/export` | public, console session, self only | 200 with the export |
 | `DELETE /accounts/{id}` | public, console session, self only | 204, or the 409 of organization-service |
 | `POST /accounts/login` | internal token, auth-service | 200, 401 for a wrong password, 403 `email_not_verified` while unverified |

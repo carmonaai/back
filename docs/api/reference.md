@@ -36,6 +36,7 @@ organization in the path; anyone else gets 404.
 | `POST /accounts/password-reset` | Nobody | 202 | [console](reference-console.md) |
 | `POST /accounts/password-reset/confirm` | Nobody | 204 | [console](reference-console.md) |
 | `GET /accounts/{id}` | Token, own account | 200 | [console](reference-console.md) |
+| `PUT /accounts/{id}` | Token, own account | 200 | [console](reference-console.md) |
 | `GET /accounts/{id}/export` | Token, own account | 200 | [console](reference-console.md) |
 | `DELETE /accounts/{id}` | Token, own account | 204 | [console](reference-console.md) |
 | `POST /organizations` | Token | 201 | [console](reference-console.md) |
