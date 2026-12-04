@@ -54,9 +54,9 @@ curl -s -X POST "$G/accounts/verify-email/resend" -H "Content-Type: application/
 ```
 
 202 with no body for every address: one with no account, one already verified, one over the limit and one that gets
-the mail all answer the same, so the route does not say who has an account. The mail is sent after the answer, so an
-address with an account does not answer slower than one without, and a mail that fails is not reported: its link is
-taken back and the call can be repeated.
+the mail all answer the same, so the route does not say who has an account. The mail is sent after the answer, so the
+mail server's speed does not show in it, and a mail that fails is not reported: its link is taken back and the call can
+be repeated.
 
 ### POST /auth/login
 

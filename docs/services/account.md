@@ -175,10 +175,11 @@ address, and mails a new link (24 h) only when the address has an account whose 
 uses the same two numbers as the reset, counting its own links apart: an account holds at most 3 unspent
 verification links issued within the last hour, and the one mailed at sign-up is among them, so the sign-up and two
 resends fill the hour. The link is issued as the reset's is, under the row lock, and a request that cannot get the
-lock quickly mails nothing. Unlike the reset, the mail is sent after the answer, on a virtual thread, so an address
-with an account costs the caller no more time than one without, and a failed send shows to nobody: the link is
-taken back, the log names the class of the failure alone, and the answer was 202 already. Links already mailed
-stay valid. The gateway closes only `POST /auth/register` with the sign-up, so the resend stays open.
+lock quickly mails nothing. Unlike the reset, the mail is sent after the answer, on a virtual thread, so the mail
+server's speed or failure shows to nobody: a failed send takes the link back, the log names the class of the failure
+alone, and the answer was 202 already. The lookup and, for an unverified account, the lock, the count and the insert
+still come before the answer and are not padded. Links already mailed stay valid. The gateway closes only
+`POST /auth/register` with the sign-up, so the resend stays open.
 
 A successful reset does two extra things inside the same transaction: it marks the email as verified, since
 receiving the link proves the mailbox, and it calls `closeSessions` on auth-service, so every console session
