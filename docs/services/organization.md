@@ -243,7 +243,7 @@ endpoints carry no secret, because auth, billing, usage, batch, deployment and m
 | `GET /organizations/{id}/tenant` | open internal | `TenantOut(id, status, tier)` |
 | `PUT /organizations/{id}/admin` | internal token, the operator | the new `TenantOut`; 400, 404, 409 `organization_not_active`, 503 |
 | `GET /organizations/all/ids` | internal token, billing-service | ids of organizations that are not closed, ordered by id, size capped at 100 |
-| `DELETE /organizations/members/{idAccount}` | internal token, account-service | 204; 409 `last_owner` |
+| `DELETE /organizations/members/{idAccount}` | internal token, account-service | 204; 409 `last_owner` with `organizations: [{id, name}]` |
 
 The codes in the body: `owner_required` and `manager_required` (403), `last_owner`, `organization_not_active`,
 `organization_limit` and `already_member` (409), and `cache_eviction_failed` (503).

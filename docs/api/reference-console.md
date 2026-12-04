@@ -64,8 +64,11 @@ rotates on every refresh, so use the one from the last answer.
 curl -s -X POST "$G/auth/refresh" -H "Cookie: __Host-carmona-rt=$RT"
 ```
 
-200 with `{"token": "..."}` and the new `Set-Cookie`. 401, with the cookie expired, when the cookie is unknown,
-expired, or was already used: a cookie that is used twice ends its session. A session ends after 7 days
+200 with `{"token": "..."}` and the new `Set-Cookie`. One case answers 200 with a token and no `Set-Cookie`: a
+cookie that the last refresh spent less than 10 seconds ago, which is what the second of two refreshes sent
+together carries (two tabs, a reload). Keep the cookie you hold: the first refresh set it, and the session lives
+on. 401, with the cookie expired, when the cookie is unknown or expired, or was spent more than 10 seconds
+ago: a spent cookie that is used again after that ends its session. A session ends after 7 days
 without a refresh, or 30 days after login.
 
 ### POST /auth/logout
@@ -165,7 +168,13 @@ curl -s -X DELETE "$G/accounts/$ACCOUNT" -H "Authorization: Bearer $TOKEN"
 ```
 
 204. 409 `last_owner` while the account is the only owner of an organization that is not closed: the account
-stays. Make another member an owner or close the organization first.
+stays. The body also has `organizations`, an array of `{"id", "name"}` ordered by `id`: every organization that is
+not closed (a suspended one too) where the account is the only owner. Make another member an owner or close each
+one first.
+
+```json
+{"title":"Conflict","status":409,"detail":"an open organization keeps an owner: make another member an owner or close it first","code":"last_owner","organizations":[{"id":"...","name":"My team"}]}
+```
 
 ## Organizations
 
@@ -295,7 +304,7 @@ is stored, and no route returns it again. An organization has at most 50 live ke
 | `name` | 1 to 64 characters |
 | `hint` | The last 4 characters of the key, to tell keys apart |
 | `key` | The secret. Only in the answer of create and rotate |
-| `createdAt`, `expiresAt`, `revokedAt` | ISO-8601 instants. `expiresAt` and `revokedAt` are null when the key never expires or is not revoked |
+| `createdAt`, `expiresAt`, `revokedAt` | ISO-8601 instants. `expiresAt` and `revokedAt` are null when the key never expires or is not revoked. The answer of create and rotate also carries `createdAt` and `expiresAt` |
 
 ### POST /organizations/{org}/api-keys
 
@@ -307,7 +316,7 @@ curl -s -X POST "$G/organizations/$ORG/api-keys" -H "Authorization: Bearer $TOKE
   -H "Content-Type: application/json" -d '{"name":"backend"}'
 ```
 
-201 with `Cache-Control: no-store` and `{"id", "name", "hint", "key"}`. The key is sent to `/v1` as
+201 with `Cache-Control: no-store` and `{"id", "name", "hint", "key", "createdAt", "expiresAt"}`; `expiresAt` is null when the key never expires. The key is sent to `/v1` as
 `Authorization: Bearer <key>`; its format is in the [overview](index.md#api-key-for-v1). 400 `invalid_name`,
 400 `invalid_expires_at`. 403 `manager_required` for a plain member. 409 `organization_not_active`. 409
 `key_limit_reached` at 50 live keys. 404 for a non-member.
@@ -357,7 +366,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 | 409 | `already_member`, `organization_not_active` | Members |
 | 409 | `organization_not_active` | Rename an organization |
 | 409 | `organization_limit` | Create an organization |
-| 409 | `last_owner` | Erase an account, Members |
+| 409 | `last_owner` | Erase an account (with the list of organizations), Members |
 | 503 | `cache_eviction_failed` | Close an organization: it is closed, repeat the call |
 
 Other failures here have no `code`: a 400 for an organization name carries a `detail`

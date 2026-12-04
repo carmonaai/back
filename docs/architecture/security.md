@@ -118,8 +118,10 @@ organization whose prepaid balance is spent. What reaches inference (step 4) car
 
 The console session is a rotating refresh cookie: `__Host-carmona-rt`, `HttpOnly`, `Secure`,
 `SameSite=Strict`, `Path=/`, holding `{id}.{secret}` where only the secret's SHA-256 is stored. Every
-refresh rotates it, and a cookie presented twice ends **every** copy of that session — that is the reuse
-detection, and the reason a stolen cookie has a short life. Idle limit 7 days, absolute 30 days, and logout
+refresh rotates it, and a spent cookie presented again more than 10 seconds later ends **every** copy of that
+session — that is the reuse detection, and the reason a stolen cookie has a short life. Inside those 10 seconds
+a spent cookie is the second of two refreshes sent together (two tabs, a reload): it gets an access token and no
+cookie, and the session stays. Idle limit 7 days, absolute 30 days, and logout
 expires the cookie. Expired sessions are deleted by a nightly job. Public sign-up is closed by
 default: `POST /auth/register` answers `403 registration_closed` unless `carmona.gateway.registration-open` is
 true (compose sets it, because the smoke test registers through the gateway).
@@ -177,8 +179,8 @@ which case it is the last `X-Forwarded-For` entry, the one the nearest proxy wro
 numbered but not recorded.
 
 Erasure is a chain of idempotent calls, not a cascade: `DELETE /accounts/{id}` calls organization-service to
-remove the account's memberships (which answers **409** while the account is the sole owner of an
-organization that is not closed), then auth-service to end every session, then deletes the account and its
+remove the account's memberships (which answers **409** and lists every organization that is not closed where the
+account is the sole owner), then auth-service to end every session, then deletes the account and its
 tokens. `GET /accounts/{id}/export` returns the account and every organization it belongs to, paged through
 100 at a time, and returns no password hash. Closing an organization is erasure by status: batch-service's
 sweep (every minute, 5 s in compose) deletes its files and ends its running batches, and model-service and

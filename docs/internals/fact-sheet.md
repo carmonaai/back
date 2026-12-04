@@ -65,7 +65,7 @@ Routes live in `src/main/resources/application.yaml`. Management port **8081**, 
 routed.
 
 ### auth-service — authentication and API keys
-`api/auth-service/src/main/java/ai/carmona/auth/` (schema `auth`, 3 migrations)
+`api/auth-service/src/main/java/ai/carmona/auth/` (schema `auth`, 4 migrations)
 
 - `AuthResource` implements `api/auth/.../AuthController`: `/auth/register`, `/auth/login`, `/auth/refresh`,
   `/auth/logout`, `/auth/logout-all`, `/auth/whoami`, `/auth/jwks`, the API-key endpoints, and the internal `GET /api-keys/{hash}`.
@@ -73,7 +73,9 @@ routed.
   cached JWKS, so no request-path call to auth-service.
 - `SessionService` + `SessionModel`: the console session behind the `__Host-carmona-rt` refresh cookie
   (HttpOnly, Secure, SameSite=Strict). Only the secret's SHA-256 is stored. Every refresh rotates it; a
-  reused cookie means it was copied, and **every** copy is ended. Idle limit **7 days**, absolute **30 days**.
+  reused cookie means it was copied, and **every** copy is ended, except the secret the last refresh spent for
+  **10 seconds** after it (the loser of a two-tab race: a token and no cookie, `previous_hash`). Idle limit
+  **7 days**, absolute **30 days**.
 - `ApiKeyService`: new keys start with `carmona.keys.prefix` (`cmn_test_` by default, `cmn_live_` in the `prod`
   profile: `auth-service` `application.yaml` 57, `application-prod.yaml`); SHA-256 at rest; at most **50** live keys per organization;
   an optional `expires_at` (null = never); `create` / `revoke` / `rotate`, where rotate issues the new key and
@@ -90,7 +92,7 @@ routed.
 - Verification and reset links: 24 h and 1 h, single use, only the SHA-256 of the token stored. At most 3 unspent
   reset links exist per account in an hour; the next request mails nothing (`AccountService.java` 36-41).
 - Erasure removes memberships, then sessions, then the account, and answers **409** while the account is the
-  sole owner of an active organization.
+  sole owner of an organization that is not closed (the body names each one).
 - Email goes out through SMTP (Mailpit locally).
 
 ### organization-service — the tenant
