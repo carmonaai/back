@@ -188,8 +188,13 @@ user logs in again.
 and the second one carries the secret the first just spent. Ending the session would sign out someone who did
 nothing wrong, and a 401 with an expired cookie could erase the new cookie in the browser. Only the hash of the
 new secret is stored, so no cookie can be handed back: the answer is a 15-minute access token and no
-`Set-Cookie`. A thief who presents a copy inside the window gets that one token and nothing renewable, and the
-same copy used later ends the session.
+`Set-Cookie`. That has a cost, in two parts. The service cannot tell a second tab from a thief and counts nothing,
+so every request that carries the spent secret inside the window gets its own 15-minute token: a thief with a copy
+can ask more than once until the window closes, but no answer sets a cookie, so its last token ends within 15
+minutes of the window, and the same copy used later ends the session. The second part is for a thief who rotated
+first: the honest tab's early arrival no longer ends the session at once. It gets a token and keeps the spent
+cookie, the thief keeps the cookie it rotated to, which still renews, and the session ends at the honest tab's next
+refresh after the window, which is due when its 15-minute token runs out.
 
 **SHA-256 for keys and session secrets, Argon2id only for passwords.** An API key and a session secret carry
 256 random bits, so there is nothing to brute-force and a slow hash would only add latency to a request-path
