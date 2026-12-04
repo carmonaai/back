@@ -152,7 +152,13 @@ curl -s -X DELETE "$G/accounts/$ACCOUNT" -H "Authorization: Bearer $TOKEN"
 ```
 
 204. 409 `last_owner` while the account is the only owner of an organization that is not closed: the account
-stays. Make another member an owner or close the organization first.
+stays. The body also has `organizations`, an array of `{"id", "name"}` ordered by `id`: every organization that is
+not closed (a suspended one too) where the account is the only owner. Make another member an owner or close each
+one first.
+
+```json
+{"title":"Conflict","status":409,"detail":"an open organization keeps an owner: make another member an owner or close it first","code":"last_owner","organizations":[{"id":"...","name":"My team"}]}
+```
 
 ## Organizations
 
@@ -279,7 +285,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 | 403 | `owner_required` | Close an organization |
 | 409 | `organization_not_active`, `key_limit_reached` | API keys |
 | 409 | `organization_limit` | Create an organization |
-| 409 | `last_owner` | Erase an account |
+| 409 | `last_owner` | Erase an account, with the list of organizations |
 | 503 | `cache_eviction_failed` | Close an organization: it is closed, repeat the call |
 
 Other failures here have no `code`: a 400 for an organization name carries a `detail`

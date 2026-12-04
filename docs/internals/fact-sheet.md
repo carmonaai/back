@@ -90,7 +90,7 @@ routed.
 - Verification and reset links: 24 h and 1 h, single use, only the SHA-256 of the token stored. At most 3 unspent
   reset links exist per account in an hour; the next request mails nothing (`AccountService.java` 36-41).
 - Erasure removes memberships, then sessions, then the account, and answers **409** while the account is the
-  sole owner of an active organization.
+  sole owner of an organization that is not closed (the body names each one).
 - Email goes out through SMTP (Mailpit locally).
 
 ### organization-service — the tenant

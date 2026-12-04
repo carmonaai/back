@@ -1225,6 +1225,8 @@ token=$first_token
 
 ## Erasure waits until no open organization would be left without an owner
 expect 409 "${A[@]}" -X DELETE "$G/accounts/$id"
+# G-11: the refusal names the organizations that stand in the way: the three this account created and is the only owner of.
+[[ $(grep -o '"name":"Smoke' "$BODY" | wc -l) == 3 ]] && echo "ok   409 names the three organizations" || { echo "FAIL the 409 does not name them"; head -c 400 "$BODY"; echo; note_fail; }
 expect 204 "${A[@]}" -X DELETE "$G/organizations/$org"               # close all three
 expect 204 "${A[@]}" -X DELETE "$G/organizations/$tiny"
 expect 204 "${A[@]}" -X DELETE "$G/organizations/$corp"

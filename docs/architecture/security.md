@@ -176,8 +176,8 @@ which case it is the last `X-Forwarded-For` entry, the one the nearest proxy wro
 numbered but not recorded.
 
 Erasure is a chain of idempotent calls, not a cascade: `DELETE /accounts/{id}` calls organization-service to
-remove the account's memberships (which answers **409** while the account is the sole owner of an
-organization that is not closed), then auth-service to end every session, then deletes the account and its
+remove the account's memberships (which answers **409** and lists every organization that is not closed where the
+account is the sole owner), then auth-service to end every session, then deletes the account and its
 tokens. `GET /accounts/{id}/export` returns the account and every organization it belongs to, paged through
 100 at a time, and returns no password hash. Closing an organization is erasure by status: batch-service's
 sweep (every minute, 5 s in compose) deletes its files and ends its running batches, and model-service and

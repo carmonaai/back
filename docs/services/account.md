@@ -64,8 +64,8 @@ account gone.</figcaption>
 4. **The account row goes last**, and the answer is 204. Its verification and reset tokens are deleted with it
    by `ON DELETE CASCADE`, so no mailed link survives the account it was for.
 5. **If step 2 is refused, nothing happens.** organization-service answers 409, account-service passes that
-   status through unchanged, and the account stays — which is the honest answer, because deleting it would
-   leave an organization with no owner at all.
+   status and body through unchanged, the list of organizations included, and the account stays — which is the
+   honest answer, because deleting it would leave an organization with no owner at all.
 
 ## Opening an account
 

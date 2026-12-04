@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-03, the refusal to erase an account names the organizations
+
+`DELETE /accounts/{id}` still answers 409 `last_owner` and keeps the account while it is the only owner of an organization that is not closed. The body now also has `organizations`, an array of `{id, name}` ordered by id: every organization that is not closed (a suspended one too) where the account is the only owner, so a person is told which ones to hand over or close, all at once. Nothing else changes: the 204 and the other statuses are as before. See [the console reference](api/reference-console.md) and [Organization](services/organization.md).
+
 ## 2026-12-03, a deployment says which model it will run
 
 The operator's create of a deployment takes an optional `declaredModel`, a Hugging Face repository (`owner/name`, 200 characters at most, the rule of a connect's repository; a broken one is `400 invalid_request` and nothing is written). Both reads answer it as a new last field, null when the operator said nothing, so a deployment that no engine has connected to has a model to show. A connect, a stop or an end never changes it. The `deployments` schema gets a nullable `declared_model` column and no existing row changes. See [the usage reference](api/reference-usage.md#deployments) and [Deployment](services/deployment.md).
