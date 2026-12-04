@@ -102,6 +102,7 @@ the same way (`Tier.of`).
 | create the organization | `POST /organizations` | — (the creator becomes owner) | | |
 | list mine | `GET /organizations` | yes | yes | yes |
 | read one | `GET /organizations/{id}` | yes | yes | yes |
+| rename it | `PUT /organizations/{id}` | yes | no | no |
 | close it | `DELETE /organizations/{id}` | yes | no | no |
 | manage API keys | `/organizations/{id}/api-keys…` | yes | yes | read only |
 | list members | `GET /organizations/{id}/members` | yes | yes | yes |
@@ -117,8 +118,8 @@ The owner promotes them afterwards with `PUT`, and only an owner makes an owner 
 themselves. The last owner of an open organization cannot be demoted or removed, whoever asks: 409 `last_owner`.
 The answers are 409 `already_member` and 409 `organization_not_active`.
 
-The gateway routes only create, list mine, read and close (`/organizations` and `/organizations/{id}`). The four
-member routes above are not routed, so a customer cannot reach them through the public gateway today.
+The gateway routes create, list mine, read, rename and close (`/organizations` and `/organizations/{id}`) and the
+four member calls; the internal role lookup stays unrouted.
 
 The role checks are not made here for API keys: auth-service calls `member(id, idAccount)` and asks the role
 what it may do, with `Role.managesKeys()` from the organization library. This service answers who is a member
@@ -166,6 +167,16 @@ also deletes the gateway's cached key lookups, through auth-service, so the keys
 once and not within the cache's 60 seconds. If that deletion fails the answer is 503 `cache_eviction_failed`; the
 status is already changed, and closing again repeats the deletion.
 
+## Renaming
+
+`PUT /organizations/{id}` takes `{"name"}` and answers the organization with the new name. Only the owner renames. The
+name is stripped and must have 1 to 256 characters, and names are not unique. Nothing caches a name (the key lookup the
+gateway keeps carries status and tier, and `tenant(id)` has no name), so a rename deletes nothing and has no 503
+`cache_eviction_failed`. It locks the organization row as closing does, so it cannot write back a tier or a status that
+changed in the meantime, and a closed organization is never renamed: 409 `organization_not_active`. A suspended one can be
+renamed. Who the caller is comes first: a non-member gets 404, any other role than owner gets 403 `owner_required`, and
+only then is the name read.
+
 ## Why the batch sweep asks this service
 
 `BatchFinisher.eraseClosed` runs on `carmona.batch.erase-every` (1 minute). It reads the organizations that
@@ -208,8 +219,8 @@ left.
   thing in this platform that would justify a broker.
 - **`suspended` has one writer, the operator.** `PUT /organizations/{id}/admin` is internal and the gateway
   never routes it; no route a customer can reach suspends or resumes an organization.
-- **There is no route to reopen or rename an organization.** Closing is one-way through the API, and the name
-  is fixed at creation.
+- **There is no route to reopen an organization.** Closing is one-way through the API, and a closed organization keeps
+  the name it had: only an open one is renamed, by its owner.
 - **Tier is never validated against a payment state**, because there is no payment rail.
 
 ## Reference
@@ -224,9 +235,10 @@ endpoints carry no secret, because auth, billing, usage, batch, deployment and m
 | `POST /organizations` | public, console session | 201 with the organization; 409 `organization_limit` |
 | `GET /organizations` | public, console session | the caller's organizations, paged, size capped at 100 |
 | `GET /organizations/{id}` | public, console session | 200, or 404 for a non-member |
+| `PUT /organizations/{id}` | public, console session | 200 with the new name; 400; 403 `owner_required`; 404; 409 `organization_not_active` |
 | `DELETE /organizations/{id}` | public, console session | 204; 403 `owner_required`; 503 `cache_eviction_failed` |
-| `GET`, `POST /organizations/{id}/members` | not routed | list (size capped at 100), add by email |
-| `PUT`, `DELETE /organizations/{id}/members/{idMember}` | not routed | change a role, remove or leave |
+| `GET`, `POST /organizations/{id}/members` | public, console session | list (size capped at 100), add by email |
+| `PUT`, `DELETE /organizations/{id}/members/{idMember}` | public, console session | change a role, remove or leave |
 | `GET /organizations/{id}/members/{idAccount}` | open internal | `MemberOut`, 404 for a non-member |
 | `GET /organizations/{id}/tenant` | open internal | `TenantOut(id, status, tier)` |
 | `PUT /organizations/{id}/admin` | internal token, the operator | the new `TenantOut`; 400, 404, 409 `organization_not_active`, 503 |

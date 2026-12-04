@@ -57,7 +57,7 @@ who change the repository; see the Knowledge base page).
 | `RegistrationFilter` | `POST /auth/register` is a **403** unless `carmona.gateway.registration-open` is true (default `false`; true only in the test harness). |
 | `BatchHiddenFilter` | With `carmona.gateway.batch-enabled=false` (the `prod` profile) `/v1/files` and `/v1/batches` answer 404; batch-service keeps running. Default `true` outside production (ADR 0009). |
 | `AccessLogFilter` | One JSON line per request — refusals included — to its own file: request id, method, path without query, status, duration, client IP, ids. Daily files kept **184 days** (Marco Civil art. 15). Nothing goes to stdout. |
-| `OriginFilter` | Refuses a POST to login/register/refresh/logout from a foreign `Origin` (CSRF defence for the cookie endpoints). |
+| `OriginFilter` | Refuses a POST to login/register/refresh/logout/logout-all from a foreign `Origin` (CSRF defence for the cookie endpoints). |
 | `OpenAiErrors` | The single error writer: `{"error":{"message","type","code"}}`. Messages are fixed strings; nothing from the request is echoed. |
 | `ResilienceConfiguration`, `RouteBulkheadFilter`, `UpstreamFailureHandler` | Per-route circuit breaker, bulkhead and timeouts; the OpenAI-shaped 503 when an upstream's breaker is open or it cannot be reached, the 504 `upstream_timeout` when it takes the call and does not answer within the route's `response-timeout`, and the 429 `gateway_busy` when a route's bulkhead sheds a call. |
 
@@ -68,7 +68,7 @@ routed.
 `api/auth-service/src/main/java/ai/carmona/auth/` (schema `auth`, 3 migrations)
 
 - `AuthResource` implements `api/auth/.../AuthController`: `/auth/register`, `/auth/login`, `/auth/refresh`,
-  `/auth/logout`, `/auth/whoami`, `/auth/jwks`, the API-key endpoints, and the internal `GET /api-keys/{hash}`.
+  `/auth/logout`, `/auth/logout-all`, `/auth/whoami`, `/auth/jwks`, the API-key endpoints, and the internal `GET /api-keys/{hash}`.
 - `JwtService`: **RS256**, access token **15 minutes**, JWKS published. The gateway verifies locally from the
   cached JWKS, so no request-path call to auth-service.
 - `SessionService` + `SessionModel`: the console session behind the `__Host-carmona-rt` refresh cookie

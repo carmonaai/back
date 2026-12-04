@@ -45,7 +45,7 @@ The gateway has no database. It reads Valkey for the API-key cache, credit flags
 | `carmona.gateway.registration-open` | `CARMONA_GATEWAY_REGISTRATIONOPEN` | `false`; the local compose file sets `true` | While false, `POST /auth/register` is a 403 `registration_closed`, answered by the gateway itself. |
 | `carmona.gateway.batch-enabled` | `CARMONA_GATEWAY_BATCHENABLED` | `true`; prod `false` | While false, every method on `/v1/files` and `/v1/batches` is a 404 before the API key is read. batch-service keeps running. |
 | `carmona.gateway.trusted-proxies` | `CARMONA_GATEWAY_TRUSTED_PROXIES` | empty | CIDR networks the edge proxy connects from, comma-separated. Only a request from one of them has its last `X-Forwarded-For` entry believed. Empty means the client address is the TCP peer. A malformed entry stops the start. |
-| `carmona.console.origins` | `CONSOLE_ORIGINS` | `http://localhost:3000` | The `Origin` values allowed on login, register, refresh and logout. |
+| `carmona.console.origins` | `CONSOLE_ORIGINS` | `http://localhost:3000` | The `Origin` values allowed on login, register, refresh, logout and logout-all. |
 | `carmona.gateway.drain-delay` | | `10s` | At shutdown, readiness goes not-ready at once and the listener keeps answering 503 for this long. |
 | `spring.lifecycle.timeout-per-shutdown-phase` | | `660s` | How long the server waits for running requests after the listener closes. The container's grace period must exceed this plus `drain-delay`: compose sets 720 s. |
 | `carmona.gateway.request-body.max-size` | `CARMONA_GATEWAY_REQUESTBODY_MAXSIZE` | `4MB` | Largest body of any `/v1` request except a chat POST. A declared length over it is a 413 `request_too_large`. It is also the batch upload cap. |

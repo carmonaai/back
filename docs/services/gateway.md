@@ -76,7 +76,7 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
 | Order | Component | Kind | What it decides |
 |---|---|---|---|
 | first | `AccessLogFilter` | `WebFilter` | the request id, the moment the request was accepted (the start of the request's clock), and the access line written on the way out |
-| +1 | `ShutdownDrain`, `OriginFilter`, `V1RequestFilter` | `WebFilter` | a replica that is restarting answers 503 `server_draining`; a browser `POST` to the four cookie endpoints must come from a console origin; framing, body size and credentials in the URL, for `/v1/` |
+| +1 | `ShutdownDrain`, `OriginFilter`, `V1RequestFilter` | `WebFilter` | a replica that is restarting answers 503 `server_draining`; a browser `POST` to the five session endpoints must come from a console origin; framing, body size and credentials in the URL, for `/v1/` |
 | +2 | `RegistrationFilter` | `WebFilter` | `POST /auth/register` is 403 `registration_closed` unless `carmona.gateway.registration-open` is true |
 | +3 | `BatchHiddenFilter` | `WebFilter` | with `carmona.gateway.batch-enabled` false (the production profile), every method on `/v1/files/**` and `/v1/batches/**` is a 404 `not_found`, before the key is looked at |
 | next | Security chains | Spring Security | `apiKeys` on `/v1/**`, the JWT chain everywhere else |
@@ -190,10 +190,13 @@ forgot to declare one.
 
 | Route id | Methods | Paths | Target | `response-timeout` | Guards |
 |---|---|---|---|---|---|
-| `auth` | any | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout` | `auth:8080` | 15 s | — |
+| `auth` | any | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all` | `auth:8080` | 15 s | — |
 | `account-public` | `POST` | `/accounts/verify-email`, `/accounts/password-reset`, `/accounts/password-reset/confirm` | `account:8080` | 15 s | no login |
 | `account` | `GET`, `DELETE` | `/accounts/{id}`, `/accounts/{id}/export` | `account:8080` | 15 s | — |
 | `organization` | `GET`, `POST`, `DELETE` | `/organizations`, `/organizations/{id}` | `organization:8080` | 15 s | — |
+| `organization-members` | `GET`, `POST` | `/organizations/{id}/members` | `organization:8080` | 15 s | — |
+| `organization-member` | `PUT`, `DELETE` | `/organizations/{id}/members/{idMember}` | `organization:8080` | 15 s | — |
+| `organization-rename` | `PUT` | `/organizations/{id}` | `organization:8080` | 15 s | — |
 | `api-keys` | `GET`, `POST`, `DELETE` | `/organizations/{organization}/api-keys`, `.../api-keys/{id}`, `.../api-keys/{id}/rotate` | `auth:8080` | 15 s | — |
 | `billing-balance` | `GET` | `/billing/organizations/{id}/balance` | `billing:8080` | 15 s | — |
 | `usage-summary` | `GET` | `/usage/organizations/{id}/summary` | `usage:8080` | 15 s | — |
@@ -243,7 +246,8 @@ an API key is resolved from a 60 s Valkey cache.
 `batch-line`, `x-internal-token`, `gateway-held-ms`, `cookie`, every `x-forwarded-*`, `forwarded`, `traceparent`,
 `tracestate` and `baggage` from the inbound request before adding its own. Services trust these headers and
 nothing else, so an inbound copy would be a complete authentication bypass. `Cookie` is removed too, except on the
-two paths that need `__Host-carmona-rt`, `/auth/refresh` and `/auth/logout`.
+two paths that need `__Host-carmona-rt`, `/auth/refresh` and `/auth/logout`. `/auth/logout-all` gets none: the account
+comes from the token.
 
 ## What would change it
 

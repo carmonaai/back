@@ -16,6 +16,18 @@ The API pages now state what the live answers carry: `previousTotals` holds `fro
 
 Every 400 for an account field or a mailed link now also carries a stable `code` (`invalid_name`, `invalid_email`, `invalid_password`, `invalid_link`; `invalid_page` on the internal list), so a client no longer matches the sentence. The detail texts and statuses are unchanged, and auth-service passes the body on as it came. See [the console reference](api/reference-console.md) and [the account service](services/account.md).
 
+## 2026-12-03, signing out of every device
+
+A signed-in caller ends every session of their own account with `POST /auth/logout-all`, one more path on the `auth` gateway route. The account comes from the access token, so the call needs no cookie and the gateway sends none: auth-service deletes every session row of the account, this one included, expires the cookie and answers 204, also when the account had no session. Access tokens already issued keep working until they expire, at most 15 minutes; the other devices cannot refresh. Like the other session routes it refuses a foreign browser `Origin`. See the [API reference](api/reference-console.md#sessions), [Auth](services/auth.md) and the [route table](services/gateway.md#the-route-table).
+
+## 2026-12-03, an organization can be renamed
+
+The owner renames an organization with `PUT /organizations/{id}`, a gateway route of its own. The name is stripped and has 1 to 256 characters, names are not unique, and a closed organization answers 409 `organization_not_active`. Nothing caches a name, so the call deletes no cached key lookup. See the [API reference](api/reference-console.md#organizations), [Organization](services/organization.md#renaming) and the [route table](services/gateway.md#the-route-table).
+
+## 2026-12-03, the members of an organization through the gateway
+
+The gateway routes the four member calls of organization-service: list and add on `/organizations/{id}/members`, change a role and remove or leave on `/organizations/{id}/members/{idMember}`. The internal role lookup on the same item path stays unrouted. See the [API reference](api/reference-console.md#organizations), [Organization](services/organization.md) and the [route table](services/gateway.md#the-route-table).
+
 ## 2026-11-18, what one request leaves behind
 
 Request records (2026-11-15 to 2026-11-18 by commit date; the decisions are dated 2026-11-14) make a deployment's traffic readable. The usage event carries a request's moments (passed on, understood, engine call, first token, last token), the engine's own timing report in three lengths, the reasoning tokens and the time to the first answer token, and a refusal for an organization's own deployment leaves a best-effort record of its own. usage-service answers the reads that sit on those records: a deployment's requests, one request by its id, and a window of numbers that is refused above 1,500,000 records. The gateway passes on how long it held a request in `gateway-held-ms`, and the simulated engine sends vLLM's per-request timing report. The dashboards and alert rules grew with it, and the stack now has 24 alert rules ([Alerts](operations/alerts.md)). See [ADR 0007](decisions/0007-request-records-live-in-the-usage-events-table.md) and [ADR 0008](decisions/0008-refusal-records-are-kept-apart-and-best-effort.md).
