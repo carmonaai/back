@@ -265,7 +265,7 @@ The refusals of the API-key endpoints carry a stable `code` in the body:
 
 ### Tables
 
-Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.03.001`.
+Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.09.001`.
 
 | Table | Holds | Notes |
 |---|---|---|
