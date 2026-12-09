@@ -85,17 +85,17 @@ func TestGoldenRefusalsAreRefusedWithTheirCode(t *testing.T) {
 	}
 }
 
-// good is a valid argument list; the rule tables change one thing at a time.
-func good() []string {
+// goodArgs is a valid argument list; the rule tables change one thing at a time.
+func goodArgs() []string {
 	return []string{"org/model", "--revision", strings.Repeat("a", 40), "--served-model-name", "org-1/example",
 		"--host", "0.0.0.0", "--port", "8000"}
 }
 
-func with(extra ...string) []string { return append(good(), extra...) }
+func goodWith(extra ...string) []string { return append(goodArgs(), extra...) }
 
 // without removes the flag and its value (n = 2) or the flag alone (n = 1).
-func without(flag string, n int) []string {
-	a := good()
+func goodWithout(flag string, n int) []string {
+	a := goodArgs()
 	for i, s := range a {
 		if s == flag {
 			return append(a[:i:i], a[i+n:]...)
@@ -104,8 +104,8 @@ func without(flag string, n int) []string {
 	return a
 }
 
-func replace(flag, value string) []string {
-	a := good()
+func goodSet(flag, value string) []string {
+	a := goodArgs()
 	for i, s := range a {
 		if s == flag {
 			a[i+1] = value
@@ -114,7 +114,7 @@ func replace(flag, value string) []string {
 	return a
 }
 
-func accepts(args []string) *refusal {
+func goodValidate(args []string) *refusal {
 	return validate([]string{testImage}, request{Image: testImage, Args: args, Env: map[string]string{"VLLM_API_KEY": testKey}})
 }
 
@@ -125,77 +125,77 @@ func TestValidateEveryFlagRule(t *testing.T) {
 		args []string
 		flag string // "" = accepted
 	}{
-		{"the minimum", good(), ""},
-		{"max-model-len low", with("--max-model-len", "256"), ""},
-		{"max-model-len high", with("--max-model-len", "1048576"), ""},
-		{"max-model-len below", with("--max-model-len", "255"), "--max-model-len"},
-		{"max-model-len above", with("--max-model-len", "1048577"), "--max-model-len"},
-		{"max-model-len leading zero", with("--max-model-len", "0256"), "--max-model-len"},
-		{"max-model-len not a number", with("--max-model-len", "4k"), "--max-model-len"},
-		{"max-model-len empty", with("--max-model-len", ""), "--max-model-len"},
-		{"max-num-seqs low", with("--max-num-seqs", "1"), ""},
-		{"max-num-seqs high", with("--max-num-seqs", "64"), ""},
-		{"max-num-seqs zero", with("--max-num-seqs", "0"), "--max-num-seqs"},
-		{"max-num-seqs above", with("--max-num-seqs", "65"), "--max-num-seqs"},
-		{"max-num-queued-reqs low", with("--max-num-queued-reqs", "1"), ""},
-		{"max-num-queued-reqs high", with("--max-num-queued-reqs", "64"), ""},
-		{"max-num-queued-reqs zero", with("--max-num-queued-reqs", "0"), "--max-num-queued-reqs"},
-		{"max-num-queued-reqs above", with("--max-num-queued-reqs", "65"), "--max-num-queued-reqs"},
-		{"shutdown-timeout", with("--shutdown-timeout", "600"), ""},
-		{"shutdown-timeout other", with("--shutdown-timeout", "599"), "--shutdown-timeout"},
-		{"kv auto", with("--kv-cache-dtype", "auto"), ""},
-		{"kv fp8", with("--kv-cache-dtype", "fp8"), ""},
-		{"kv other", with("--kv-cache-dtype", "fp16"), "--kv-cache-dtype"},
-		{"memory 0.1", with("--gpu-memory-utilization", "0.1"), ""},
-		{"memory 0.10", with("--gpu-memory-utilization", "0.10"), ""},
-		{"memory 0.98", with("--gpu-memory-utilization", "0.98"), ""},
-		{"memory 0.78", with("--gpu-memory-utilization", "0.78"), ""},
-		{"memory 0.09", with("--gpu-memory-utilization", "0.09"), "--gpu-memory-utilization"},
-		{"memory 0.0", with("--gpu-memory-utilization", "0.0"), "--gpu-memory-utilization"},
-		{"memory 0.99", with("--gpu-memory-utilization", "0.99"), "--gpu-memory-utilization"},
-		{"memory 1", with("--gpu-memory-utilization", "1"), "--gpu-memory-utilization"},
-		{"memory 0.123", with("--gpu-memory-utilization", "0.123"), "--gpu-memory-utilization"},
-		{"memory .5", with("--gpu-memory-utilization", ".5"), "--gpu-memory-utilization"},
-		{"scheduling priority", with("--scheduling-policy", "priority"), ""},
-		{"scheduling other", with("--scheduling-policy", "fcfs"), "--scheduling-policy"},
-		{"parser hermes", with("--tool-call-parser", "hermes"), ""},
-		{"parser other", with("--tool-call-parser", "pythonic"), "--tool-call-parser"},
-		{"tensor 2", with("--tensor-parallel-size", "2"), ""},
-		{"tensor 8", with("--tensor-parallel-size", "8"), ""},
-		{"tensor 1", with("--tensor-parallel-size", "1"), "--tensor-parallel-size"},
-		{"tensor 9", with("--tensor-parallel-size", "9"), "--tensor-parallel-size"},
-		{"the three switches", with("--enable-prompt-tokens-details", "--enable-per-request-metrics", "--enable-auto-tool-choice"), ""},
-		{"a switch with a value", with("--enable-auto-tool-choice", "true"), "--enable-auto-tool-choice"},
-		{"revision uppercase", replace("--revision", strings.Repeat("A", 40)), "--revision"},
-		{"revision 39", replace("--revision", strings.Repeat("a", 39)), "--revision"},
-		{"revision a branch", replace("--revision", "main"), "--revision"},
-		{"served name 128", replace("--served-model-name", long), ""},
-		{"served name 129", replace("--served-model-name", long+"a"), "--served-model-name"},
-		{"served name with a space", replace("--served-model-name", "a b"), "--served-model-name"},
-		{"served name with a semicolon", replace("--served-model-name", "a;b"), "--served-model-name"},
-		{"host loopback", replace("--host", "127.0.0.1"), "--host"},
-		{"host name", replace("--host", "localhost"), "--host"},
-		{"port 8001", replace("--port", "8001"), "--port"},
-		{"a repeated flag", with("--max-num-seqs", "4", "--max-num-seqs", "4"), "--max-num-seqs"},
-		{"a repeated required flag", with("--host", "0.0.0.0"), "--host"},
-		{"a value that starts with a dash", replace("--served-model-name", "-x"), "--served-model-name"},
-		{"a flag taken as a value", replace("--served-model-name", "--host"), "--served-model-name"},
-		{"a flag without its value", with("--max-num-seqs"), "--max-num-seqs"},
-		{"missing revision", without("--revision", 2), "--revision"},
-		{"missing served name", without("--served-model-name", 2), "--served-model-name"},
-		{"missing host", without("--host", 2), "--host"},
-		{"missing port", without("--port", 2), "--port"},
-		{"a stray value is not echoed", with("--enable-auto-tool-choice", "stray"), "--enable-auto-tool-choice"},
-		{"repository without a slash", append([]string{"model"}, good()[1:]...), "repository"},
-		{"repository with two slashes", append([]string{"a/b/c"}, good()[1:]...), "repository"},
-		{"repository that climbs", append([]string{"../x"}, good()[1:]...), "repository"},
-		{"repository that starts with a dash", append([]string{"-a/b"}, good()[1:]...), "repository"},
-		{"repository of 201 characters", append([]string{"a/" + strings.Repeat("b", 199)}, good()[1:]...), "repository"},
-		{"repository of 200 characters", append([]string{"a/" + strings.Repeat("b", 198)}, good()[1:]...), ""},
+		{"the minimum", goodArgs(), ""},
+		{"max-model-len low", goodWith("--max-model-len", "256"), ""},
+		{"max-model-len high", goodWith("--max-model-len", "1048576"), ""},
+		{"max-model-len below", goodWith("--max-model-len", "255"), "--max-model-len"},
+		{"max-model-len above", goodWith("--max-model-len", "1048577"), "--max-model-len"},
+		{"max-model-len leading zero", goodWith("--max-model-len", "0256"), "--max-model-len"},
+		{"max-model-len not a number", goodWith("--max-model-len", "4k"), "--max-model-len"},
+		{"max-model-len empty", goodWith("--max-model-len", ""), "--max-model-len"},
+		{"max-num-seqs low", goodWith("--max-num-seqs", "1"), ""},
+		{"max-num-seqs high", goodWith("--max-num-seqs", "64"), ""},
+		{"max-num-seqs zero", goodWith("--max-num-seqs", "0"), "--max-num-seqs"},
+		{"max-num-seqs above", goodWith("--max-num-seqs", "65"), "--max-num-seqs"},
+		{"max-num-queued-reqs low", goodWith("--max-num-queued-reqs", "1"), ""},
+		{"max-num-queued-reqs high", goodWith("--max-num-queued-reqs", "64"), ""},
+		{"max-num-queued-reqs zero", goodWith("--max-num-queued-reqs", "0"), "--max-num-queued-reqs"},
+		{"max-num-queued-reqs above", goodWith("--max-num-queued-reqs", "65"), "--max-num-queued-reqs"},
+		{"shutdown-timeout", goodWith("--shutdown-timeout", "600"), ""},
+		{"shutdown-timeout other", goodWith("--shutdown-timeout", "599"), "--shutdown-timeout"},
+		{"kv auto", goodWith("--kv-cache-dtype", "auto"), ""},
+		{"kv fp8", goodWith("--kv-cache-dtype", "fp8"), ""},
+		{"kv other", goodWith("--kv-cache-dtype", "fp16"), "--kv-cache-dtype"},
+		{"memory 0.1", goodWith("--gpu-memory-utilization", "0.1"), ""},
+		{"memory 0.10", goodWith("--gpu-memory-utilization", "0.10"), ""},
+		{"memory 0.98", goodWith("--gpu-memory-utilization", "0.98"), ""},
+		{"memory 0.78", goodWith("--gpu-memory-utilization", "0.78"), ""},
+		{"memory 0.09", goodWith("--gpu-memory-utilization", "0.09"), "--gpu-memory-utilization"},
+		{"memory 0.0", goodWith("--gpu-memory-utilization", "0.0"), "--gpu-memory-utilization"},
+		{"memory 0.99", goodWith("--gpu-memory-utilization", "0.99"), "--gpu-memory-utilization"},
+		{"memory 1", goodWith("--gpu-memory-utilization", "1"), "--gpu-memory-utilization"},
+		{"memory 0.123", goodWith("--gpu-memory-utilization", "0.123"), "--gpu-memory-utilization"},
+		{"memory .5", goodWith("--gpu-memory-utilization", ".5"), "--gpu-memory-utilization"},
+		{"scheduling priority", goodWith("--scheduling-policy", "priority"), ""},
+		{"scheduling other", goodWith("--scheduling-policy", "fcfs"), "--scheduling-policy"},
+		{"parser hermes", goodWith("--tool-call-parser", "hermes"), ""},
+		{"parser other", goodWith("--tool-call-parser", "pythonic"), "--tool-call-parser"},
+		{"tensor 2", goodWith("--tensor-parallel-size", "2"), ""},
+		{"tensor 8", goodWith("--tensor-parallel-size", "8"), ""},
+		{"tensor 1", goodWith("--tensor-parallel-size", "1"), "--tensor-parallel-size"},
+		{"tensor 9", goodWith("--tensor-parallel-size", "9"), "--tensor-parallel-size"},
+		{"the three switches", goodWith("--enable-prompt-tokens-details", "--enable-per-request-metrics", "--enable-auto-tool-choice"), ""},
+		{"a switch with a value", goodWith("--enable-auto-tool-choice", "true"), "--enable-auto-tool-choice"},
+		{"revision uppercase", goodSet("--revision", strings.Repeat("A", 40)), "--revision"},
+		{"revision 39", goodSet("--revision", strings.Repeat("a", 39)), "--revision"},
+		{"revision a branch", goodSet("--revision", "main"), "--revision"},
+		{"served name 128", goodSet("--served-model-name", long), ""},
+		{"served name 129", goodSet("--served-model-name", long+"a"), "--served-model-name"},
+		{"served name with a space", goodSet("--served-model-name", "a b"), "--served-model-name"},
+		{"served name with a semicolon", goodSet("--served-model-name", "a;b"), "--served-model-name"},
+		{"host loopback", goodSet("--host", "127.0.0.1"), "--host"},
+		{"host name", goodSet("--host", "localhost"), "--host"},
+		{"port 8001", goodSet("--port", "8001"), "--port"},
+		{"a repeated flag", goodWith("--max-num-seqs", "4", "--max-num-seqs", "4"), "--max-num-seqs"},
+		{"a repeated required flag", goodWith("--host", "0.0.0.0"), "--host"},
+		{"a value that starts with a dash", goodSet("--served-model-name", "-x"), "--served-model-name"},
+		{"a flag taken as a value", goodSet("--served-model-name", "--host"), "--served-model-name"},
+		{"a flag without its value", goodWith("--max-num-seqs"), "--max-num-seqs"},
+		{"missing revision", goodWithout("--revision", 2), "--revision"},
+		{"missing served name", goodWithout("--served-model-name", 2), "--served-model-name"},
+		{"missing host", goodWithout("--host", 2), "--host"},
+		{"missing port", goodWithout("--port", 2), "--port"},
+		{"a stray value is not echoed", goodWith("--enable-auto-tool-choice", "stray"), "--enable-auto-tool-choice"},
+		{"repository without a slash", append([]string{"model"}, goodArgs()[1:]...), "repository"},
+		{"repository with two slashes", append([]string{"a/b/c"}, goodArgs()[1:]...), "repository"},
+		{"repository that climbs", append([]string{"../x"}, goodArgs()[1:]...), "repository"},
+		{"repository that starts with a dash", append([]string{"-a/b"}, goodArgs()[1:]...), "repository"},
+		{"repository of 201 characters", append([]string{"a/" + strings.Repeat("b", 199)}, goodArgs()[1:]...), "repository"},
+		{"repository of 200 characters", append([]string{"a/" + strings.Repeat("b", 198)}, goodArgs()[1:]...), ""},
 		{"no arguments", nil, "repository"},
 	}
 	for _, r := range rows {
-		got := accepts(r.args)
+		got := goodValidate(r.args)
 		switch {
 		case r.flag == "" && got != nil:
 			t.Errorf("%s: refused: %+v", r.name, *got)
@@ -212,20 +212,20 @@ func TestNeverAcceptedFlagsAreRefused(t *testing.T) {
 		args []string
 		flag string
 	}{
-		{with("--trust-remote-code"), "--trust-remote-code"},
-		{with("--chat-template", "/etc/hostname"), "--chat-template"},
-		{with("--chat-template=x"), "--chat-templatex"},
-		{with("/etc/passwd"), "--port"}, // a path: named by the flag it follows, never echoed
-		{with("-v", "/:/host"), "-v"},
-		{with("--device", "/dev/sda"), "--device"},
-		{with("--network", "host"), "--network"},
-		{with("--privileged"), "--privileged"},
-		{with("--api-key", "x"), "--api-key"},
-		{with(strings.Repeat("-", 3) + strings.Repeat("a", 60)), strings.Repeat("-", 3) + strings.Repeat("a", 37)},
+		{goodWith("--trust-remote-code"), "--trust-remote-code"},
+		{goodWith("--chat-template", "/etc/hostname"), "--chat-template"},
+		{goodWith("--chat-template=x"), "--chat-templatex"},
+		{goodWith("/etc/passwd"), "--port"}, // a path: named by the flag it follows, never echoed
+		{goodWith("-v", "/:/host"), "-v"},
+		{goodWith("--device", "/dev/sda"), "--device"},
+		{goodWith("--network", "host"), "--network"},
+		{goodWith("--privileged"), "--privileged"},
+		{goodWith("--api-key", "x"), "--api-key"},
+		{goodWith(strings.Repeat("-", 3) + strings.Repeat("a", 60)), strings.Repeat("-", 3) + strings.Repeat("a", 37)},
 	} {
-		got := accepts(c.args)
+		got := goodValidate(c.args)
 		if got == nil || got.code != "argument_not_allowed" || got.flag != c.flag {
-			t.Errorf("%v: got %+v, want argument_not_allowed %q", c.args[len(good()):], got, c.flag)
+			t.Errorf("%v: got %+v, want argument_not_allowed %q", c.args[len(goodArgs()):], got, c.flag)
 		}
 	}
 }
@@ -233,7 +233,7 @@ func TestNeverAcceptedFlagsAreRefused(t *testing.T) {
 func TestEnvAcceptsOnlyTheKeyName(t *testing.T) {
 	check := func(env map[string]string, flag string) {
 		t.Helper()
-		got := validate([]string{testImage}, request{Image: testImage, Args: good(), Env: env})
+		got := validate([]string{testImage}, request{Image: testImage, Args: goodArgs(), Env: env})
 		switch {
 		case flag == "" && got != nil:
 			t.Errorf("%v: refused: %+v", env, *got)
@@ -253,7 +253,7 @@ func TestEnvAcceptsOnlyTheKeyName(t *testing.T) {
 	check(map[string]string{"VLLM_API_KEY": testKey, "HF_TOKEN": "x"}, "HF_TOKEN")
 	check(map[string]string{"VLLM_API_KEY": testKey, "B": "x", "A": "x"}, "A") // the first by name, so the answer is the same every time
 	long := strings.Repeat("N", 50) + "/ ?"
-	got := validate([]string{testImage}, request{Image: testImage, Args: good(), Env: map[string]string{"VLLM_API_KEY": testKey, long: "x"}})
+	got := validate([]string{testImage}, request{Image: testImage, Args: goodArgs(), Env: map[string]string{"VLLM_API_KEY": testKey, long: "x"}})
 	if got == nil || got.flag != strings.Repeat("N", 40) {
 		t.Errorf("a long env name is named by its first 40 safe characters, got %+v", got)
 	}
@@ -274,7 +274,7 @@ func TestImageMustEqualAnAllowedEntry(t *testing.T) {
 		{strings.ToUpper(testImage), false},
 		{"", false},
 	} {
-		got := validate(allowed, request{Image: c.image, Args: good(), Env: env})
+		got := validate(allowed, request{Image: c.image, Args: goodArgs(), Env: env})
 		if c.ok && got != nil {
 			t.Errorf("%q refused: %+v", c.image, *got)
 		}
@@ -282,7 +282,7 @@ func TestImageMustEqualAnAllowedEntry(t *testing.T) {
 			t.Errorf("%q: got %+v, want 422 image_not_allowed", c.image, got)
 		}
 	}
-	if got := validate(nil, request{Image: testImage, Args: good(), Env: env}); got == nil || got.code != "image_not_allowed" {
+	if got := validate(nil, request{Image: testImage, Args: goodArgs(), Env: env}); got == nil || got.code != "image_not_allowed" {
 		t.Errorf("an empty allow list accepts nothing, got %+v", got)
 	}
 }
@@ -442,7 +442,7 @@ func newTestAgent(f *fakeDocker) *Agent {
 	return newAgent(agentKey, []string{testImage}, f, log.New(io.Discard, "", 0))
 }
 
-func call(a *Agent, method, path, body, key string) (int, string) {
+func callAgent(a *Agent, method, path, body, key string) (int, string) {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	if key != "" {
 		r.Header.Set("Authorization", "Bearer "+key)
@@ -452,8 +452,8 @@ func call(a *Agent, method, path, body, key string) (int, string) {
 	return w.Code, strings.TrimSpace(w.Body.String())
 }
 
-func put(a *Agent, id string, args []string) (int, string) {
-	return call(a, "PUT", "/v1/engine/"+id, putBody(args, testKey), agentKey)
+func putEngine(a *Agent, id string, args []string) (int, string) {
+	return callAgent(a, "PUT", "/v1/engine/"+id, putBody(args, testKey), agentKey)
 }
 
 func putBody(args []string, key string) string {
@@ -474,7 +474,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 func waitPhase(t *testing.T, a *Agent, id, phase string) {
 	t.Helper()
 	eventually(t, id+" to be "+phase, func() bool {
-		_, body := call(a, "GET", "/v1/engine/"+id, "", agentKey)
+		_, body := callAgent(a, "GET", "/v1/engine/"+id, "", agentKey)
 		return strings.Contains(body, `"phase":"`+phase+`"`)
 	})
 }
@@ -482,7 +482,7 @@ func waitPhase(t *testing.T, a *Agent, id, phase string) {
 func waitGone(t *testing.T, a *Agent, id string) {
 	t.Helper()
 	eventually(t, id+" to be gone", func() bool {
-		code, _ := call(a, "GET", "/v1/engine/"+id, "", agentKey)
+		code, _ := callAgent(a, "GET", "/v1/engine/"+id, "", agentKey)
 		return code == 404
 	})
 }
@@ -500,7 +500,7 @@ func TestAuthMissingWrongShortKeyIs401EmptyBody(t *testing.T) {
 	for _, header := range []string{"", "Bearer ", "Bearer " + agentKey[:len(agentKey)-1], "Bearer " + agentKey + "x",
 		"Bearer " + strings.Repeat("x", len(agentKey)), "Basic " + agentKey, agentKey} {
 		for _, c := range [][2]string{{"GET", "/v1/status"}, {"PUT", "/v1/engine/e1"}, {"GET", "/v1/engine/e1"}, {"DELETE", "/v1/engine/e1"}, {"GET", "/nowhere"}} {
-			r := httptest.NewRequest(c[0], c[1], strings.NewReader(putBody(good(), testKey)))
+			r := httptest.NewRequest(c[0], c[1], strings.NewReader(putBody(goodArgs(), testKey)))
 			if header != "" {
 				r.Header.Set("Authorization", header)
 			}
@@ -514,7 +514,7 @@ func TestAuthMissingWrongShortKeyIs401EmptyBody(t *testing.T) {
 	if f.count(&f.ensured) != 0 || f.container() != nil {
 		t.Error("a refused request reached Docker")
 	}
-	if code, _ := call(a, "GET", "/v1/status", "", agentKey); code != 200 {
+	if code, _ := callAgent(a, "GET", "/v1/status", "", agentKey); code != 200 {
 		t.Errorf("the right key: got %d", code)
 	}
 }
@@ -523,24 +523,24 @@ func TestStatusListsImagesAndEngine(t *testing.T) {
 	f := newFake()
 	f.gate = make(chan struct{})
 	a := newTestAgent(f)
-	code, body := call(a, "GET", "/v1/status", "", agentKey)
+	code, body := callAgent(a, "GET", "/v1/status", "", agentKey)
 	wantCall(t, "no engine", code, body, 200, `{"version":"1","images":["`+testImage+`"],"engine":null}`)
-	put(a, "e1", good())
-	code, body = call(a, "GET", "/v1/status", "", agentKey)
+	putEngine(a, "e1", goodArgs())
+	code, body = callAgent(a, "GET", "/v1/status", "", agentKey)
 	wantCall(t, "pulling", code, body, 200, `{"version":"1","images":["`+testImage+`"],"engine":{"id":"e1","phase":"PULLING"}}`)
 	close(f.gate)
 	waitPhase(t, a, "e1", "RUNNING")
-	code, body = call(a, "GET", "/v1/status", "", agentKey)
+	code, body = callAgent(a, "GET", "/v1/status", "", agentKey)
 	wantCall(t, "running", code, body, 200, `{"version":"1","images":["`+testImage+`"],"engine":{"id":"e1","phase":"RUNNING"}}`)
 }
 
 func TestStatusAnswersImagesFromTheAllowList(t *testing.T) {
 	two := []string{"registry.example/a@sha256:" + strings.Repeat("1", 64), "registry.example/b@sha256:" + strings.Repeat("2", 64)}
-	_, body := call(newAgent(agentKey, two, newFake(), log.New(io.Discard, "", 0)), "GET", "/v1/status", "", agentKey)
+	_, body := callAgent(newAgent(agentKey, two, newFake(), log.New(io.Discard, "", 0)), "GET", "/v1/status", "", agentKey)
 	if want := `{"version":"1","images":["` + two[0] + `","` + two[1] + `"],"engine":null}`; body != want {
 		t.Errorf("got %s, want %s", body, want)
 	}
-	_, body = call(newAgent(agentKey, nil, newFake(), log.New(io.Discard, "", 0)), "GET", "/v1/status", "", agentKey)
+	_, body = callAgent(newAgent(agentKey, nil, newFake(), log.New(io.Discard, "", 0)), "GET", "/v1/status", "", agentKey)
 	if want := `{"version":"1","images":[],"engine":null}`; body != want {
 		t.Errorf("an empty list is [], got %s", body)
 	}
@@ -549,11 +549,11 @@ func TestStatusAnswersImagesFromTheAllowList(t *testing.T) {
 func TestPutNewIs202(t *testing.T) {
 	f := newFake()
 	a := newTestAgent(f)
-	code, body := put(a, "e1", with("--max-num-seqs", "4"))
+	code, body := putEngine(a, "e1", goodWith("--max-num-seqs", "4"))
 	wantCall(t, "new engine", code, body, 202, `{"id":"e1","phase":"PULLING"}`)
 	waitPhase(t, a, "e1", "RUNNING")
 	s := f.spec
-	if s.Name != "carmona-engine-e1" || s.ID != "e1" || s.Image != testImage || !slices.Equal(s.Args, with("--max-num-seqs", "4")) ||
+	if s.Name != "carmona-engine-e1" || s.ID != "e1" || s.Image != testImage || !slices.Equal(s.Args, goodWith("--max-num-seqs", "4")) ||
 		!maps.Equal(s.Env, map[string]string{keyEnv: testKey}) || len(s.Body) != 64 || f.starts != 1 {
 		t.Errorf("the container was asked for wrongly: %+v (starts %d)", s, f.starts)
 	}
@@ -563,21 +563,21 @@ func TestPutIdenticalRepeatIs200(t *testing.T) {
 	f := newFake()
 	f.gate = make(chan struct{})
 	a := newTestAgent(f)
-	put(a, "e1", good())
-	code, body := put(a, "e1", good())
+	putEngine(a, "e1", goodArgs())
+	code, body := putEngine(a, "e1", goodArgs())
 	wantCall(t, "repeat while pulling", code, body, 200, `{"id":"e1","phase":"PULLING"}`)
 	close(f.gate)
 	waitPhase(t, a, "e1", "RUNNING")
-	code, body = put(a, "e1", good())
+	code, body = putEngine(a, "e1", goodArgs())
 	wantCall(t, "repeat when running", code, body, 200, `{"id":"e1","phase":"RUNNING"}`)
 	if f.ensured != 1 || f.creates != 1 || f.starts != 1 {
 		t.Errorf("a repeat started the engine again: pulls %d, creates %d, starts %d", f.ensured, f.creates, f.starts)
 	}
 	// After an agent restart the container is the truth: the label of the body tells a repeat from a conflict.
 	b := newTestAgent(f)
-	code, body = put(b, "e1", good())
+	code, body = putEngine(b, "e1", goodArgs())
 	wantCall(t, "repeat after a restart", code, body, 200, `{"id":"e1","phase":"RUNNING"}`)
-	code, body = put(b, "e1", with("--max-num-seqs", "8"))
+	code, body = putEngine(b, "e1", goodWith("--max-num-seqs", "8"))
 	wantCall(t, "conflict after a restart", code, body, 409, `{"code":"engine_conflict"}`)
 }
 
@@ -585,28 +585,28 @@ func TestPutSameIdOtherBodyIs409EngineConflict(t *testing.T) {
 	f := newFake()
 	f.gate = make(chan struct{})
 	a := newTestAgent(f)
-	put(a, "e1", good())
-	code, body := put(a, "e1", with("--max-num-seqs", "8"))
+	putEngine(a, "e1", goodArgs())
+	code, body := putEngine(a, "e1", goodWith("--max-num-seqs", "8"))
 	wantCall(t, "while pulling", code, body, 409, `{"code":"engine_conflict"}`)
 	close(f.gate)
 	waitPhase(t, a, "e1", "RUNNING")
-	code, body = put(a, "e1", with("--max-num-seqs", "8"))
+	code, body = putEngine(a, "e1", goodWith("--max-num-seqs", "8"))
 	wantCall(t, "when running", code, body, 409, `{"code":"engine_conflict"}`)
-	code, body = call(a, "PUT", "/v1/engine/e1", putBody(good(), strings.Repeat("z", 30)), agentKey) // only the key differs
+	code, body = callAgent(a, "PUT", "/v1/engine/e1", putBody(goodArgs(), strings.Repeat("z", 30)), agentKey) // only the key differs
 	wantCall(t, "another key", code, body, 409, `{"code":"engine_conflict"}`)
 }
 
 func TestPutOtherIdIs409MachineBusy(t *testing.T) {
 	f := newFake()
 	a := newTestAgent(f)
-	put(a, "e1", good())
+	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "RUNNING")
 	for _, state := range []string{"running", "exited", "created", "removing"} {
 		f.setState(state, 0)
-		code, body := put(a, "e2", good())
+		code, body := putEngine(a, "e2", goodArgs())
 		wantCall(t, "the first engine is "+state, code, body, 409, `{"code":"machine_busy"}`)
 	}
-	if code, _ := call(a, "GET", "/v1/engine/e2", "", agentKey); code != 404 {
+	if code, _ := callAgent(a, "GET", "/v1/engine/e2", "", agentKey); code != 404 {
 		t.Errorf("the refused engine exists: %d", code)
 	}
 }
@@ -625,7 +625,7 @@ func TestTwoConcurrentPutsGiveOne202AndOne409(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				codes[i], _ = put(a, "e"+strconv.Itoa(i+1), good())
+				codes[i], _ = putEngine(a, "e"+strconv.Itoa(i+1), goodArgs())
 			}()
 		}
 		close(start)
@@ -643,14 +643,14 @@ func TestDeleteDuringAPullCancelsItAndLeavesNoContainer(t *testing.T) {
 		f := newFake()
 		f.gate, f.ignoreCtx = make(chan struct{}), ignore
 		a := newTestAgent(f)
-		put(a, "e1", good())
+		putEngine(a, "e1", goodArgs())
 		<-f.entered
-		code, body := call(a, "DELETE", "/v1/engine/e1", "", agentKey)
+		code, body := callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
 		wantCall(t, "delete", code, body, 202, `{"id":"e1","phase":"STOPPING"}`)
 		if ignore { // the pull is still running: the slot stays taken until its goroutine has returned
-			code, body = call(a, "GET", "/v1/engine/e1", "", agentKey)
+			code, body = callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
 			wantCall(t, "stopping", code, body, 200, `{"id":"e1","phase":"STOPPING","exitCode":null,"error":null,"log":[]}`)
-			code, body = put(a, "e1", good())
+			code, body = putEngine(a, "e1", goodArgs())
 			wantCall(t, "the same engine while it stops", code, body, 409, `{"code":"machine_busy"}`)
 		}
 		close(f.gate)
@@ -664,8 +664,8 @@ func TestDeleteDuringAPullCancelsItAndLeavesNoContainer(t *testing.T) {
 func TestDeleteBetweenCreateAndStartLeavesNoContainer(t *testing.T) {
 	f := newFake()
 	a := newTestAgent(f)
-	f.onCreate = func() { call(a, "DELETE", "/v1/engine/e1", "", agentKey) }
-	put(a, "e1", good())
+	f.onCreate = func() { callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey) }
+	putEngine(a, "e1", goodArgs())
 	waitGone(t, a, "e1")
 	if f.count(&f.starts) != 0 || f.container() != nil || f.count(&f.rmed) != 1 {
 		t.Errorf("the container was started or kept: starts %d, removed %d", f.starts, f.rmed)
@@ -675,15 +675,15 @@ func TestDeleteBetweenCreateAndStartLeavesNoContainer(t *testing.T) {
 func TestPutAfterDeleteIsANewEngine(t *testing.T) {
 	f := newFake()
 	a := newTestAgent(f)
-	put(a, "e1", good())
+	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "RUNNING")
-	code, body := call(a, "DELETE", "/v1/engine/e1", "", agentKey)
+	code, body := callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
 	wantCall(t, "delete", code, body, 202, `{"id":"e1","phase":"STOPPING"}`)
 	waitGone(t, a, "e1")
 	if f.count(&f.stops) != 1 || f.count(&f.rmed) != 1 {
 		t.Errorf("stop %d, remove %d: the engine must be stopped, then removed", f.stops, f.rmed)
 	}
-	code, body = put(a, "e1", good())
+	code, body = putEngine(a, "e1", goodArgs())
 	wantCall(t, "the same id again", code, body, 202, `{"id":"e1","phase":"PULLING"}`)
 	waitPhase(t, a, "e1", "RUNNING")
 	if f.count(&f.creates) != 2 {
@@ -695,11 +695,11 @@ func TestCreatedContainerNoOneDrivesIsFailedEngineStartFailed(t *testing.T) {
 	f := newFake()
 	f.ctr = &Container{ID: "e1", Body: "x", State: "created"} // the agent restarted between create and start
 	a := newTestAgent(f)
-	code, body := call(a, "GET", "/v1/engine/e1", "", agentKey)
+	code, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
 	wantCall(t, "get", code, body, 200, `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":[]}`)
-	code, body = call(a, "GET", "/v1/status", "", agentKey)
+	code, body = callAgent(a, "GET", "/v1/status", "", agentKey)
 	wantCall(t, "status", code, body, 200, `{"version":"1","images":["`+testImage+`"],"engine":{"id":"e1","phase":"FAILED"}}`)
-	call(a, "DELETE", "/v1/engine/e1", "", agentKey)
+	callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
 	waitGone(t, a, "e1")
 	if f.container() != nil {
 		t.Error("the container was not removed")
@@ -713,7 +713,7 @@ func TestEnginePhasesFollowTheContainer(t *testing.T) {
 		f.logs[i] = "line " + strconv.Itoa(i)
 	}
 	a := newTestAgent(f)
-	put(a, "e1", good())
+	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "RUNNING")
 	for _, c := range []struct {
 		state, phase string
@@ -724,7 +724,7 @@ func TestEnginePhasesFollowTheContainer(t *testing.T) {
 		{"exited", "EXITED", 137, "137"}, {"dead", "EXITED", 1, "1"}, {"created", "FAILED", 0, "null"},
 	} {
 		f.setState(c.state, c.exit)
-		_, body := call(a, "GET", "/v1/engine/e1", "", agentKey)
+		_, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
 		var got struct {
 			ID, Phase string
 			ExitCode  *int
@@ -748,28 +748,28 @@ func TestPullAndStartFailuresAreFailed(t *testing.T) {
 	f := newFake()
 	f.ensureErr = errors.New("registry unreachable")
 	a := newTestAgent(f)
-	put(a, "e1", good())
+	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "FAILED")
-	_, body := call(a, "GET", "/v1/engine/e1", "", agentKey)
+	_, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
 	if want := `{"id":"e1","phase":"FAILED","exitCode":null,"error":"image_pull_failed","log":[]}`; body != want {
 		t.Errorf("pull failure: got %s", body)
 	}
-	code, body := put(a, "e1", good())
+	code, body := putEngine(a, "e1", goodArgs())
 	wantCall(t, "a repeat of a failed engine", code, body, 200, `{"id":"e1","phase":"FAILED"}`)
 	if f.count(&f.ensured) != 1 {
 		t.Error("a repeat of a failed engine pulled again")
 	}
-	call(a, "DELETE", "/v1/engine/e1", "", agentKey)
+	callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
 	waitGone(t, a, "e1")
 
 	f.ensureErr, f.startErr = nil, errors.New("no such device")
-	put(a, "e1", good())
+	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "FAILED")
-	_, body = call(a, "GET", "/v1/engine/e1", "", agentKey)
+	_, body = callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
 	if want := `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":[]}`; body != want {
 		t.Errorf("start failure: got %s", body)
 	}
-	call(a, "DELETE", "/v1/engine/e1", "", agentKey)
+	callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
 	waitGone(t, a, "e1")
 	if f.container() != nil {
 		t.Error("the container of a failed start was kept")
@@ -779,15 +779,15 @@ func TestPullAndStartFailuresAreFailed(t *testing.T) {
 func TestGetUnknownIs404(t *testing.T) {
 	f := newFake()
 	a := newTestAgent(f)
-	code, body := call(a, "GET", "/v1/engine/e1", "", agentKey)
+	code, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
 	wantCall(t, "get", code, body, 404, `{"code":"unknown_engine"}`)
-	code, body = call(a, "DELETE", "/v1/engine/e1", "", agentKey)
+	code, body = callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
 	wantCall(t, "delete", code, body, 200, `{}`)
-	put(a, "e1", good())
+	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "RUNNING")
-	code, body = call(a, "GET", "/v1/engine/e2", "", agentKey)
+	code, body = callAgent(a, "GET", "/v1/engine/e2", "", agentKey)
 	wantCall(t, "another id", code, body, 404, `{"code":"unknown_engine"}`)
-	code, body = call(a, "DELETE", "/v1/engine/e2", "", agentKey)
+	code, body = callAgent(a, "DELETE", "/v1/engine/e2", "", agentKey)
 	wantCall(t, "delete of another id", code, body, 200, `{}`)
 	if f.count(&f.stops) != 0 {
 		t.Error("the delete of another id stopped the engine")
@@ -797,12 +797,12 @@ func TestGetUnknownIs404(t *testing.T) {
 func TestBodyOver64KiBIs400(t *testing.T) {
 	f := newFake()
 	a := newTestAgent(f)
-	body := putBody(good(), testKey)
-	code, out := call(a, "PUT", "/v1/engine/e1", body+strings.Repeat(" ", 64<<10-len(body)), agentKey)
+	body := putBody(goodArgs(), testKey)
+	code, out := callAgent(a, "PUT", "/v1/engine/e1", body+strings.Repeat(" ", 64<<10-len(body)), agentKey)
 	wantCall(t, "exactly 64 KiB", code, out, 202, `{"id":"e1","phase":"PULLING"}`)
-	code, out = call(a, "PUT", "/v1/engine/e2", body+strings.Repeat(" ", 64<<10-len(body)+1), agentKey)
+	code, out = callAgent(a, "PUT", "/v1/engine/e2", body+strings.Repeat(" ", 64<<10-len(body)+1), agentKey)
 	wantCall(t, "one byte more", code, out, 400, `{"code":"invalid_request"}`)
-	code, out = call(a, "PUT", "/v1/engine/e2", `{"image":"`+strings.Repeat("a", 1<<20)+`"}`, agentKey)
+	code, out = callAgent(a, "PUT", "/v1/engine/e2", `{"image":"`+strings.Repeat("a", 1<<20)+`"}`, agentKey)
 	wantCall(t, "1 MiB", code, out, 400, `{"code":"invalid_request"}`)
 }
 
@@ -813,20 +813,20 @@ func TestBadRequestsAre400And422BeforeDockerIsAsked(t *testing.T) {
 		"not json":         {"/v1/engine/e1", "{"},
 		"empty":            {"/v1/engine/e1", ""},
 		"unknown field":    {"/v1/engine/e1", `{"image":"x","args":[],"env":{},"network":"host"}`},
-		"trailing data":    {"/v1/engine/e1", putBody(good(), testKey) + "{}"},
-		"a bad id":         {"/v1/engine/E1", putBody(good(), testKey)},
-		"a path in the id": {"/v1/engine/a/b", putBody(good(), testKey)},
+		"trailing data":    {"/v1/engine/e1", putBody(goodArgs(), testKey) + "{}"},
+		"a bad id":         {"/v1/engine/E1", putBody(goodArgs(), testKey)},
+		"a path in the id": {"/v1/engine/a/b", putBody(goodArgs(), testKey)},
 	} {
-		code, body := call(a, "PUT", c[0], c[1], agentKey)
+		code, body := callAgent(a, "PUT", c[0], c[1], agentKey)
 		wantCall(t, name, code, body, 400, `{"code":"invalid_request"}`)
 	}
 	for _, id := range []string{"E1", "-a", "a_b"} {
-		code, _ := call(a, "GET", "/v1/engine/"+id, "", agentKey)
+		code, _ := callAgent(a, "GET", "/v1/engine/"+id, "", agentKey)
 		wantCall(t, "get "+id, code, "", 400, "")
 	}
-	code, body := put(a, "e1", with("--trust-remote-code"))
+	code, body := putEngine(a, "e1", goodWith("--trust-remote-code"))
 	wantCall(t, "an argument", code, body, 422, `{"code":"argument_not_allowed","flag":"--trust-remote-code"}`)
-	code, body = call(a, "PUT", "/v1/engine/e1", `{"image":"other","args":[],"env":{}}`, agentKey)
+	code, body = callAgent(a, "PUT", "/v1/engine/e1", `{"image":"other","args":[],"env":{}}`, agentKey)
 	wantCall(t, "an image", code, body, 422, `{"code":"image_not_allowed"}`)
 	if f.count(&f.ensured) != 0 || f.container() != nil {
 		t.Error("a refused request reached Docker")
@@ -838,7 +838,7 @@ func TestDockerErrorIs503DockerUnavailable(t *testing.T) {
 	f.findErr = errors.New("daemon down")
 	a := newTestAgent(f)
 	for _, c := range [][2]string{{"GET", "/v1/status"}, {"GET", "/v1/engine/e1"}, {"PUT", "/v1/engine/e1"}, {"DELETE", "/v1/engine/e1"}} {
-		code, body := call(a, c[0], c[1], putBody(good(), testKey), agentKey)
+		code, body := callAgent(a, c[0], c[1], putBody(goodArgs(), testKey), agentKey)
 		wantCall(t, c[0]+" "+c[1], code, body, 503, `{"code":"docker_unavailable"}`)
 	}
 }
@@ -849,20 +849,20 @@ func TestNoBodyOrKeyIsLogged(t *testing.T) {
 	f := newFake()
 	f.ensureErr = fmt.Errorf("pull failed with %s and %s", canary, agentKey) // a daemon that echoes what it was given
 	a := newAgent(agentKey, []string{testImage}, f, log.New(&out, "", 0))
-	args := append([]string{"org/canary-model"}, good()[1:]...)
-	call(a, "PUT", "/v1/engine/e1", putBody(args, canary), agentKey)
+	args := append([]string{"org/canary-model"}, goodArgs()[1:]...)
+	callAgent(a, "PUT", "/v1/engine/e1", putBody(args, canary), agentKey)
 	waitPhase(t, a, "e1", "FAILED")
-	call(a, "GET", "/v1/engine/e1", "", agentKey)
-	call(a, "PUT", "/v1/engine/e1", `{"image":"`+canary+`"`, agentKey)
-	call(a, "PUT", "/v1/engine/e1", putBody(with("--canary-flag", canary), canary), agentKey)
-	call(a, "GET", "/v1/status", "", bearer)
-	call(a, "DELETE", "/v1/engine/e1", "", agentKey)
+	callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
+	callAgent(a, "PUT", "/v1/engine/e1", `{"image":"`+canary+`"`, agentKey)
+	callAgent(a, "PUT", "/v1/engine/e1", putBody(goodWith("--canary-flag", canary), canary), agentKey)
+	callAgent(a, "GET", "/v1/status", "", bearer)
+	callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
 	waitGone(t, a, "e1")
 	f.findErr = fmt.Errorf("daemon said %s", agentKey)
-	call(a, "GET", "/v1/engine/e1", "", agentKey)
+	callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
 	got := out.String()
 	if !strings.Contains(got, "***") {
-		t.Fatalf("the test saw no log line at all: %q", got)
+		t.Errorf("the keys must be replaced by *** in the log: %q", got)
 	}
 	for _, secret := range []string{canary, bearer, agentKey, "canary-model", "canary-flag"} {
 		if strings.Contains(got, secret) {
