@@ -102,6 +102,13 @@ breaks 'docs/operations/alerts.md' '/operations\/alerts\.md$/d' mkdocs.yml
 breaks 'nav:' '$a nav:' mkdocs.yml
 breaks '2 nav: keys' 's/^nav:$/nav:\rnav:/' mkdocs.yml   # a lone CR ends a line for yaml too: the old nav of a bad merge
 
+# f. The image of the machine agent: the name in the workflow, the name and the verify flags on the runbook.
+breaks 'machine-agent-x@sha256:<digest>' 's#/machine-agent"#/machine-agent-x"#' .github/workflows/agent-image.yaml
+breaks 'cannot read the image name' 's/^\( *\)IMAGE=/\1IMG=/' .github/workflows/agent-image.yaml
+breaks 'does not pull ghcr.io/carmonaai/machine-agent@sha256:<digest>' 's/machine-agent@sha256:<digest>/machine-agent@sha256:<hash>/g' docs/operations/own-machine.md
+breaks 'does not verify with --repo carmonaai/back' 's/--repo carmonaai\/back/--repo carmonaai\/front/' docs/operations/own-machine.md
+breaks 'does not verify with --repo carmonaai/back' 's/workflows\/agent-image.yaml/workflows\/other.yaml/' docs/operations/own-machine.md
+
 # no modules, no module checks, and a line that says so: a run that cannot read the code must not look like one that did
 rm -rf "$work/api" && mkdir "$work/api"
 out=$(run)

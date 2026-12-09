@@ -176,12 +176,24 @@ check_nav() {
   ok "nav: $n pages outside docs/internals, each in mkdocs.yml"
 }
 
+# f. The image of the machine agent: the name the workflow pushes, and the repository and workflow that attest it, are the ones the runbook pulls and verifies.
+check_agent_image() {
+  local wf=.github/workflows/agent-image.yaml page=docs/operations/own-machine.md repo name
+  repo=$(sed -nE 's#^repo_url: *https://github.com/([^ ]+).*#\1#p' mkdocs.yml | tr -d '\r')
+  name=$(sed -nE 's#^ *IMAGE="ghcr\.io/\$\{GITHUB_REPOSITORY_OWNER,,\}/([a-z0-9-]+)".*#\1#;T;p;q' $wf | tr -d '\r')
+  need "the image name of $wf" "$repo" "$name" || return 0
+  grep -qF "ghcr.io/${repo%%/*}/$name@sha256:<digest>" $page || fail "$page does not pull ghcr.io/${repo%%/*}/$name@sha256:<digest>, the image $wf pushes"
+  grep -qF -- "--repo $repo" $page && grep -qF -- "--signer-workflow $repo/$wf" $page || fail "$page does not verify with --repo $repo and --signer-workflow $repo/$wf"
+  ok "agent image: ghcr.io/${repo%%/*}/$name is pulled and verified on $page as $wf pushes it"
+}
+
 check_links
 check_alerts
 check_counts
 if (( MODS )); then check_values; fi
 check_nav
+check_agent_image
 
 (( bad == 0 )) || exit 1
-if (( MODS )); then echo "  SUCCESS: the links, the alerts, the counts, the known values and the nav of the documentation agree with the code"
-else echo "  SUCCESS (reduced run, the modules are not checked out): the links outside the modules, the alerts, the counts and the nav agree with the code"; fi
+if (( MODS )); then echo "  SUCCESS: the links, the alerts, the counts, the known values, the nav and the agent image of the documentation agree with the code"
+else echo "  SUCCESS (reduced run, the modules are not checked out): the links outside the modules, the alerts, the counts, the nav and the agent image agree with the code"; fi
