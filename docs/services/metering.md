@@ -291,7 +291,7 @@ failure rate readable.
 
 ## Where to look
 
-- [UsageController.java](https://github.com/carmonaai/back/blob/main/api/usage/src/main/java/ai/carmona/usage/UsageController.java) — the nine endpoints, internal and customer-facing.
+- [UsageController.java](https://github.com/carmonaai/back/blob/main/api/usage/src/main/java/ai/carmona/usage/UsageController.java) — the ten endpoints, internal and customer-facing.
 - [UsageService.java](https://github.com/carmonaai/back/blob/main/api/usage-service/src/main/java/ai/carmona/usage/UsageService.java) — validation, the summary and its pricing.
 - [API reference: balance, usage and deployments](../api/reference-usage.md) — the customer-facing reads as a caller sees them.
 - [Alerts: is the money right](../operations/alerts.md#is-the-money-right) — the rules on ingestion and sealing.
