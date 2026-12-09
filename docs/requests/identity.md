@@ -197,8 +197,8 @@ found was once real.
 - **The cache TTL bounds a failed delete.** A revoked key, a closed organization and the operator's change of tier or
   status delete the cached entries at once; when that delete fails, the old entry lives out the 60 s. Shortening
   the TTL trades auth-service load for a smaller window there.
-- **`last_used_at` on a key** is not written. It needs either a write on the request path or a throttled
-  writer fed by usage events, and neither exists yet.
+- **`last_used_at` on a key** is written by the lookup, not by the request: a request served from the gateway's
+  cache does not move it, so it lags the last request by up to the 60 s of the cache and is never ahead.
 - **A second resolution path** — an OAuth client, a service account — would need its own filter, because
   `IdentityHeadersFilter` switches on the principal type and only knows a JWT and an API key.
 

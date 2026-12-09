@@ -126,7 +126,7 @@ erased and when a password is reset.
 | list | `GET /organizations/{organization}/api-keys` | any member | 200, paged (`size` capped at 100) |
 | rotate | `POST /organizations/{organization}/api-keys/{id}/rotate` | owner, admin | 201, the new secret once |
 | revoke | `DELETE /organizations/{organization}/api-keys/{id}` | owner, admin | 204 |
-| resolve | `GET /api-keys/{hash}` | the gateway, no secret | 200 with ids, status, tier, expiry |
+| resolve | `GET /api-keys/{hash}` | the gateway, no secret | 200 with ids, status, tier, expiry; also stamps the key's `last_used_at`, at most once a minute |
 | evict the cache | `DELETE /api-keys/cache/organizations/{organization}` | organization-service, internal token | 204, also when the organization has no keys |
 
 The key format lives in `ApiKeys`: the prefix, 43 base62 characters (256 random bits), and a 6-character
@@ -234,14 +234,14 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 
 | Method and path | Kind | Answer |
 |---|---|---|
-| `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401, or 403 `email_not_verified` while unverified |
+| `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401 `invalid_credentials`, or 403 `email_not_verified` while unverified |
 | `POST /auth/register` | public, anonymous, **403 by default** | 202 when `registration-open` is true (400 for invalid input, 503 when the mail fails), else 403 `registration_closed` |
 | `POST /auth/refresh` | public, the cookie | 200 with a new token and cookie (no cookie for one spent less than 10 seconds ago), or 401 |
 | `POST /auth/logout` | public, the cookie | 204, cookie expired |
 | `POST /auth/logout-all` | public, console session | 204, every session of the account ends, cookie expired |
 | `GET /auth/whoami` | public, console session | the account's `AccountOut`, read from account-service |
 | `GET /auth/jwks` | open internal | the public key set the gateway verifies tokens with |
-| `GET /api-keys/{hash}` | open internal | the key's organization, status, tier and expiry |
+| `GET /api-keys/{hash}` | open internal | the key's organization, status, tier and expiry; stamps `last_used_at` at most once a minute |
 | `DELETE /auth/sessions/accounts/{idAccount}` | internal token | every session of the account ends |
 | `DELETE /api-keys/cache/organizations/{organization}` | internal token | 204 |
 | `POST`, `GET`, `DELETE /organizations/{organization}/api-keys...` | public, console session | the table under API keys |
@@ -265,11 +265,11 @@ The refusals of the API-key endpoints carry a stable `code` in the body:
 
 ### Tables
 
-Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.03.001`.
+Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.09.001`.
 
 | Table | Holds | Notes |
 |---|---|---|
-| `api_key` | id, organization, name, 4-character hint, `secret_hash` (unique), `created_at`, `revoked_at`, `expires_at` | index on the organization |
+| `api_key` | id, organization, name, 4-character hint, `secret_hash` (unique), `created_at`, `revoked_at`, `expires_at`, `last_used_at` | index on the organization; `last_used_at` is null until the first lookup |
 | `session` | id, account, `token_hash`, `created_at`, `last_used_at`, `expires_at`, `previous_hash` | index on the account; `previous_hash` is null until the first refresh |
 
 ### Jobs, settings and calls

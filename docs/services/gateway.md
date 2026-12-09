@@ -133,7 +133,7 @@ miss falls through to auth-service's `GET /api-keys/{hash}`, and **the answer is
 the literal string `none` for an unknown key, so garbage keys cannot hammer auth-service. The cached value is
 five space-separated fields: `id organizationId status tier expiresAt`. The lookups to auth-service go through a
 pool of at most 32 connections that live 5 s each, and a lookup that finds the pool busy for 2 s fails with a 503,
-so a flood of unknown keys cannot take the sockets that login and refresh share.
+so a flood of unknown keys cannot take the sockets that login and refresh share. The one lookup a minute is also what stamps the key's last use in auth-service, so the `lastUsedAt` of the key list can be up to about a minute behind.
 
 Three consequences follow from that cache:
 
