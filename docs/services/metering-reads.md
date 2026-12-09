@@ -18,8 +18,11 @@ the permit, then the statements.
 - `GET /usage/organizations/{organization}/deployments/{name}/requests/{requestId}` is one request by its id, in either
   table. No record for that id and that deployment, whatever the reason, is a 404 `request_not_found`.
 - `GET /usage/organizations/{organization}/deployments/{name}/window?from&to&bucket` is the window read, below.
+- `GET /usage/organizations/{organization}/deployment-requests?from&to&bucket` is the request count and series of every deployment of the
+  organization in one read, by the window's parameter rules. It is all or nothing (`notComputed` is `{"all": reason}` and `items` null), and
+  it takes a permit like the others.
 
-A statement of the list or the lookup cut at the 5 s cap of the JDBC URL is a 503 `read_timeout`. Each of the three takes
+A statement of the list or the lookup cut at the 5 s cap of the JDBC URL is a 503 `read_timeout`. Each of the reads takes
 one of four permits in a replica (`carmona.usage.record-reads-at-once`); a fifth read is refused at once with a 503
 `server_busy` and `Retry-After: 2`. A call refused for who it is or for a bad parameter never uses a permit.
 

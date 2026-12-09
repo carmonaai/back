@@ -210,6 +210,7 @@ has no internal token, because its callers hold no secret for it, and the gatewa
 | `GET /usage/organizations/{organization}/deployments/{name}/requests` | public, member | a page of request and refusal records |
 | `GET /usage/organizations/{organization}/deployments/{name}/requests/{requestId}` | public, member | one record, or 404 `request_not_found` |
 | `GET /usage/organizations/{organization}/deployments/{name}/window` | public, member | the window read |
+| `GET /usage/organizations/{organization}/deployment-requests` | public, member | requests per deployment of the organization |
 | `POST /usage/events` | open internal, inference-service | 202 once stored, or 400 |
 | `POST /usage/refusals` | open internal, inference-service | 202 whatever was left out |
 | `GET /usage/windows/next` | open internal, billing-service | every row of the first sealed window after `after`, or an empty list |
@@ -290,7 +291,7 @@ failure rate readable.
 
 ## Where to look
 
-- [UsageController.java](https://github.com/carmonaai/back/blob/main/api/usage/src/main/java/ai/carmona/usage/UsageController.java) — the nine endpoints, internal and customer-facing.
+- [UsageController.java](https://github.com/carmonaai/back/blob/main/api/usage/src/main/java/ai/carmona/usage/UsageController.java) — the ten endpoints, internal and customer-facing.
 - [UsageService.java](https://github.com/carmonaai/back/blob/main/api/usage-service/src/main/java/ai/carmona/usage/UsageService.java) — validation, the summary and its pricing.
 - [API reference: balance, usage and deployments](../api/reference-usage.md) — the customer-facing reads as a caller sees them.
 - [Alerts: is the money right](../operations/alerts.md#is-the-money-right) — the rules on ingestion and sealing.
