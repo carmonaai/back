@@ -190,6 +190,7 @@ one — a wrong amount, inserted once, is append-only history forever, which is 
 `idempotency_key` is `UNIQUE` and the insert is `ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`, so a
 replayed key writes nothing; a usage entry's key is `usage:{organizationId}:{model}:{mode}:{windowStart}`, a grant's is
 `grant:{organizationId}:{key}` and an adjustment's is `adjust:{organizationId}:{key}`, so the three never meet.
+A machine-hour debit is also an entry of type `usage`, with the key `machine:{organizationId}:{key}`; the credit history tells it from token usage by that key prefix.
 The entry types the table allows are `grant`, `usage`, `refund`, `adjustment` and `top_up`.
 
 ## The balance moves in the same transaction

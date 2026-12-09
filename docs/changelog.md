@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-09, the credit history
+
+A member reads the ledger of an organization newest first with `GET /billing/organizations/{id}/ledger`: top-ups, grants, adjustments, refunds, and token usage and machine hours summed per UTC day. Each row carries the balance just after it, a filter by `kind`, a range of at most 90 days back and a cursor over one snapshot, so a page never moves when an entry is written between two reads. Only a top-up shows its reference. The gateway takes it on a route of its own, `billing-ledger`, and a read the database cuts at 5 seconds is a 503 with the code `read_timeout`. See [the usage reference](api/reference-usage.md#get-billingorganizationsidledger), [the billing service](services/billing.md#the-credit-history) and the [route table](services/gateway.md#the-route-table).
+
 ## 2026-12-09, the last use of an API key
 
 The key list (`GET /organizations/{org}/api-keys`) answers `lastUsedAt` per key: the last time the gateway checked a request with the key, or null when the key was never used. auth-service stamps it in the key lookup, at most once a minute per key, and the gateway's 60 s cache of that lookup means the value is up to about a minute behind and never ahead. A failed stamp never fails the lookup. See [Console reference](api/reference-console.md), [Auth service](services/auth.md) and [Known gaps](reference/gaps.md).

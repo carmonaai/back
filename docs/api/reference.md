@@ -53,6 +53,7 @@ organization in the path; anyone else gets 404.
 | `POST /organizations/{org}/api-keys/{id}/rotate` | Owner or admin | 201 | [console](reference-console.md) |
 | `DELETE /organizations/{org}/api-keys/{id}` | Owner or admin | 204 | [console](reference-console.md) |
 | `GET /billing/organizations/{id}/balance` | Member | 200 | [usage](reference-usage.md) |
+| `GET /billing/organizations/{id}/ledger` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{id}/summary` | Member | 200 | [usage](reference-usage.md) |
 | `GET /organizations/{org}/deployments` | Member | 200 | [usage](reference-usage.md) |
 | `GET /organizations/{org}/deployments/{name}` | Member | 200 | [usage](reference-usage.md) |

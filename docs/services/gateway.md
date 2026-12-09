@@ -200,6 +200,7 @@ forgot to declare one.
 | `organization-rename` | `PUT` | `/organizations/{id}` | `organization:8080` | 15 s | — |
 | `api-keys` | `GET`, `POST`, `DELETE` | `/organizations/{organization}/api-keys`, `.../api-keys/{id}`, `.../api-keys/{id}/rotate` | `auth:8080` | 15 s | — |
 | `billing-balance` | `GET` | `/billing/organizations/{id}/balance` | `billing:8080` | 15 s | — |
+| `billing-ledger` | `GET` | `/billing/organizations/{id}/ledger` | `billing:8080` | 15 s | — |
 | `usage-summary` | `GET` | `/usage/organizations/{id}/summary` | `usage:8080` | 15 s | — |
 | `deployments` | `GET` | `/organizations/{organization}/deployments`, `.../deployments/{name}` | `deployment:8080` | 15 s | — |
 | `deployment-reads` | `GET` | `/organizations/{organization}/deployments/{name}/events`, `/organizations/{organization}/offers` | `deployment:8080` | 15 s | — |

@@ -182,6 +182,7 @@ with the amount between 1 and 1,000,000,000,000 micro-BRL. The `type` is `grant`
 reference returns the balance without a second entry. The same key with another amount, type or reference is
 refused with **422 `idempotency_conflict`** and the ledger unchanged, so the caller sees that its credit did not
 land. A reference never holds a payer's name, because the ledger is append-only and a name could not be erased.
+The reference of a top-up is shown to the members of the organization: write only the Pix id and the operator tag.
 
 `POST /billing/adjustments` writes one signed entry of type `adjustment` or `refund`: positive credits, negative
 debits, never 0, at most 10^12 in size. It has the same replay and 422 rules, with the key scoped as
@@ -242,6 +243,10 @@ cannot disagree because of a crash between them — the drift the reconciliation
 decision lives in Valkey, because a balance check on the request path would put this service in front of every
 token generated.
 
+## The credit history
+
+`GET /billing/organizations/{id}/ledger` reads the ledger of one organization for any member, after the same membership check as the balance. One SQL statement, so one snapshot: it takes the balance row, subtracts the entries written at or after the snapshot instant, and from there gives every entry of the range the balance just after it (a window sum over the newer entries). Token usage is summed per UTC day and machine hours per UTC day and deployment; every other entry is its own row. The kind is read from the type and the key prefix `machine:`, never from the reference, which is staff text. The id, the key and the reference of a grant, an adjustment, a refund or a usage entry are not answered; only a top-up shows its reference. The route has no row cap: the 90 days bound the range and the statement timeout of 5 seconds cuts the rest (503 `read_timeout`), and the cost of a long range on a large ledger has not been measured. The fields are in the [API reference](../api/reference-usage.md#get-billingorganizationsidledger).
+
 ## What would change it
 
 - **The append-only triggers hold for one database role.** Anything connecting as the owner can drop them;
@@ -259,6 +264,7 @@ token generated.
 | Method and path | Kind | Answer |
 |---|---|---|
 | `GET /billing/organizations/{id}/balance` | public, console session | `BalanceOut` for a member; 404 for anyone else |
+| `GET /billing/organizations/{id}/ledger` | public, console session | `LedgerPageOut` for a member (the credit history, newest first); 404 for anyone else; 400; 503 `read_timeout` |
 | `GET /billing/prices` | open internal, usage-service | the whole price history, oldest first |
 | `POST /billing/grants` | internal token | the balance; 400, 422 `idempotency_conflict` |
 | `POST /billing/adjustments` | internal token | the balance; 400, 409 `balance_would_be_negative`, 422 |
@@ -267,12 +273,12 @@ token generated.
 
 ### Tables
 
-Schema `billing`, migrations `V2026.10.03.001`, `.002` and `V2026.10.08.001`.
+Schema `billing`, migrations `V2026.10.03.001`, `.002`, `V2026.10.08.001` and `V2026.12.09.001`.
 
 | Table | Holds | Notes |
 |---|---|---|
 | `price` | model, mode, `effective_from`, three per-million prices | append-only; refuses a start in the past |
-| `ledger_entry` | id, organization, signed amount, type, reference, unique idempotency key | append-only; types `grant`, `usage`, `refund`, `adjustment`, `top_up` |
+| `ledger_entry` | id, organization, signed amount, type, reference, unique idempotency key | append-only; types `grant`, `usage`, `refund`, `adjustment`, `top_up`; an index on organization, time and id serves the credit history |
 | `balance` | one row per organization: amount, credit limit | moved in the same transaction as its entries |
 | `billing_cursor` | the last billed window start | |
 | `unpriced_charge` | a charge with no price: organization, model, mode, window, three token counts, `billed_at` | partial index on the unbilled rows |
