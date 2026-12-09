@@ -119,7 +119,7 @@ A library module contains:
 - **the `In`/`Out` records** that interface exchanges — Lombok `@Builder` records, so the wire shape and the
   constructor are the same declaration;
 - **shared value types the services compute with.** `Role`, `Status` and `Tier` in `api/organization` are closed
-  enums over the words the column holds. organization-service and auth-service ask a `Role` what a member may
+  enums over the words the column holds. organization-service, auth-service and deployment-service ask a `Role` what a member may
   do, and organization-, auth-, batch-, deployment- and model-service read a status through `Status`. Only
   organization-service reads a tier through `Tier`; batch-service, usage-service and inference-service keep
   their own set of the three tier words. `Price` is the other kind:
@@ -136,7 +136,7 @@ It contains no entity, no repository, no `@Service` and no `@SpringBootApplicati
 | `api/auth` | `AuthController` | `RegisterIn`, `LoginIn`, `TokenOut`, `ApiKeyIn`, `ApiKeyCreatedOut`, `ApiKeyOut`, `ApiKeyPrincipalOut` |
 | `api/organization` | `OrganizationController` | `OrganizationIn`, `OrganizationOut`, `MemberIn`, `MemberOut`, `RoleIn`, `AdminIn`, `TenantOut`; the enums `Role`, `Status`, `Tier` |
 | `api/model` | `ModelController` | `ModelIn`, `ModelOut`, `ModelPage`, `ModelLive`, `ModelSpec` (with `ReplicaSpec`, `ReasoningSpec`, `LimitsSpec`, `PrefillSpec`) |
-| `api/deployment` | `DeploymentController` | `DeploymentOut`, `LoadedModelOut`, `MachineOut` |
+| `api/deployment` | `DeploymentController` | `DeploymentOut`, `LoadedModelOut`, `MachineOut`, `LaunchIn`, `OfferOut`, `EventOut`, `SpecOut` |
 | `api/usage` | `UsageController` | `UsageEventIn`, `RefusalRecordIn`, `UsageWindowOut`, `UsageTotalOut`, `UsageSummaryOut`, `RequestPageOut`, `RequestRowOut`, `WindowOut` and the records inside it (`WindowTotalsOut`, `WindowBucketOut`, `PercentilesOut`, `StageOut`, `ThroughputOut`, `RefusedOut`) |
 | `api/billing` | `BillingController` | `GrantIn`, `AdjustmentIn`, `BalanceOut`, `Price`, `Overshoot` |
 

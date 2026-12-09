@@ -8,18 +8,20 @@ file, the variable names and the ports are in [Scripts, compose files and ports]
 
 ## The secret files
 
-Two files in `docker/secrets/` are made by `bash init-secrets.sh`, which you run once before the first `up` and which never
-overwrites a file that exists. Each is made on its own, so a stack made before the second file existed gets only the missing one.
+Four files in `docker/secrets/` are made by `bash init-secrets.sh`, which you run once before the first `up`. It never overwrites a
+file that exists and makes each on its own, so an older stack gets only the missing ones. The last two are for an
+[own machine](own-machine.md).
 
 | File | Holds | Mounted in |
 |---|---|---|
 | `internal_token` | one line `X-Internal-Token: <64 hex>`, the shared secret of the internal endpoints, so that `curl -H @/run/secrets/internal_token` sends it without the value on a command line | account, auth, organization, billing, model, deployment, inference and tools |
 | `model_key` | one line of 64 hex characters, the data key that seals the engine keys of registered models (AES-256-GCM) | model only |
+| `engine_key_seed` | one line of 64 hex characters, the seed the key of each launched engine comes from | deployment only, by the overlay |
+| `agent_key` | one line of 64 hex characters, the machine agent's bearer key, copied to the machine | deployment only, by the overlay |
 
-Mode 0444 is for this local and CI harness only (the services run as uid 10001 and a compose file secret keeps the host owner and
-mode); production sets owner 10001 and mode 0400. To rotate `internal_token`, delete the file, run the script and restart the
+Mode 0444 is for this local and CI harness only (the services run as uid 10001); production sets owner 10001 and mode 0400. To rotate `internal_token`, delete the file, run the script and restart the
 holders together. `model_key` has no rotation: deleting it makes every stored engine key unreadable, and the models must be
-registered again. `bash check-init-secrets.sh` runs the script in a scratch folder and fails if either file is not made on its own.
+registered again. `bash check-init-secrets.sh` runs the script in a scratch folder and fails if a file is not made on its own.
 
 ## The GPU overlay
 
@@ -234,7 +236,7 @@ forgetting one is a startup error with a readable message rather than a service 
 - [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 20 services (18 start by default, 17 stay
   running), the shared `x-readiness` health check, and every `depends_on` condition.
 - [.env.example](https://github.com/carmonaai/back/blob/main/docker/.env.example) — every variable name, with the
-  `openssl` command for each secret.
+  `openssl` command for each secret and the `OWN_MACHINE_` block for a machine.
 - [compose.gpu.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.gpu.yaml) — the vLLM service
   and the reasoning behind every flag in its command line.
 - [Scripts, compose files and ports](scripts.md) — the files, profiles, variable names and ports in tables.

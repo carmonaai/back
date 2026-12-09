@@ -210,6 +210,19 @@ of model-service and of inference-service, and the key on the wire between the t
 must be registered again. The address of an engine can identify a person when the organization is one, which is why it goes with the
 key.
 
+## The engines the platform starts
+
+A launch makes the platform start an engine on a machine, so deployment-service holds two more secrets. `docker/init-secrets.sh` makes both and the overlay `compose.machine.yaml` mounts them in that service only. A stack with no machine needs neither.
+
+- **`agent_key`** is the bearer key of the machine agent. The agent compares it in constant time, and any other request is a 401 with an empty body. Only this key goes to the machine. Whoever holds it can start the one allowed engine image, with allowed flags and a model repository of their choice, on that machine. They cannot run other code in the agent or mount a path. Treat it like a password.
+- **`engine_key_seed`** is what the key of each engine comes from: an HMAC of the deployment and the run, derived again at each use and kept in no row. The key goes into the engine's environment and into no argument list, and the log tail of a failed engine is masked before it is stored. Changing the seed leaves a serving engine alone. One that is still starting no longer matches its key and fails its checks.
+
+What this does not protect, in the order of the [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md):
+
+- **The link to the agent is plain `http`.** The private network between the stack and the machine is assumed to encrypt its own traffic. The engine's key crosses it on the way to the agent. TLS waits for a machine reached across the open internet.
+- **The Docker socket is root on the machine**, and the agent holds it. The key, a port that only the private network reaches, the digest allow list, the closed flag table and the missing shell are what limit the agent.
+- **The network of the engine is open.** The engine container sits on Docker's default bridge network and can open connections to the machine's local network. A model repository cannot run code in the engine, but the network is not closed. The [runbook](../operations/own-machine.md#close-the-network-of-the-engine) names the two mitigations, and neither is applied for you.
+
 ## Why it is like this
 
 - **Identity as a header, set once.** The alternative — every service verifying the JWT itself — needs the

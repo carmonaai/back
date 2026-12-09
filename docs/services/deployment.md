@@ -2,10 +2,12 @@
 
 ## What it is
 
-`deployment-service` owns the `deployments` schema and keeps an organization's serving units: a name, a state, the machines the
-operator rented for it and, one line for each connect, what its engines loaded. The operator connects an engine to a deployment
-through it; any member of the organization reads the deployments through the gateway. The engine's address and key are never kept
-here: [model-service](model.md) is the only place that holds them, and this service passes them on.
+`deployment-service` owns the `deployments` schema and keeps an organization's serving units: a name, a state, the machine and, one
+line for each connect or launch, what its engines loaded. A unit comes in two ways. The operator connects an engine that already runs,
+through the service's internal calls. Or an owner or an admin of the organization launches a model on a machine of the offers, and the
+service starts the engine, checks it and registers it itself ([A launch](#a-launch)). Any member reads the deployments through the
+gateway. The engine's address and key are not kept here: [model-service](model.md) is the only place that holds them. The operator hands
+them over at a connect. For a launch the service derives the key from a seed and takes the address from its configuration.
 
 A model and a deployment are not the same thing. A model is the name a caller sends in `model`, kept as a registry entry in model-service. A deployment is an organization's serving unit (machines plus the loaded model) in deployment-service, and its name is the model id `org-<organization id>/<name>`: one deployment is one owned model, and the loaded model behind it can change.
 
@@ -56,6 +58,8 @@ caller's membership is asked of organization-service before anything of the orga
   <span><i class="is-accent"></i> a member's read (dashed)</span>
 </div>
 
+The operator's path, as the figure draws it:
+
 1. **The operator creates a deployment** with `POST /organizations/{organization}/deployments`: a name, the machines it declares and,
    optionally, the model it will run (`declaredModel`). The organization must exist and must not be closed.
 2. **The operator connects an engine** with `PUT /organizations/{organization}/deployments/{name}/engine`, the loaded model (a Hugging Face
@@ -65,11 +69,37 @@ caller's membership is asked of organization-service before anything of the orga
 5. **A member reads** `GET /organizations/{organization}/deployments` or `.../{name}` through the gateway; the service asks
    organization-service whether the caller is a member and answers only then.
 
+## A launch
+
+A launch is a row that a job drives. `POST .../deployments/launch` checks the caller, the offer and the model, then writes the deployment in the state `requested`, its machine row with `held` true and the first event in one transaction, and answers 202. The row is the queue. Every 5 seconds `DeploymentPipeline` claims up to four due rows (`next_run_at`, a lease, `FOR UPDATE SKIP LOCKED`), runs one step of each outside any transaction, and writes the next state and its event in one transaction, with a compare-and-set on the state, run, step and `wanted` it read. A write that finds the row changed writes nothing, so a step already running never overwrites a verb, a second instance or a restart. The reasons are in [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md). The machine and its agent are in [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) and the [runbook](../operations/own-machine.md).
+
+| State | The step does | Budget |
+|---|---|---|
+| `requested` | asks the machine's agent whether it answers, is free and allows the image | 2 min |
+| `renting` | sends the engine's recipe to the agent: image by digest, model, revision, context, slots, queue and key | 5 min |
+| `starting_engine` | waits while the agent pulls the image and starts the container | 10 min |
+| `loading_model` | waits for the engine's `/health`; the weights download here on a first run | 15 min |
+| `checking` | four checks (health, models, one completion, metrics), three tries at most, then registers the engine with model-service | 3 min |
+| `serving` | reads the engine's `/health` every 30 seconds | none |
+| `stopping` | retires the registry entry, stops the engine, frees the machine | 12 min |
+
+A budget counts from the start of the state. Past one of the first five the deployment fails with the reason of that state (`machine_unreachable`, `renting_timeout`, `starting_timeout`, `loading_timeout` or `checking_timeout`). The budgets are settings of [configuration](../operations/configuration.md).
+
+**One way out.** Every exit goes through `stopping`, which lands in the state `wanted` names: `stopped` after a stop, `ended` after a cancel, an end or a closed organization, `failed` after a failure, with the reason kept on the row. The registry entry is retired first, so no request is routed to the engine. Then the engine is stopped and seen absent twice, and the machine is freed. A stop that cannot confirm the release, because the machine is off, lands after 12 minutes with the event `release_pending` and the hold still set. The releaser asks again every minute, and `resume` answers 409 `release_pending` meanwhile. A machine that never answers again is freed by one statement of the runbook.
+
+**Verbs.** `cancel`, `stop`, `resume` and `end` are one compare-and-set and an event. They call no provider: the next tick does the work, and a verb wins over a step in flight. `resume` enters `requested` with the run plus one, so the machine is rented again and its cached weights are reused. On a launched deployment the operator's `DELETE`s act as `stop` and `end` (reasons `operator_stopped` and `operator_ended`) and `PUT .../engine` is 409 `deployment_managed`.
+
+**The watch and the audit.** Ten misses in a row of the engine's `/health` (5 minutes) fail a serving deployment: `engine_lost` when the agent answers and the engine does not run, `machine_lost` when the agent is silent too. An outage of the agent alone never fails a healthy deployment. Every 5 minutes the audit asks each machine what it runs and stops an engine named `<deployment id>-<run>` that no deployment owns, with the event `orphan_stopped`. An engine with another name is left alone, hence one backend stack for each machine. After a restart the lease runs out and the next tick repeats the step, and every step can be repeated.
+
+### Events
+
+Each move of state and a few notes write a row of `deployment_event`, which `GET .../events` lists in order. The codes are `requested`, `renting`, `engine_starting`, `model_loading`, `checking`, `live`, `stopping`, `resumed`, `stopped`, `ended`, `failed`, `end_requested`, `engine_log`, `retire_failed`, `release_pending`, `released` and `orphan_stopped`. The one free text is `engine_log`: the masked end of the log of an engine that failed before it served, 500 characters at most.
+
 ## The calls
 
 The operator's four calls are the service's own: each needs the `X-Internal-Token` header (the secret file, read at start; the service
-does not start without a valid one), and no gateway route reaches them. The two reads are the library's `DeploymentController`, behind the
-gateway's `deployments` route ([Gateway](gateway.md#the-route-table)).
+does not start without a valid one), and no gateway route reaches them. The reads and the customer's calls are the library's
+`DeploymentController`, behind the gateway's deployment routes ([Gateway](gateway.md#the-route-table)).
 
 | Call | Answers |
 |---|---|
@@ -79,45 +109,32 @@ gateway's `deployments` route ([Gateway](gateway.md#the-route-table)).
 | `DELETE /organizations/{organization}/deployments/{name}` ends | `204`: for good, its name stays taken and its history stays |
 | `GET /organizations/{organization}/deployments?page=&size=` lists | `200`, every deployment of the organization, ended ones included, newest first; `size` is 20 when left out and cut to 100; a bad page or size is a `400` |
 | `GET /organizations/{organization}/deployments/{name}` reads one | `200`, the same shape as an item of the list; `404 deployment_not_found` |
+| the customer's seven: offers, launch, events, `cancel`, `stop`, `resume` and `end` | the [API reference](../api/reference-usage.md#deployments) has the codes and fixed texts |
 
-A read with no `id-account` is a bare 401; a caller that is not a member, or an organization nobody knows, gets organization-service's own 404, so
-a stranger never learns what the organization has. Any member reads, whatever the role and whatever the organization's state. Errors carry a fixed text and a
-`code`: no handler reads a message from an exception, so nothing from the database, the JSON mapper or the registry's address can reach a
+A call with no `id-account` is a bare 401; a caller that is not a member, or an organization nobody knows, gets organization-service's own 404, so
+a stranger never learns what the organization has. Any member reads, whatever the role and whatever the organization's state. The five actions take an owner or an admin,
+which `Role.managesDeployments()` says (else 403 `manager_required`), and a launch or a resume needs an active organization. Errors carry a fixed text and a
+`code`: no handler reads a message from an exception, so nothing from the database, the JSON mapper, a provider or the registry's address can reach a
 response. A field the records do not have is a 400, not read with a default.
 
-A deployment answers `id`, `organizationId`, `name`, `modelId`, `state` (`serving`, `stopped` or `ended`) and `stateSince`, `createdAt`,
-the `machines` in the order declared (provider, GPU name, count, memory and place) and `loadedModels`, newest first, at most 100 (repository, revision,
-`connectedAt`, and `stoppedAt` while it serves), and last `declaredModel`: the Hugging Face repository the operator stated when it made the deployment, or null.
-A deployment that no engine has connected to has no loaded line, so this is the one model it can show; a connect, a stop or an end never changes it, and a connect that loads another
+A deployment answers the fields of the [API reference](../api/reference-usage.md#deployments): the ten states, the reason a deployment is not live, the machines with their price, what its engines
+loaded, `declaredModel` and, for a launch, its `spec`. `declaredModel` is the Hugging Face repository the operator stated when it made the deployment, or null: a connect that loads another
 repository leaves the two different, the loaded line being what runs. The create refuses a `declaredModel` that is not an `owner/name` of 200 characters at most, with the same
 `400 invalid_request` as a bad name. Never in it: the engine's address or key, the provider's own id of a machine, the registry's id of the entry.
 
 ## A name is the model id
 
-A deployment's `modelId` is `org-<organization id>/<name>`, written in one place (`Deployment.modelId`), and it never changes. The name follows the
-registry's rule for the name part of a model id (1 to 64 characters of `a-z`, `0-9`, dots, hyphens and underscores, starting with a letter or a digit), is unique in the
-organization for ever, and is never renamed: an ended deployment keeps it, because the table's key does not look at the state. The loaded model is the part
-that changes. A connect on a deployment that already serves is a replace: the registry's entry is retired, the model is registered again under the same
-id, and the row closes the line that served and opens the next in one transaction. A request records its deployment by that id, so its history does not split at a swap
-([Metering](metering-reads.md)).
+A deployment's `modelId` is `org-<organization id>/<name>`, written in one place (`Deployment.modelId`), and it never changes. The name follows the registry's rule for the name part of a model id (1 to 64 characters of `a-z`, `0-9`, dots, hyphens and underscores, from a letter or a digit), is unique in the organization for ever and is never renamed: an ended deployment keeps it. The loaded model is the part that changes. A connect on a deployment that already serves is a replace: the registry's entry is retired, the model is registered again under the same id, and the row closes the line that served and opens the next in one transaction. A request records its deployment by that id, so its history does not split at a swap ([Metering](metering-reads.md)).
 
-At most one line of a deployment is open at a time, which a partial unique index enforces whatever the code does. A deployment serves one loaded
-model at a time. The registry allows 32 active models, so at most 32 deployments serve at once until that setting is raised.
+At most one line of a deployment is open at a time, which a partial unique index enforces. The registry allows 32 active models, so at most 32 deployments serve at once until that setting is raised.
 
 ## Two steps, and no repair job
 
-A connect is two calls, the registry and then the row, and the service calls the registry outside any transaction, because the registry's writes take turns under a lock of its own
-and a call that waits there must not hold a database connection. The registry answers a registration it already has with the same entry and a second retire with 204, so a call
-that failed between the steps is finished by the operator repeating it. There is no retry in the service and no repair job. A plain repeat (the same entry, the same repository
-and revision) writes nothing. A registry that is down, slow or open-circuit is a bare 503, logged by the class of what failed and nothing else, because the cause could quote
-the request, and the request holds the key.
+The operator's connect is two calls, the registry and then the row, with the registry called outside any transaction: its writes take turns under a lock, and a call that waits there must not hold a database connection. The registry answers a registration it already has with the same entry and a second retire with 204, so a call that failed between the steps is finished by repeating it, and a plain repeat writes nothing. There is no retry in a connect and no repair job for it; the pipeline registers a launched engine with tries of its own. A registry that is down, slow or open-circuit is a bare 503, logged by the class of what failed only, because the cause could quote the request, and the request holds the key.
 
 ## An organization that closes ends its deployments
 
-`DeploymentSweeper` asks organization-service, once for each organization that has a deployment not ended, every `carmona.deployment.sweep-every` (1 minute, 5 s in compose; the first
-pass comes one wait after the start, and under 1 s the service does not start). It acts only on an explicit `closed`: a 404, a timeout or an open circuit ends nothing, and the next pass
-does it. Each deployment is then ended the way the operator's call ends it, the registry's entry retired first. A sweep and a connect on one row end in `ended`, because a connect checks the
-state again when it writes and answers 409; an entry that a late connect registered is retired by model-service's own sweep, whose owner is the closed organization.
+`DeploymentSweeper` asks organization-service, once for each organization that has a deployment not ended, every `carmona.deployment.sweep-every` (1 minute, 5 s in compose; under 1 s the service does not start). It acts only on an explicit `closed`: a 404, a timeout or an open circuit ends nothing, and the next pass does it. Each deployment is then ended the way the operator's call ends it, the registry's entry retired first. A launched one goes through `stopping` with the reason `organization_closed`, so its engine is stopped and its machine freed. A sweep and a connect on one row end in `ended`, because a connect checks the state again when it writes and answers 409; an entry that a late connect registered is retired by model-service's own sweep.
 
 ## Why it is like this
 
@@ -125,7 +142,7 @@ state again when it writes and answers 409; an entry that a late connect registe
 is two calls. It buys a registry that stays the only holder of an engine's address and key, and a place for what the registry never kept: the machines, the history of what was loaded, the state.
 **The name is the model id**, so callers never change what they type when the engine behind it does. **Nothing is deleted**, so an ended deployment's history and name survive and a request's
 record always finds its deployment. **Pulled, not pushed**, as model-service's sweep is: a pass that missed is done by the next one. Both decisions are in the
-[decisions record](../reference/decisions.md).
+[decisions record](../reference/decisions.md). The launch is in [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) and [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md).
 
 ## What would change it
 
@@ -135,34 +152,40 @@ record always finds its deployment. **Pulled, not pushed**, as model-service's s
   them. One query for each table and a `REPEATABLE READ` read are the upgrade if a page gets heavy.
 - **The sweep is one status call for each organization with a deployment not ended**, per pass, with those deployments held in memory; an `organization.closed` event replaces it when that grows.
 - **More than one loaded model for a deployment** needs a second naming level, and `GET /v1/models` shows the name and not what is loaded.
-- **The machines are declared, not checked** against any provider.
+- **The operator's machines are declared, not checked** against any provider. The machines of a launch are the configured ones, at most 8 ([Known gaps](../reference/gaps.md)).
 
 ## Reference
 
 ### Tables, settings and calls out
 
-Schema `deployments`, migrations `V2026.11.15.001`, `.002` and `V2026.12.03.001`:
+Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001` and `V2026.12.08.001`, `.002`:
 
 | Table | Holds | Index |
 |---|---|---|
-| `deployment` | the name, the organization, the state and its start, and the model the operator declared (`declared_model`, nullable) | the name is unique in the organization |
-| `machine` | the machines declared for a deployment, in order | |
+| `deployment` | the name, the organization, the state and its start, the declared model, and for a launch where it goes (`wanted`), `reason`, `run`, `step`, `attempts`, `next_run_at`, `lease_until`, `spec`, `kv_tokens`, `idempotency_key` and `request_hash` | the name and the key are unique in the organization; `deployment_due` on `next_run_at` |
+| `machine` | the machines of a deployment, in order, with the price and `held` | `machine_one_hold`: one row holds one machine |
 | `loaded_model` | one line for each connect: repository, revision, `connected_at`, `stopped_at` | `(deployment_id, connected_at DESC)`, and a unique index that allows one open line for each deployment |
+| `deployment_event` | one row for each move and note: `seq`, `happened_at`, `run`, `state`, `code`, `detail` | `(deployment_id, seq)` |
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `carmona.deployment.sweep-every` (`DEPLOYMENT_SWEEP_EVERY`) | 1m | how often the sweep asks about closed organizations; under 1 s the service does not start |
+| `carmona.deployment.pipeline.*`, `.launch.*`, `.engine.*`, `.machines[n].*` | [configuration](../operations/configuration.md) | the tick and the budgets, the launch ceiling, the engine image and seed file, the machines |
 | `carmona.internal.token-file` | `/run/secrets/internal_token` | the secret of the four operator calls |
 
-deployment-service calls organization-service (`member` on every read, `tenant` on create and in the sweep; 1 s connect and 3 s
-read) and model-service (register and retire; 1 s connect and 5 s read). Neither call is retried: the caller or the next
-pass asks again. It publishes no metric of its own; the standard JVM and HTTP series are on the management port 8081.
+deployment-service calls organization-service (`member` on every read and action, `tenant` on create, launch, resume and in the sweep; 1 s connect and 3 s
+read) and model-service (register and retire; 1 s connect and 5 s read). Neither call is retried by the client: the caller, the next
+pass or the pipeline asks again. A launch adds three hops: Hugging Face for the model's facts, the machine's agent and the engine, each with a deadline of its own
+([timeouts](../architecture/resilience.md)). The service counts two series of its own, `carmona_deployment_pipeline_failures_total` and
+`carmona_deployment_pipeline_orphans_stopped_total` ([metrics](../operations/metrics.md)); the standard JVM and HTTP series are on the management port 8081.
 
 ## Where to look
 
-- [DeploymentResource.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentResource.java) — the six calls and every refusal's fixed text.
-- [DeploymentService.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentService.java) — connect, stop, end and the two steps.
+- [DeploymentResource.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentResource.java): every call and every refusal's fixed text.
+- [DeploymentService.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentService.java): connect, stop, end, the launch and the verbs.
+- [DeploymentPipeline.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentPipeline.java): the steps, the watch and the audit.
+- [machine-agent](https://github.com/carmonaai/back/tree/main/machine-agent): the agent on the machine, and [OwnMachineProvider.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/OwnMachineProvider.java), the backend's side of it.
 - [DeploymentSweeper.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentSweeper.java) — ending the deployments of a closed organization.
-- [DeploymentController.java](https://github.com/carmonaai/back/blob/main/api/deployment/src/main/java/ai/carmona/deployment/DeploymentController.java) — the two reads and what each answers.
-- [API reference: deployments](../api/reference-usage.md#deployments) — the reads a caller can make.
+- [DeploymentController.java](https://github.com/carmonaai/back/blob/main/api/deployment/src/main/java/ai/carmona/deployment/DeploymentController.java): the reads, the customer's calls and what each answers.
+- [API reference: deployments](../api/reference-usage.md#deployments): the calls a caller can make.
 - [create_tables.sql](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/resources/db/migration/V2026.11.15.001__create_tables.sql) — the three tables and their checks.

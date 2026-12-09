@@ -139,7 +139,7 @@ appears to pass behind a service rather than through it. The edge to deployment-
 | `auth-service` | `auth` | `api_key`, `session` | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/organizations/{organization}/api-keys/**` |
 | `account-service` | `accounts` | `account`, `account_token`, `terms_acceptance` | `/accounts/{id}` (read, rename, erase), `/accounts/{id}/export`, the public email endpoints |
 | `organization-service` | `organizations` | `organization`, `membership` | `/organizations`, `/organizations/{id}`, `/organizations/{id}/members`, `/organizations/{id}/members/{idMember}` |
-| `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model` | `/organizations/{organization}/deployments/**` |
+| `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model`, `deployment_event` | `/organizations/{organization}/deployments/**` |
 | `model-service` | `models` | `model`, `model_clock` | none: four internal calls, no gateway route |
 | `usage-service` | `usage` | `usage_event` and `refused_request` (daily partitions, 90 days), `usage_window`, `usage_seal` | `/usage/organizations/{id}/summary`, and `/usage/organizations/{organization}/deployments/{name}/requests` and `/window` |
 | `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` | `/billing/organizations/{id}/balance` |
@@ -169,7 +169,7 @@ Valkey holds things that expire or are rebuilt, on purpose. Every key has one wr
 
 `docker/compose.yaml` defines twenty services. A plain `up` starts eighteen of them (seventeen stay running:
 `valkey-volume` is a one-shot that fixes the ownership of Valkey's data directory). Two more start only under
-a profile, and four overlay files change the set. The tutorial's command adds the MinIO overlay (three more containers, two of them one-shots that exit), so it ends with eighteen running: the seventeen and MinIO.
+a profile, and five overlay files change the set. The tutorial's command adds the MinIO overlay (three more containers, two of them one-shots that exit), so it ends with eighteen running: the seventeen and MinIO.
 
 | Container | Image or build | Notes |
 |---|---|---|
@@ -185,8 +185,8 @@ a profile, and four overlay files change the set. The tutorial's command adds th
 
 The overlays are `compose.gpu.yaml` (a `vllm` container, `vllm/vllm-openai:v0.30.0`, and the simulator switched
 off), `compose.fleet.yaml` (two simulators, `engine-a` and `engine-b`, with the replica health gate on),
-`compose.minio.yaml` (MinIO as the S3 for batch files, and a patch of `batch`) and `compose.models.yaml`
-(the model list read from a file). There is one network, `internal`, and the gateway is on it with everything
+`compose.minio.yaml` (MinIO as the S3 for batch files, and a patch of `batch`), `compose.models.yaml`
+(the model list read from a file) and `compose.machine.yaml` (the two secrets and the settings that point deployment-service at an own machine, which CI does not use; see [Run the stack on an own machine](../operations/own-machine.md)). There is one network, `internal`, and the gateway is on it with everything
 else.
 
 Compose wires readiness, not just startup: the healthcheck of each of the ten Java services opens a socket to its own
@@ -209,7 +209,8 @@ containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/
 | `batch-service` | `inference-service` | HTTP | runs each batch line through `/v1/chat/completions` |
 | `model-service` | `organization-service` | Feign `OrganizationController` | `tenant(id)`, to retire the models of a closed organization |
 | `inference-service` | `model-service` | WebClient | `GET /models/active` on a timer, with the shared secret; never on a request's path |
-| `inference-service` | engine | WebClient | the only caller of an engine anywhere |
+| `deployment-service` | Hugging Face, the machine agent, an engine | HTTP (JDK client) | a model's facts at launch; renting, starting and stopping the engine; its health and the checks before it goes live |
+| `inference-service` | engine | WebClient | every customer request to an engine |
 
 Five pairs are mutual: account ↔ auth, usage ↔ billing, and organization ↔ each of account, auth and billing.
 So organization-service is not a leaf: the service every other one asks about tenants also calls three of
