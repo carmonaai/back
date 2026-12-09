@@ -1,0 +1,29 @@
+# A stack whose deployment-service rents an own machine (a computer that runs the machine agent, machine-agent/):
+#   bash init-secrets.sh        # makes secrets/agent_key and secrets/engine_key_seed next to the two older files
+#   docker compose -f compose.yaml -f compose.machine.yaml up -d --build --wait
+# Set every OWN_MACHINE_* name in .env (the commented block at the end of .env.example): compose stops at the first one that is missing.
+# The values are the owner's and stay in .env, in no file of the repository. Copy secrets/agent_key to the machine too (the agent reads it
+# as /run/secrets/agent_key); docs/operations/own-machine.md has the steps.
+# Not in CI's COMPOSE_FILE: a stack that never rents a machine needs neither secret, and deployment-service reads both files only when
+# CARMONA_DEPLOYMENT_MACHINES is not empty. One machine (index 0) is enough for the first live check; a second needs its own block of names.
+# The files are read at their defaults, /run/secrets/agent_key and /run/secrets/engine_key_seed, which is where the two secrets below land.
+services:
+  deployment:
+    secrets: [agent_key, engine_key_seed]   # deployment only; the list adds to internal_token of compose.yaml
+    environment:
+      CARMONA_DEPLOYMENT_MACHINES_0_ID: ${OWN_MACHINE_ID:?set in .env}
+      CARMONA_DEPLOYMENT_MACHINES_0_AGENT_URL: ${OWN_MACHINE_AGENT_URL:?set in .env}
+      CARMONA_DEPLOYMENT_MACHINES_0_ENGINE_URL: ${OWN_MACHINE_ENGINE_URL:?set in .env}
+      CARMONA_DEPLOYMENT_MACHINES_0_GPU_NAME: ${OWN_MACHINE_GPU_NAME:?set in .env}
+      CARMONA_DEPLOYMENT_MACHINES_0_GPU_MEMORY_GB: ${OWN_MACHINE_GPU_MEMORY_GB:?set in .env}
+      CARMONA_DEPLOYMENT_MACHINES_0_GPU_COUNT: ${OWN_MACHINE_GPU_COUNT:?set in .env}
+      CARMONA_DEPLOYMENT_MACHINES_0_MEMORY_FRACTION: ${OWN_MACHINE_MEMORY_FRACTION:?set in .env}
+      CARMONA_DEPLOYMENT_MACHINES_0_PRICE_PER_HOUR_MICRO_BRL: ${OWN_MACHINE_PRICE_PER_HOUR_MICRO_BRL:?set in .env}
+      CARMONA_DEPLOYMENT_MACHINES_0_COUNTRY: ${OWN_MACHINE_COUNTRY:?set in .env}
+      CARMONA_DEPLOYMENT_MACHINES_0_PLACE: ${OWN_MACHINE_PLACE:?set in .env}
+
+secrets:
+  agent_key:
+    file: ./secrets/agent_key
+  engine_key_seed:
+    file: ./secrets/engine_key_seed
