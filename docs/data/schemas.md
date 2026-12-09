@@ -110,7 +110,7 @@ and the gateway holds configuration and the access log.
 | `usage` | usage-service | `usage_event`, `usage_window`, `usage_seal`, `refused_request` |
 | `billing` | billing-service | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` |
 | `batch` | batch-service | `file` (metadata; the content is in an S3 bucket), `batch`, `batch_line` |
-| `deployments` | deployment-service | `deployment`, `machine`, `loaded_model` |
+| `deployments` | deployment-service | `deployment`, `machine`, `loaded_model`, `deployment_event` |
 
 `spring.flyway.schemas` in each service's `application.yaml` points at its own schema. In the five services that
 use Hibernate (account, auth, deployment, model, organization) `hibernate.default_schema` does too, and
@@ -182,10 +182,10 @@ A refusal is not in that table. `V2026.11.17.001__refused_request.sql` makes `re
 `CHECK` either: the Java side leaves out a record that does not fit. `PartitionJob` makes and drops its partitions on the same
 schedule, in a transaction of its own. It is a new table, so its migration lifts no timeout.
 
-## deployments: three tables, nothing deleted
+## deployments: four tables, nothing deleted
 
 `V2026.11.15.001__create_tables.sql` of deployment-service makes `deployment` (`UNIQUE (organization_id, name)`; the name
-must match `^[a-z0-9][a-z0-9._-]{0,63}$` and the state is `serving`, `stopped` or `ended`, each a named `CHECK`),
+must match `^[a-z0-9][a-z0-9._-]{0,63}$` and the state is one of a closed set of words, a named `CHECK`),
 `machine` (the computers the operator declared, `UNIQUE (deployment_id, position)`) and `loaded_model` (one line for each
 connect, `stopped_at` null while it serves). A deployment row is never deleted or renamed: an ended deployment keeps its
 row, and because the key does not look at the state, its name stays taken. A second migration adds a partial unique index,
@@ -193,6 +193,28 @@ row, and because the key does not look at the state, its name stays taken. A sec
 migration adds the nullable `declared_model` column to `deployment`: the Hugging Face repository the operator said the deployment will
 run, for one that no engine has connected to yet (no default, and no existing row changes). The
 columns that are the operator's own references (`registry_id`, `provider_machine_id`) are kept and never answered.
+
+A deployment that a customer launched goes through more states than the operator's calls do,
+and `V2026.12.08.001__rental_pipeline.sql` makes room for it without changing a row that exists. The state `CHECK` (still `deployment_state_known`) now holds ten words: `requested`, `renting`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`,
+`stopped` and `ended`. `wanted` (`live`, `stopped`, `ended` or `failed`) is what the job that drives a launched deployment is taking it
+to, and it is null for a deployment of the operator's calls, which that job never touches: the check `deployment_pipeline_state_is_managed`
+makes that a rule of the table, since the new states need a `wanted`. Next to it the row keeps `reason` (why it is not live, a fixed word of the
+service), `run` (1 for the first launch, one more at every resume, 0 for an operator's deployment), `step` and `attempts` (where the job is inside the
+state), `next_run_at` and `lease_until` (when the row is looked at next, and who holds it until when), `spec` (what the customer asked for, as JSON),
+`kv_tokens` (the engine's KV cache, read before it goes live), and `idempotency_key` and `request_hash` (so that a launch sent twice gives back one row).
+Four more named checks and a key hold the rest: `deployment_managed_has_spec` (a launched row always has its spec),
+`deployment_wanted_known`, `deployment_wanted_matches_state` (a row that has landed in `stopped`, `failed` or `ended` is in the state it wanted),
+`deployment_pipeline_due` (a launched row that has not landed always has a next look, so a step that forgot to set one fails at once and does not freeze the
+row) and `UNIQUE (organization_id, idempotency_key)`. A partial index, `deployment_due`, serves the look for the next due row. `machine` gains `held`
+(this row holds its machine now) and `price_per_hour_micro_brl` (the offer's hourly price, a `BIGINT` as every sum of money here), and the partial
+unique index `machine_one_hold` lets one row hold one machine of a provider at a time.
+
+`V2026.12.08.002__deployment_event.sql` makes `deployment_event`, what happened to a launched deployment in the order it happened: `seq` is
+`GENERATED ALWAYS AS IDENTITY`, so no client names it and it rises over the table, and a customer who read up to a `seq` asks for the ones after it
+(`deployment_event_by_deployment` on `(deployment_id, seq)`). A row holds the deployment, the time, the run and the state at that moment, a `code` and a
+`detail` of 500 characters at most. The service writes `detail` through one class that keeps only a reason word, an id or a flag name, and stores
+anything else as `invalid`; the one free text is the last lines of the log of an engine that failed before it served, with control characters and
+keys removed. The table and every new column carry a `COMMENT` that says what it is for, and the tables say that they hold no personal data.
 
 ## accounts: what outlives an account
 
