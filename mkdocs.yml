@@ -203,6 +203,7 @@ nav:
       - Add a service: operations/add-a-service.md
       - CI and shipping: operations/ci.md
       - Operate the Batch API: operations/batch-api.md
+      - Run on an own machine: operations/own-machine.md
       - Working notes: operations/knowledge-base.md
   - Reference:
       - reference/index.md
@@ -232,4 +233,6 @@ nav:
       - 0008 · Refusal records: decisions/0008-refusal-records-are-kept-apart-and-best-effort.md
       - 0009 · Hidden batch API: decisions/0009-the-batch-api-is-built-and-hidden-in-production.md
       - 0010 · Copied secret guard: decisions/0010-no-shared-module-for-the-internal-secret.md
+      - 0011 · Machine agent: decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md
+      - 0012 · Launch pipeline: decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md
   - What changed: changelog.md

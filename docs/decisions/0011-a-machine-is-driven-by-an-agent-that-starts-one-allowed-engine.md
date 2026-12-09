@@ -1,0 +1,48 @@
+---
+status: accepted
+date: 2026-12-08
+---
+
+# A machine is driven by an agent that starts one allowed engine and nothing else
+
+## Context and problem statement
+
+A launch ends with an engine, a vLLM container, running on a computer with a GPU. The first computer is one the operator owns, reached over a private network. Something on that computer has to pull the engine image, start the container with the right flags, say how it is doing and stop it. The backend cannot do that from outside without a way in. The question was what the way in is, and how much it can do.
+
+## Considered options
+
+- **The backend talks to the machine's Docker daemon over the network.** Docker's own API can answer on a TCP port. Not chosen: whoever reaches the port can start any container with any mount, so the machine is handed over whole, and TLS for the daemon is a task of its own on every machine.
+- **The backend opens a shell on the machine** and runs `docker` commands. Not chosen: a shell is the widest way in there is, the backend would have to quote every command line, and the engine's key would sit in an argument list that other users of the machine can read.
+- **A small agent on the machine** that answers a short HTTP API and starts one container from an allow list. Chosen.
+- **A machine rented from a marketplace by API.** Not built here. The backend reaches machines through one provider interface with one adapter, so a rented machine is one more adapter later. The agent stays what an own machine needs.
+
+## Decision outcome
+
+Chosen: an agent, the folder `machine-agent/`, written in Go with the standard library only and run as one container on the machine. It speaks to Docker through its unix socket with `net/http`. The JDK's HTTP client cannot use a unix socket, so a Java agent would need the `docker` program inside its image; the Go agent has no such program and no shell. The engine's key goes in the environment of the container's create call and in no argument.
+
+What the agent accepts:
+
+- **A bearer key.** Every request carries `Authorization: Bearer <key>`, compared in constant time with the key in the file `agent_key`. Any other request is a 401 with an empty body.
+- **One engine at a time.** The agent has one slot. A second `PUT` with another id is a 409 `machine_busy`.
+- **An image by digest.** The image must equal one entry of `AGENT_ALLOWED_IMAGES`, and each entry ends in `@sha256:` and 64 hex characters.
+- **A closed flag table.** The first argument is the model repository. Then come flags from a fixed list, each at most once, each with a value of the shape its row allows: `--revision` is a 40-character commit, `--host` is exactly `0.0.0.0`, `--port` is exactly `8000`. The only environment name is `VLLM_API_KEY`. The agent never accepts `--trust-remote-code`, a chat template, a path, a volume, a device, a network, `--privileged` or `--api-key`.
+- **Settings that are the agent's.** GPU access, shared memory, the cache volume for downloaded weights, the engine's port published on one host address only, `no-new-privileges` and no restart policy. A request cannot change them.
+
+The allow list and the backend's engine recipe are two pure functions that read one fixture, `agent-contract.json`. The Go tests feed every recipe of the fixture to the allow list and expect it to be accepted. The Java tests build every recipe and compare the arguments one by one. A flag that the backend emits and the agent refuses fails in both languages. `docker/check-copies.sh` keeps the two copies of the fixture equal.
+
+The agent speaks plain `http`. The link between the backend and the machine is a private network that encrypts its own traffic. TLS on the agent waits for the day a machine is reached across the open internet.
+
+The agent has no timer that stops the engine when the backend goes quiet. Such a timer would turn an outage of the backend into an outage for every customer that machine serves. The backend's audit already stops an engine that no active deployment owns, whenever the backend is up ([ADR 0012](0012-a-launch-is-a-row-that-a-pull-job-drives.md)).
+
+### Consequences
+
+- **The Docker socket is root on that machine.** The agent holds it. What limits the agent is the key, a port that only the private network reaches, the digest allow list, the closed flag table and the missing shell.
+- **The residual risk.** Whoever holds the agent key can start the allowed image, with allowed flags, on that machine, with a model repository of their choice. They cannot run other code in the agent and they cannot mount a path. A model repository cannot run its own code in the engine either: the agent never allows `--trust-remote-code`, and the backend refuses a model that needs its own code. Treat the key like a password.
+- **The network of the engine is open.** The engine container runs on Docker's default bridge network. From there it can open connections to the machine's local network and, through address translation, to the private network, and the model repository is the customer's choice. The agent does not close that network. The mitigation is a firewall rule on the machine, or a Docker network that has no route to private ranges. The [runbook](../operations/own-machine.md#close-the-network-of-the-engine) names both. Neither is applied for you, and neither has been tried on every kind of machine.
+- The agent is a second program in a second language. It lives in the repository and outside the Maven build, and its tests run in a Docker build stage.
+
+## More information
+
+- [Run the stack on an own machine](../operations/own-machine.md) is the runbook: the command, the key, the stuck hold and the network.
+- Related: [ADR 0012](0012-a-launch-is-a-row-that-a-pull-job-drives.md), the pipeline that calls the agent, and [ADR 0002](0002-gpu-engines-only-simulator-for-dev-and-ci.md), which fixed that engines are GPU-only.
+- Code: [compose.machine.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.machine.yaml) is the overlay that points a stack at a machine.

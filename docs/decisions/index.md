@@ -18,6 +18,8 @@ A decision is added here only when its date and its reason are on record. A deci
 | [0007](0007-request-records-live-in-the-usage-events-table.md) | Request records live in the usage event's table | 2026-11-14 | accepted |
 | [0008](0008-refusal-records-are-kept-apart-and-best-effort.md) | Refusal records are kept apart, best effort, capped, and never counted in the error rate | 2026-11-14 | accepted |
 | [0010](0010-no-shared-module-for-the-internal-secret.md) | The internal-secret guard is copied, not shared, and a check keeps the copies equal | 2026-11-14 | accepted |
+| [0011](0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) | A machine is driven by an agent that starts one allowed engine and nothing else | 2026-12-08 | accepted |
+| [0012](0012-a-launch-is-a-row-that-a-pull-job-drives.md) | A launch is a row that a pull job inside deployment-service drives; it amends 0006 | 2026-12-08 | accepted |
 
 The numbers follow the order in which the records were written. The table is in date order.
 
@@ -26,7 +28,7 @@ The numbers follow the order in which the records were written. The table is in 
 - **accepted**: the code follows it today.
 - **superseded**: a later record replaced it. The old file stays, with a line that names the new one.
 
-Nothing is superseded yet. A decision that is reversed gets a new record and a new number. The old one is not edited, because the reason it was taken is part of the history.
+Nothing is superseded yet. [ADR 0012](0012-a-launch-is-a-row-that-a-pull-job-drives.md) amends [ADR 0006](0006-the-deployment-has-a-service-of-its-own.md) without replacing it: the old file keeps its text and carries two lines that name the change. A decision that is reversed gets a new record and a new number. The old one is not edited, because the reason it was taken is part of the history.
 
 ## Adding a record
 
