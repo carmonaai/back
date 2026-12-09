@@ -299,6 +299,36 @@ Times are in milliseconds, and the percentiles are over the requests that ended 
 nothing to be computed from is null, never 0; the counts and rates of a window with no request are 0. A batch line
 is in no number. The Refused count is best effort: a 0 means none was recorded.
 
+## GET /usage/organizations/{org}/deployment-requests
+
+The request count and the series of every deployment of the organization over one range, in one read. The list of
+deployments uses it to draw a sparkline and a total on each row without one window call per deployment.
+
+| Query | Rule |
+|---|---|
+| `from`, `to`, `bucket` | The rules of the window above, word for word: `from` required and at most 90 days back, `to` optional, the range at least 300 seconds, `bucket` one of the seven lengths, at most 120 buckets counted from `from` |
+
+Any member of the organization may call it; a caller who is not a member gets the same 404 as on the window, before any
+parameter is looked at. A broken rule is a 400 `invalid_request`, and a call with no account is a bare 401.
+
+200 whenever the caller is a member and the parameters are right:
+
+| Field | Meaning |
+|---|---|
+| `from`, `to`, `bucketSeconds`, `computedAt` | The range used, the bucket, and when the numbers were computed |
+| `items[]` | One entry for each deployment that has a request in the range, most `requests` first and then by `name`: `name` (the deployment's name), `requests` (the count over the range, the sum of the series) and `series[]` with `start` and `requests` for every bucket of the range, an empty bucket with 0. Null when the read could not be computed |
+| `notComputed` | Empty when `items` is there. Otherwise `{"all": reason}`: `over_limit` (more than 1,500,000 request records of the organization's deployments in the range, or more than 60,000 rows of deployment and bucket), `timeout` or `failed` |
+
+A deployment with no request in the range is not listed: when `notComputed` is empty, a name that is missing is a count of 0. A
+deployment that has been ended is listed while its records last (90 days). The read is all or nothing, so a number that was not
+computed is never a 0. A batch line and a refused request are in no count, as in the window's totals. The read takes one of the same
+four permits as the list and the window, and is refused at once with a 503 `server_busy` and `Retry-After: 2` when none is free; a
+statement cut at the 5 second cap is `timeout` inside a 200, never a `read_timeout`.
+
+```bash
+curl -s "$G/usage/organizations/$ORG/deployment-requests?from=2026-12-08T00:00:00Z&to=2026-12-09T00:00:00Z&bucket=7200"   -H "Authorization: Bearer $TOKEN"
+```
+
 ## Codes of these routes
 
 | Status | `code` | Where |
@@ -307,6 +337,6 @@ is in no number. The Refused count is best effort: a 0 means none was recorded.
 | 404 | `deployment_not_found` | One deployment |
 | 404 | `request_not_found` | One request |
 | 503 | `read_timeout` | The list of a deployment's requests and one request |
-| 503 | `server_busy` | The list, one request and the window |
+| 503 | `server_busy` | The list, one request, the window and the deployment requests |
 
 A 404 for a caller who is not a member has no code.

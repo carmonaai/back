@@ -175,6 +175,10 @@ three lengths, `http_status`, `error_code`, `finish_reason`), with no default, n
 `usage_event_request (request_id)`. `CREATE INDEX` on a partitioned table blocks the inserts while it runs, short on a table
 this small; the migration's own `ponytail:` comment names the upgrade (each partition's index built `CONCURRENTLY`).
 
+`V2026.12.09.001__index_organization_started.sql` adds `usage_event_organization_started (organization_id, started_at DESC)`, made on
+the parent the same way, for the read of every deployment of an organization: that read matches the model ids by prefix, which
+`usage_event_model_started` cannot serve reliably under a non-C collation. No data changes.
+
 A refusal is not in that table. `V2026.11.17.001__refused_request.sql` makes `refused_request`, keyed by
 `(request_id, started_at)` and partitioned by `started_at` with a default partition, as `usage_event` is, with one index,
 `refused_request_model_started (model, started_at DESC)`. It holds the request id, the organization, the API key and the model, `http_status` and `error_code` (both `NOT NULL`),
