@@ -97,8 +97,10 @@ var flags = map[string]rule{
 
 var required = []string{"--revision", "--served-model-name", "--host", "--port"}
 
-// clean keeps the characters of [A-Za-z0-9_-], at most 40: the only text the agent ever puts in an error about a request.
+// clean keeps the characters of [A-Za-z0-9_-] before the first "=", at most 40: the only text the agent ever puts in an
+// error about a request. A "--flag=value" token is named by the flag alone, never by its value.
 func clean(s string) string {
+	s, _, _ = strings.Cut(s, "=")
 	b := make([]byte, 0, 40)
 	for i := 0; i < len(s) && len(b) < 40; i++ {
 		if c := s[i]; c == '-' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {

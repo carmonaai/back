@@ -214,7 +214,8 @@ func TestNeverAcceptedFlagsAreRefused(t *testing.T) {
 	}{
 		{goodWith("--trust-remote-code"), "--trust-remote-code"},
 		{goodWith("--chat-template", "/etc/hostname"), "--chat-template"},
-		{goodWith("--chat-template=x"), "--chat-templatex"},
+		{goodWith("--chat-template=x"), "--chat-template"}, // a --flag=value token is named by the flag alone
+		{goodWith("--api-key=SECRETVALUE"), "--api-key"},
 		{goodWith("/etc/passwd"), "--port"}, // a path: named by the flag it follows, never echoed
 		{goodWith("-v", "/:/host"), "-v"},
 		{goodWith("--device", "/dev/sda"), "--device"},
@@ -251,6 +252,7 @@ func TestEnvAcceptsOnlyTheKeyName(t *testing.T) {
 	check(map[string]string{}, "VLLM_API_KEY")
 	check(nil, "VLLM_API_KEY")
 	check(map[string]string{"VLLM_API_KEY": testKey, "HF_TOKEN": "x"}, "HF_TOKEN")
+	check(map[string]string{"VLLM_API_KEY": testKey, "HF_TOKEN=SECRETVALUE": "x"}, "HF_TOKEN")
 	check(map[string]string{"VLLM_API_KEY": testKey, "B": "x", "A": "x"}, "A") // the first by name, so the answer is the same every time
 	long := strings.Repeat("N", 50) + "/ ?"
 	got := validate([]string{testImage}, request{Image: testImage, Args: goodArgs(), Env: map[string]string{"VLLM_API_KEY": testKey, long: "x"}})
@@ -826,6 +828,11 @@ func TestBadRequestsAre400And422BeforeDockerIsAsked(t *testing.T) {
 	}
 	code, body := putEngine(a, "e1", goodWith("--trust-remote-code"))
 	wantCall(t, "an argument", code, body, 422, `{"code":"argument_not_allowed","flag":"--trust-remote-code"}`)
+	code, body = putEngine(a, "e1", goodWith("--api-key=SECRETVALUE"))
+	wantCall(t, "a flag with a value", code, body, 422, `{"code":"argument_not_allowed","flag":"--api-key"}`)
+	if strings.Contains(body, "SECRETVALUE") {
+		t.Errorf("the value of a flag is in the answer: %s", body)
+	}
 	code, body = callAgent(a, "PUT", "/v1/engine/e1", `{"image":"other","args":[],"env":{}}`, agentKey)
 	wantCall(t, "an image", code, body, 422, `{"code":"image_not_allowed"}`)
 	if f.count(&f.ensured) != 0 || f.container() != nil {
