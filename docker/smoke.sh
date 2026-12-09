@@ -744,6 +744,25 @@ else
   "${DCO[@]}" rm -sf engine-own >/dev/null 2>&1 || true
 fi
 
+## The customer's launch through the gateway (round IM): the routes of the offers, the launch and the verbs, with what needs no machine. The
+## stack has none configured, so the offers are an empty list and every offer id is unknown. A route test (ShippedConfigurationTest) cannot
+## show that a header passes: the third call fails with 400 instead of 422 if the gateway ever strips Idempotency-Key, which makes this the one
+## check that the header reaches deployment-service. Nothing is written by a refused launch, so no name or key is used up. The last call is a word
+## that is no verb of a deployment: it has no route, and the answer is the gateway's own 404, not the service's deployment_not_found.
+launch="{\"name\":\"smoke-launch\",\"repository\":\"smoke/model\",\"offerId\":\"own:smoke\",\"contextTokens\":4096,\"slots\":2}"
+expect 200 "${A[@]}" "$G/organizations/$org/offers"
+[[ $(tr -d ' \r\n' <"$BODY") == '[]' ]] && echo "ok   the offers of a stack with no machine are an empty list" \
+  || { echo "FAIL the offers of a stack with no machine are not an empty list"; head -c 300 "$BODY"; echo; note_fail; }
+expect 400 "${A[@]}" "${J[@]}" -X POST "$G/organizations/$org/deployments/launch" -d "$launch"
+grep -q '"code":"invalid_request"' "$BODY" && echo "ok   a launch without Idempotency-Key is invalid_request" \
+  || { echo "FAIL a launch without Idempotency-Key is not invalid_request"; head -c 300 "$BODY"; echo; note_fail; }
+expect 422 "${A[@]}" "${J[@]}" -H 'Idempotency-Key: smoke-launch-1' -X POST "$G/organizations/$org/deployments/launch" -d "$launch"
+grep -q '"code":"offer_unknown"' "$BODY" && echo "ok   a launch of an offer nobody has is offer_unknown: the header reached deployment-service" \
+  || { echo "FAIL a launch of an offer nobody has is not offer_unknown"; head -c 300 "$BODY"; echo; note_fail; }
+expect 404 "${A[@]}" "${J[@]}" -X POST "$G/organizations/$org/deployments/$dep/pause"
+grep -q '"code":"not_found"' "$BODY" && echo "ok   a word that is no verb of a deployment has no route: the gateway's own 404" \
+  || { echo "FAIL the 404 of a word that is no verb of a deployment is not the gateway's"; head -c 300 "$BODY"; echo; note_fail; }
+
 ## Admission: rate-limit headers, and each tier only gets its share of the engine
 remaining=$(curl -s -D - -o /dev/null "${K2[@]}" "${J[@]}" -X POST "$G/v1/chat/completions" -d "$(chat 'Say hi.' 8)" | sed -nE 's/^x-ratelimit-remaining-requests: ([0-9]+).*/\1/ip')
 [[ -n $remaining ]] && echo "ok   200  x-ratelimit-remaining-requests: $remaining" || { echo "FAIL no rate-limit headers"; note_fail; }
