@@ -143,3 +143,7 @@ jobs:
         if: always() && steps.stack.outcome != 'skipped'
         working-directory: docker
         run: docker compose down -v
+
+      # The machine agent is Go and has no Maven module: its Dockerfile's test stage runs go vet and the Go tests with the race detector. Last, so no step number above moves.
+      - name: Test the machine agent
+        run: docker build --target test machine-agent

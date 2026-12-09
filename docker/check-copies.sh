@@ -91,5 +91,8 @@ sent=$(codes $INF/RefusalRecords.java CODES)
 kept=$(codes api/usage-service/$J/usage/RefusalRecord.java ERROR_CODES)
 [[ -n $sent && $sent == "$kept" ]] || fail "the refusal codes differ: $INF/RefusalRecords.java (CODES) and api/usage-service/$J/usage/RefusalRecord.java (ERROR_CODES) must hold the same words"
 
+# 6. The golden file of the machine agent: the Go tests read the first file, the Java tests the copy in deployment-service, so the two must be equal.
+same agent-contract.json '' machine-agent/testdata/agent-contract.json api/deployment-service/src/test/resources/agent-contract.json
+
 (( bad == 0 )) || exit 1
-echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be"
+echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden file equals its Java copy"

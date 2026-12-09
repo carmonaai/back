@@ -19,7 +19,7 @@ states what it is for: a broken migration, a Resource/Feign mismatch or a securi
 change does not spend the minutes of Testcontainers to prove that no Java changed. The job sets
 `COMPOSE_FILE: compose.yaml:compose.minio.yaml`, so every compose command in it uses both files.
 
-There are 15 steps. The first column is the step's name in the Actions log.
+There are 16 steps. The first column is the step's name in the Actions log.
 
 | # | Step | What it runs | If it fails |
 |---|---|---|---|
@@ -38,6 +38,7 @@ There are 15 steps. The first column is the step's name in the Actions log.
 | 13 | Smoke test | `bash smoke.sh` in `docker/` | a check failed: read the first `FAIL` |
 | 14 | Service logs | `docker compose logs --no-color`, only if a step failed after the stack was started | |
 | 15 | Stop the stack | `docker compose down -v`, always, if the stack was started | |
+| 16 | Test the machine agent | `docker build --target test machine-agent`: `go vet` and the Go tests of the agent with the race detector | a test of the agent failed: read the first `FAIL` of the build output |
 
 [Troubleshooting](troubleshooting.md) has a symptom, a cause and a fix for each failure above.
 [Run it on your machine](../start/run-locally.md) is steps 2 to 13 for a laptop.
