@@ -1,0 +1,123 @@
+# Publishes the machine agent's image (machine-agent/) to GitHub's container registry and attests where it came from.
+#
+# Why: a machine that runs the agent never gets this repository. It pulls one small public image by its digest, checks the
+# attestation, and runs it. Nothing is built on the machine. Tags (the commit and `main`) are for people to read; a machine
+# names the digest. No `latest` tag is made on purpose. The image is for linux/amd64 only, because the GPU machines are amd64.
+#
+# Who may change it: whoever can merge to `main`. A change here, or in machine-agent/, publishes a new image that runs with
+# the Docker socket on someone's machine, so review it like code that runs as root there. A pull request never runs this
+# workflow, so a fork cannot publish. A manual run is refused unless it is on `main`.
+#
+# One repository setting is needed, and nothing in this file can set it: the package `machine-agent` must be Public (the
+# package's own settings page, an organization owner), so that a machine pulls it with no login and no stored token. The first
+# push creates it private. `docs/operations/ci.md` says where.
+#
+# The first-party actions below are pinned by full commit SHA, because this workflow can write packages. The version is in the
+# comment; look a new SHA up with `gh api repos/actions/<name>/git/ref/tags/<version>`, never from memory. Everything else is
+# plain `docker`.
+
+name: agent-image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - machine-agent/**
+      - .github/workflows/agent-image.yaml
+  workflow_dispatch:
+
+# Least privilege. Anything not listed is `none`, which is why `contents: read` is written out.
+#   contents: read       checkout
+#   packages: write      push the image to ghcr.io
+#   id-token: write      the OIDC token the attestation is signed with
+#   attestations: write  store the attestation
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+# Two pushes never publish at once, and one in flight is never cancelled: a half-pushed image is worse than a late one.
+concurrency:
+  group: agent-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash   # -eo pipefail, so a failed command in a pipe stops the step
+    steps:
+      # The agent has no submodule, so none is fetched.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # go vet and the Go tests with the race detector, in the Dockerfile's test stage. No image is published from code whose tests fail.
+      - name: Test the agent
+        run: docker build --target test machine-agent
+
+      # The workflow's own token, through standard input: no personal token and no stored secret.
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # The owner part of a registry name must be lower case. The `source` label links the package to this repository.
+      - name: Build the image
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/machine-agent"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.title=Carmona machine agent" \
+            --label "org.opencontainers.image.description=Starts one allowed engine container on a GPU machine and reports on it." \
+            -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:main" machine-agent
+
+      - name: Push the image
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:main"
+
+      # What the registry holds now, not what was built: the digest the attestation and the machines name.
+      - name: Read the pushed digest
+        id: digest
+        run: |
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA" 2>/dev/null || true)
+          digest=${ref#*@}
+          if [[ $ref != "$IMAGE@sha256:"* || ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::no registry digest for $IMAGE:$GITHUB_SHA after the push (RepoDigests gave '$ref')"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # subject-name is the image name with no tag. The storage record is a metadata feature that needs `artifact-metadata: write`,
+      # a permission this workflow does not ask for, so it is off.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Write the reference and the verify command
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          {
+            echo '### Machine agent image'
+            echo
+            echo "Reference: \`$IMAGE@$DIGEST\`"
+            echo
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo
+            echo 'Verify it from any computer with `gh`, then pull it by that reference:'
+            echo
+            echo "    gh attestation verify oci://$IMAGE@$DIGEST --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/agent-image.yaml"
+          } >> "$GITHUB_STEP_SUMMARY"
