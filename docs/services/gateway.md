@@ -202,16 +202,27 @@ forgot to declare one.
 | `billing-balance` | `GET` | `/billing/organizations/{id}/balance` | `billing:8080` | 15 s | — |
 | `usage-summary` | `GET` | `/usage/organizations/{id}/summary` | `usage:8080` | 15 s | — |
 | `deployments` | `GET` | `/organizations/{organization}/deployments`, `.../deployments/{name}` | `deployment:8080` | 15 s | — |
+| `deployment-reads` | `GET` | `/organizations/{organization}/deployments/{name}/events`, `/organizations/{organization}/offers` | `deployment:8080` | 15 s | — |
+| `deployment-launch` | `POST` | `/organizations/{organization}/deployments/launch` | `deployment:8080` | 25 s | — |
+| `deployment-actions` | `POST` | `/organizations/{organization}/deployments/{name}/{action}`, where `action` is `cancel`, `stop`, `resume` or `end` | `deployment:8080` | 15 s | — |
 | `usage-deployment` | `GET` | `/usage/organizations/{organization}/deployments/{name}/requests`, `.../requests/{requestId}`, `.../window` | `usage:8080` | 30 s | — |
 | `inference` | any | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` | `inference:8080` | 660 s | `max-concurrent` 64, `upload-share` 8, breaker `inference` |
 | `batch` | `GET`, `POST`, `DELETE` | `/v1/files`, `/v1/files/{id}`, `/v1/files/{id}/content`, `/v1/batches`, `/v1/batches/{id}`, `/v1/batches/{id}/cancel` | `batch:8080` | 60 s | `max-concurrent` 16, `upload-share` 4, breaker `batch` |
 
 Only the paths and methods in this table have a route. The operator's calls on deployment-service (create,
-connect or replace the engine, stop, end), the listing and creation of accounts, the credential check and the
-lookup of a key by its hash have none, and so no way in from outside. The two `/v1` routes also carry
+connect or replace the engine, and the two DELETEs that stop the engine and end a deployment), the listing and
+creation of accounts, the credential check and the lookup of a key by its hash have none, and so no way in from
+outside. The two `/v1` routes also carry
 `RemoveRequestHeader=Authorization`: the API key never travels further than the gateway, which sends the identity
 headers instead. A client reads the same routes in the [API reference](../api/reference.md#all-routes); the
 settings behind this page are in the [configuration reference](../operations/configuration.md#gateway-service).
+
+The three `deployment-` routes carry what a member does with a deployment: the offers and the events, the launch and
+the four verbs. Like `deployments`, they take an account's token and no API key. `deployment-launch` waits 25 s
+because deployment-service reads the model's facts from Hugging Face (two calls, up to 6 s each) before it writes
+anything. The gateway passes the `Idempotency-Key` header of a launch on untouched, and its flood brake counts these
+calls in the account's bucket as it counts any other. A word after the name that is none of the four verbs has no
+route and gets the gateway's own 404.
 
 The numbers on `inference` are chosen against the service behind it. 660 s covers inference's own 600 s
 non-streamed ceiling plus a margin for the response to start, and does not cut a streaming answer off.
