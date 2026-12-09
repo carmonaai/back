@@ -178,7 +178,7 @@ its id and never shows the key.
 The prices come from billing-service's `GET /billing/prices` and the arithmetic from the library's `Price`
 record — `Price.at` picks the row in effect, `Price.cost` does the rounding — so the number a customer reads is
 produced by the same code as the number in the ledger. If pricing cannot be reached, every cost comes back
-`null`: the customer still reads their tokens, and never a number the platform made up. One unpriced row makes
+`null`, except the groups of a deployment's own model (an id that starts with `org-`), which are 0 by rule: the customer still reads their tokens, and never a number the platform made up. One unpriced row makes
 its whole group's cost `null` rather than a partial sum, because a partial sum understates a bill.
 
 Each group also carries `reasoningTokens`: the part of its output tokens that engines reported as reasoning, summed
