@@ -13,7 +13,7 @@ they are today; the files win if they disagree.
 ## The `ci` workflow
 
 One job, `build`, on `ubuntu-latest` (Docker is preinstalled and Testcontainers needs a Linux runner), with a
-30-minute limit and `permissions: contents: read`: the workflow only ever reads. The comment at the top of the file
+60-minute limit and `permissions: contents: read`: the workflow only ever reads. The comment at the top of the file
 states what it is for: a broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it.
 `push` and `pull_request` both ignore changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt`, so a prose-only
 change does not spend the minutes of Testcontainers to prove that no Java changed. The job sets

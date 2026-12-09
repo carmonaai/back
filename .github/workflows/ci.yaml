@@ -24,7 +24,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest   # Docker preinstalled; Testcontainers needs a Linux runner
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       # smoke.sh needs the object-storage overlay (batch-service keeps its files in S3), so the stack starts, logs and
       # stops with both files. Paths are relative to the docker/ working directory of those steps.

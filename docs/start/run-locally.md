@@ -15,7 +15,7 @@ MinIO, Prometheus, Grafana and a script host. The only port open on your compute
 | Docker with Compose v2 | the stack, the engine build and the Testcontainers tests | the overlays use `!reset` and `!override`; the model overlay was checked on Compose 2.39.2 |
 | JDK 25 or newer, Maven | the jars | every `pom.xml` compiles with `--release 25`; CI uses Temurin 25 |
 | bash, curl, openssl, tar, patch, sha256sum, awk, sed, grep | the scripts and the commands below | on Windows, use Git Bash |
-| A network connection | Maven, Go modules and base images are downloaded | the first run is slow; CI gives the whole job 30 minutes |
+| A network connection | Maven, Go modules and base images are downloaded | the first run is slow; CI gives the whole job 60 minutes |
 
 Docker must be running before step 2: the integration tests start their own PostgreSQL containers.
 
