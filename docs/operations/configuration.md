@@ -187,6 +187,30 @@ Read [Deployment](../services/deployment.md).
 | Property | Env | Default | What it does |
 |---|---|---|---|
 | `carmona.deployment.sweep-every` | `DEPLOYMENT_SWEEP_EVERY` | `1m`; compose `5s` | The wait between two passes that end the deployments of closed organizations. At least 1 s. |
+| `carmona.deployment.pipeline.tick-every` | `CARMONA_DEPLOYMENT_PIPELINE_TICK_EVERY` | `5s` | How often the pipeline looks for a deployment that is due. At least 1 s. |
+| `carmona.deployment.pipeline.lease` | `CARMONA_DEPLOYMENT_PIPELINE_LEASE` | `3m` | How long a deployment that one worker has taken stays that worker's, so a crashed instance is replaced after this long. At least 2 m. |
+| `carmona.deployment.pipeline.watch-every` | `CARMONA_DEPLOYMENT_PIPELINE_WATCH_EVERY` | `30s` | The wait between two health reads of a serving deployment. At least 5 s. |
+| `carmona.deployment.pipeline.audit-every` | `CARMONA_DEPLOYMENT_PIPELINE_AUDIT_EVERY` | `5m` | How often every machine is asked what it runs, to stop an engine no deployment owns. At least 1 m. |
+| `carmona.deployment.pipeline.timeouts.requested` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_REQUESTED` | `2m` | How long a deployment may stay in `requested` before it fails. At least 10 s. |
+| `carmona.deployment.pipeline.timeouts.renting` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_RENTING` | `5m` | The same for `renting`. At least 10 s. |
+| `carmona.deployment.pipeline.timeouts.starting-engine` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_STARTING_ENGINE` | `10m` | The same for `starting_engine`. At least 10 s. |
+| `carmona.deployment.pipeline.timeouts.loading-model` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_LOADING_MODEL` | `15m` | The same for `loading_model`; a first start downloads the model here. At least 10 s. |
+| `carmona.deployment.pipeline.timeouts.checking` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_CHECKING` | `3m` | The same for `checking`. At least 10 s. |
+| `carmona.deployment.pipeline.timeouts.stopping` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_STOPPING` | `12m` | How long a stop may take before the deployment lands with its release still pending. At least 10 s. |
+| `carmona.deployment.launch.max-context` | `CARMONA_DEPLOYMENT_LAUNCH_MAX_CONTEXT` | `131072` | The largest context window, in tokens, a launch may ask for. At least 256; keep it at or under the registry's ceiling. |
+| `carmona.deployment.engine.image` | `CARMONA_DEPLOYMENT_ENGINE_IMAGE` | the pinned vLLM image of `docker/compose.gpu.yaml` | The engine image a launch runs, with its digest. Must end in `@sha256:` and 64 lower-case hex digits. |
+| `carmona.deployment.engine.seed-file` | `CARMONA_DEPLOYMENT_ENGINE_SEED_FILE` | `/run/secrets/engine_key_seed` | The secret file that engine keys are derived from. Not empty. |
+| `carmona.deployment.machines[n].id` | `CARMONA_DEPLOYMENT_MACHINES_0_ID` |  | The machine's name; its offer id is `own:<id>`. 1 to 32 characters of `a-z`, `0-9` and `-`, unique. No machines are configured by default, and at most 8. |
+| `carmona.deployment.machines[n].agent-url` | `CARMONA_DEPLOYMENT_MACHINES_0_AGENT_URL` |  | Where the machine agent answers: an `http` URL with a host and a port, and no path, query or user info. |
+| `carmona.deployment.machines[n].engine-url` | `CARMONA_DEPLOYMENT_MACHINES_0_ENGINE_URL` |  | What the registry gets as the engine's address: the same shape. |
+| `carmona.deployment.machines[n].agent-key-file` | `CARMONA_DEPLOYMENT_MACHINES_0_AGENT_KEY_FILE` | `/run/secrets/agent_key` | The secret file with the agent's key. Not empty. |
+| `carmona.deployment.machines[n].gpu-name` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_NAME` |  | The name shown in the offer. Not empty. |
+| `carmona.deployment.machines[n].gpu-memory-gb` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_MEMORY_GB` |  | The card's nominal memory in GB. At least 1. |
+| `carmona.deployment.machines[n].gpu-count` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_COUNT` |  | The number of cards. At least 1. |
+| `carmona.deployment.machines[n].memory-fraction` | `CARMONA_DEPLOYMENT_MACHINES_0_MEMORY_FRACTION` |  | The share of the card's memory the engine may use. From 0.10 to 0.98. |
+| `carmona.deployment.machines[n].price-per-hour-micro-brl` | `CARMONA_DEPLOYMENT_MACHINES_0_PRICE_PER_HOUR_MICRO_BRL` |  | The hourly price in millionths of a real. 0 or more. |
+| `carmona.deployment.machines[n].country` | `CARMONA_DEPLOYMENT_MACHINES_0_COUNTRY` |  | Shown in the offer. At most 128 characters. |
+| `carmona.deployment.machines[n].place` | `CARMONA_DEPLOYMENT_MACHINES_0_PLACE` |  | Shown in the offer. At most 128 characters. |
 
 ## Variables of the compose stack
 
