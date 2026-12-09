@@ -1,7 +1,7 @@
 # CI and shipping
 
-Two GitHub Actions workflows live in `back`. `ci` proves the code: it builds every module, starts the whole stack and
-runs the smoke test. `docs` builds this site and publishes it. This page says what each one does, step by step, what the
+Three GitHub Actions workflows live in `back`. `ci` proves the code: it builds every module, starts the whole stack and
+runs the smoke test. `docs` builds this site and publishes it. `agent-image` publishes the machine agent's image. This page says what each one does, step by step, what the
 credentials and repository settings are, and the order in which repositories have to be merged. It describes the files as
 they are today; the files win if they disagree.
 
@@ -9,6 +9,7 @@ they are today; the files win if they disagree.
 |---|---|---|---|
 | `ci` | `.github/workflows/ci.yaml` | every pull request, and every push to `main`, except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt` | builds, tests, starts the stack, runs `smoke.sh` |
 | `docs` | `.github/workflows/docs.yaml` | a push to `main` or a pull request that changes the docs, and a manual run | builds the site with `--strict` and checks it against the code; a push or a manual run deploys it to GitHub Pages, a pull request does not |
+| `agent-image` | `.github/workflows/agent-image.yaml` | a push to `main` that changes `machine-agent/**` or the workflow file, and a manual run on `main`; never a pull request | tests the machine agent, builds its image, pushes it to `ghcr.io` and attests it; [the runbook](own-machine.md#install-the-agent-on-the-machine) pulls it by digest |
 
 ## The `ci` workflow
 
@@ -83,13 +84,14 @@ fails naming the file when a copy differs or a spelling moved, so drift shows in
 The pages state numbers and names that the code owns: how many modules, services and alert rules there are, the API-key prefixes, the
 body caps, the rate limits, the `Retry-After` of a refusal, the names of the alerts. `check-docs.sh` reads each of them from the
 code (a yaml file, a Java constant, `.gitmodules`, the compose file, the rules file) and looks for it on the page that states it,
-never the other way round, so a change in the code that leaves a page behind fails here and not in a review. It checks five things:
+never the other way round, so a change in the code that leaves a page behind fails here and not in a review. It checks six things:
 
 1. every link of the form `.../blob/main/<path>` or `.../tree/main/<path>` that points into this repository finds its path in the checkout;
 2. every alert of `docker/prometheus/rules.yml` is a row and a heading of [Alerts](alerts.md), and every row names a rule;
 3. the counts (modules, services, libraries, compose services, alerts, groups, recording rules) are the ones the code has, on the pages that state them, in digits or in words;
 4. a short list of values that were wrong once, each read from the code and required on the row that states it: the key prefixes, the batch file retention, the two body caps of the gateway, its rate limits, the requests per minute and the calls in flight of each tier, and the `Retry-After` of its refusals;
-5. every page of `docs/` except `docs/internals/` is in the `nav` of `mkdocs.yml`.
+5. every page of `docs/` except `docs/internals/` is in the `nav` of `mkdocs.yml`;
+6. the image name that `agent-image.yaml` pushes, and its repository and workflow, are the ones [the runbook](own-machine.md#install-the-agent-on-the-machine) pulls and verifies.
 
 The modules are private. In the `ci` workflow they are checked out and everything runs. In the `docs` workflow they are not, so the script prints
 `modules not checked out: the checks that read module code are skipped` and runs the rest: the links outside `api/`, the alerts, the counts and the
@@ -160,6 +162,16 @@ with no second branch and no push.
 `mkdocs-git-revision-date-localized-plugin` to exact versions, so the site builds the same on a laptop and in CI. To check a
 change before you push it, install them and run the command CI runs, `mkdocs build --strict`, with the full git history present.
 
+## The `agent-image` workflow
+
+`agent-image.yaml` publishes the image of the machine agent (`machine-agent/`) on GitHub's container registry, so that a machine never needs this repository. [The runbook](own-machine.md#install-the-agent-on-the-machine) pulls it by digest and verifies it.
+
+- **Triggers.** A push to `main` that changes `machine-agent/**` or the workflow file, and `workflow_dispatch`, which the job refuses off `main`. Never a pull request: a fork must not publish.
+- **Permissions.** `contents: read`, `packages: write`, `id-token: write` and `attestations: write`. One run publishes at a time and none is cancelled.
+- **One job, `publish`,** with a 15-minute limit. In order: checkout without submodules; `docker build --target test machine-agent`, so no image comes from code that fails `go vet` or the race-detector tests; login to `ghcr.io` with the workflow's own `GITHUB_TOKEN` on standard input; the runtime image for `linux/amd64` with the labels `source`, `revision`, `title` and `description` (no `licenses`: the repository has no licence file); a push as `<owner>/machine-agent:<commit>` and `:main`, and never `latest`; the digest the registry holds (the job fails if there is none); build provenance for that digest, pushed to the registry; the reference and the verify command in the run's summary.
+- **No third-party code.** Plain `docker` and two actions of GitHub's own, `actions/checkout` and `actions/attest-build-provenance`, each pinned by full commit SHA with its version in a comment, because the workflow can write packages.
+- **One repository setting.** The first push creates the package `machine-agent` private, and nothing in the file can change that. An owner of the organization makes it public once, on the package's settings page, so that a machine pulls with no login. Until then a pull answers `denied`.
+
 ## The merge order
 
 Ordering across repositories is the one thing a green workflow cannot prove: each repository can pass on its own branch while
@@ -202,6 +214,7 @@ run's state, and the one long-lived secret is a read-only token.
 
 - [ci.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/ci.yaml): the whole `ci` workflow.
 - [docs.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/docs.yaml): the site build and its one setting.
+- [agent-image.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/agent-image.yaml): the agent's image, its attestation and its one setting.
 - [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 17 modules in dependency order, the order the reactor builds them in.
 - [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules): the 18 repositories the token must read.
 - [check-docs.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs.sh) and [check-docs-guards.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs-guards.sh): the docs check and the proof that it can fail.

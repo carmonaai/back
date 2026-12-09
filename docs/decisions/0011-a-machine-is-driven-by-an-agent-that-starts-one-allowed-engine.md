@@ -45,4 +45,5 @@ The agent has no timer that stops the engine when the backend goes quiet. Such a
 
 - [Run the stack on an own machine](../operations/own-machine.md) is the runbook: the command, the key, the stuck hold and the network.
 - Related: [ADR 0012](0012-a-launch-is-a-row-that-a-pull-job-drives.md), the pipeline that calls the agent, and [ADR 0002](0002-gpu-engines-only-simulator-for-dev-and-ci.md), which fixed that engines are GPU-only.
+- The agent's image is published by the workflow [`agent-image`](https://github.com/carmonaai/back/blob/main/.github/workflows/agent-image.yaml), tested and attested there, and a machine pulls it by digest ([CI](../operations/ci.md#the-agent-image-workflow)); no machine holds a copy of the repository.
 - Code: [compose.machine.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.machine.yaml) is the overlay that points a stack at a machine.

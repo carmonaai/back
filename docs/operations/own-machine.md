@@ -18,19 +18,52 @@ cd docker
 bash init-secrets.sh
 ```
 
-The script makes `secrets/agent_key` and `secrets/engine_key_seed` next to the two older files, and never overwrites a file that exists. Only `agent_key` goes to the machine. Copy it through a channel you trust, to a file that no other user of the machine can read, for example `/etc/carmona/agent_key`. `engine_key_seed` stays where it is: the backend derives the key of each engine from it.
+The script makes `secrets/agent_key` and `secrets/engine_key_seed` next to the two older files, and never overwrites a file that exists. Only `agent_key` goes to the machine. Copy it through a channel you trust; the next section says where it goes and who owns it. `engine_key_seed` stays where it is: the backend derives the key of each engine from it.
 
 ## Install the agent on the machine
 
-The agent is a container. From a checkout of this repository on the machine, build its image:
+The machine needs Docker and nothing of this repository: no checkout, no clone and no copy of the code goes there. The agent is one small public image that the workflow [`agent-image`](ci.md#the-agent-image-workflow) tests, builds and attests, and that GitHub's container registry (`ghcr.io`) holds. The machine pulls it by its digest.
+
+**1. Take the reference.** It is in the summary of the latest run of `agent-image` on `main` (the Actions tab of `back`), and on the package `machine-agent` of the organization. Always write it with its digest, `ghcr.io/carmonaai/machine-agent@sha256:<digest>`. The registry also shows the tags `main` and the commit, which are for reading: a tag can move, so never run one on a machine.
+
+**2. Verify it**, from any computer that has `gh` and is signed in to GitHub (`gh auth login`). The machine does not need `gh`:
 
 ```bash
-docker build -t carmona-machine-agent machine-agent
+gh attestation verify oci://ghcr.io/carmonaai/machine-agent@sha256:<digest> \
+  --repo carmonaai/back \
+  --signer-workflow carmonaai/back/.github/workflows/agent-image.yaml
 ```
 
-The image runs as a numeric user. Read the user with `docker image inspect --format '{{.Config.User}}' carmona-machine-agent`, and give the key file to that user with mode `0400`.
+The command exits 0 only when GitHub's signed record says that this digest was built from this repository by this workflow. Any other result means: do not run it.
 
-Then start it, with the machine's address on the private network in place of `192.0.2.10`:
+**3. Pull it on the machine**, by the same digest. The package is public, so the pull needs no login and no token on the machine:
+
+```bash
+AGENT_IMAGE=ghcr.io/carmonaai/machine-agent@sha256:<digest>
+docker pull "$AGENT_IMAGE"
+```
+
+A pull that answers `denied` means the package is still private. An owner of the organization makes it public once, in the package's settings ([the one setting](ci.md#the-agent-image-workflow)).
+
+**4. Put the key on the machine.** The image runs as a numeric user, which `docker image inspect --format '{{.Config.User}}' "$AGENT_IMAGE"` reads (`65532:65532`). There are two ways to place the file, and you need one.
+
+*You are root on the machine* (a rented machine is like this). The file belongs to the image's user, mode `0400`:
+
+```bash
+sudo install -d -m 0755 /etc/carmona
+sudo install -m 0400 -o 65532 -g 65532 agent_key /etc/carmona/agent_key
+KEY_FILE=/etc/carmona/agent_key
+```
+
+*You are not root.* The file belongs to you, mode `0400`, in a folder that only you can enter, and the container runs as you: the next step then adds `--user "$(id -u):$(id -g)"` before the image.
+
+```bash
+install -d -m 0700 "$HOME/.carmona"
+install -m 0400 agent_key "$HOME/.carmona/agent_key"
+KEY_FILE=$HOME/.carmona/agent_key
+```
+
+**5. Start it**, with the machine's address on the private network in place of `192.0.2.10`. `ENGINE_IMAGE` is the `image:` line of `docker/compose.gpu.yaml` with its `@sha256` digest: read it on the computer that runs the stack and paste it here, because the machine never has the file.
 
 ```bash
 ENGINE_IMAGE=<the image: line of docker/compose.gpu.yaml, with its @sha256 digest>
@@ -38,13 +71,13 @@ ENGINE_IMAGE=<the image: line of docker/compose.gpu.yaml, with its @sha256 diges
 docker run -d --name carmona-machine-agent --restart unless-stopped \
   -p 192.0.2.10:7870:7870 \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  -v /etc/carmona/agent_key:/run/secrets/agent_key:ro \
+  -v "$KEY_FILE":/run/secrets/agent_key:ro \
   -e AGENT_LISTEN=0.0.0.0:7870 \
   -e AGENT_ENGINE_BIND=192.0.2.10 \
   -e AGENT_ALLOWED_IMAGES="$ENGINE_IMAGE" \
   --group-add "$(getent group docker | cut -d: -f3)" \
-  --cap-drop ALL --read-only \
-  carmona-machine-agent
+  --cap-drop ALL --read-only --security-opt no-new-privileges \
+  "$AGENT_IMAGE"
 ```
 
 What each line does:
@@ -53,9 +86,9 @@ What each line does:
 - `AGENT_LISTEN=0.0.0.0:7870` is the address inside the container. The container sits on Docker's bridge network, where the machine's own address is not an interface, so the agent cannot listen on it. An empty host or `::` stops the agent at start.
 - `AGENT_ENGINE_BIND` is the host address the engine's port 8000 is published on. It is never `0.0.0.0`. Use the same address as above.
 - `AGENT_ALLOWED_IMAGES` is the one engine image the agent will start, written with its digest. It must be the same image as the setting `carmona.deployment.engine.image` of the stack, which defaults to the line of `docker/compose.gpu.yaml`.
-- The Docker socket is root on this machine. [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) says what limits the agent and what whoever holds `agent_key` can still do. Keep `--cap-drop ALL` and `--read-only` where your machine allows them. They have not been tried on every kind of machine.
+- The Docker socket is root on this machine. [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) says what limits the agent and what whoever holds `agent_key` can still do. Keep `--cap-drop ALL`, `--read-only` and `--security-opt no-new-privileges` where your machine allows them. They have not been tried on every kind of machine.
 
-Check the agent from the computer that runs the stack, so that you test the link too. The first call sends the key through a file on standard input, so that it never appears on a command line:
+**6. Check it** from the computer that runs the stack, so that you test the link too. The first call sends the key through a file on standard input, so that it never appears on a command line:
 
 ```bash
 curl -s -K - http://192.0.2.10:7870/v1/status <<< "header = \"Authorization: Bearer $(cat agent_key)\""
@@ -63,6 +96,12 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.0.2.10:7870/v1/status
 ```
 
 Run both from `docker/secrets/` on the computer that runs the stack, where `agent_key` is. The first answers `{"version":"1","images":[...],"engine":null}`: the allowed image and no engine. The second answers `401` with no body.
+
+**Update.** When a new digest is published, verify it as in step 2 and pull it on the machine. Then replace the container: `docker rm -f carmona-machine-agent`, and run step 5 again with the new `AGENT_IMAGE`. An engine that is running keeps running, because it is a container of its own that the new agent finds by its label. An image pull that is still running is lost.
+
+**Remove.** `docker rm -f carmona-machine-agent`, then delete the key file, and `docker image rm "$AGENT_IMAGE"` if the image is not wanted. An engine and the cache volume are removed as [the stuck hold](#free-a-hold-that-is-stuck) and [the cache volume](#watch-the-cache-volume) say.
+
+**Change the agent.** To try a change to the code of the agent, build it on your own computer with `docker build machine-agent`, and run its tests with `docker build --target test machine-agent`. Never build on a machine. A change reaches machines only through a merge to `main`, which publishes a new digest.
 
 ## Point the stack at the machine
 
