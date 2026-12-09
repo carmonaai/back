@@ -22,7 +22,11 @@ The records and the numbers built on them are described in [ADR 0007](../decisio
 
 - **Prompt and answer text.** No record holds the text of a request or an answer: a record has ids, the status and the moments the request reached. Storing text would reverse a recorded decision and needs a legal review first.
 - **Tracing.** There is no tracing library and no collector. The request id is the key that ties one request together across the logs.
-- **Cost per request.** The price of a model an organization registered itself is 0 per token (`Price`, ids that start with `org-`), and the backend knows no GPU price.
+- **Cost per request.** The price of a model an organization registered itself is 0 per token (`Price`, ids that start with `org-`), and no GPU hour is billed: the price of an own machine is a setting that the offer shows and nothing charges yet.
 - **More than one loaded model per deployment.** A deployment's name is its one model id ([ADR 0005](../decisions/0005-a-deployments-name-is-its-model-id.md)).
 - **Grouping deployments into a project.**
+- **A schedule or idle minutes for a launch.** A launch body that carries `schedule` or `idle` is a 400, and nothing stores either or starts or stops a deployment by the clock.
+- **A machine rented from a marketplace.** The backend reaches machines through one provider interface with one adapter, for a machine of the operator's own ([ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md)). A rented machine is one more adapter.
+- **More than one engine for a launch, and a choice of precision.** A launch runs one engine on one machine. It has no replica count and no precision, and the engine's settings are the platform's.
+- **Gated models and models that need code of their own.** A launch refuses them (`model_gated`, `model_needs_own_code`).
 - **A recording of real vLLM responses to test the simulator against.** [ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md) asks for it. No recorded fixtures exist; the vLLM engine on the GPU overlay is the ground truth.

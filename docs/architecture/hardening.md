@@ -143,6 +143,9 @@ Feign clients carry explicit timeouts, per dependency, in the service that owns 
 |---|---|---|---|
 | every service with a Feign client: `account`, `auth`, `usage`, `billing`, `batch`, `model`, `organization` (three clients), `deployment` (to `organization`) | each of its dependencies | 1000 ms | 3000 ms |
 | `deployment-service` | `model-service` | 1000 ms | 5000 ms |
+| `deployment-service` | Hugging Face (JDK client, a model's facts) | 3000 ms | 6 s for the whole exchange, no redirect, no retry; four checks at once; bodies cut at 2 MiB and 1 MiB |
+| `deployment-service` | the machine agent (JDK client) | 1000 ms | 3 s for the whole exchange, 1 s to ask whether it answers; no retry, no redirect |
+| `deployment-service` | an engine (JDK client; the watch and the checks before going live) | 3000 ms | health 3 s, the three reads of the check 5 s each, the first completion 60 s, each for the whole exchange; no retry; bodies cut at 64 KiB, the metrics at 2 MiB |
 | `gateway-service` | `auth` (WebClient, 32 connections; the JWKS fetch has 2) | 1000 ms | 2000 ms |
 | `inference-service` | engine (WebClient) | 1000 ms | 30 s to the first event (a per-model prefill allowance is optional), 30 s between events, 600 s for a non-streamed answer; a stream has no total cap |
 | `inference-service` | `model-service` (WebClient), the list of registered models | 1000 ms | 5 s a page, 30 s a whole read, 2 s for the first read at start |

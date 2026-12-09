@@ -123,13 +123,16 @@ a retry would replay tokens the client has — the stream carries the error and 
 
 | Hop | Connect | Read | Set in |
 |---|---|---|---|
-| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions` and `/v1/models` 660 s, files and batches 60 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
+| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions` and `/v1/models` 660 s, files and batches 60 s, a deployment launch 25 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
 | Feign clients (account, auth, usage, billing, batch, model, organization, deployment services) | 1000 ms | 3 s; 5 s for deployment → model | `spring.cloud.openfeign.client.config.<name>` |
 | gateway → auth (key lookup, JWKS) | 1000 ms | 2 s | `GatewayApplication` |
 | inference → model-service (registered models) | 1000 ms | 5 s a page, 30 s a whole read, 2 s for the first read | `ModelRosterSync` |
 | inference → engine, first event | 1000 ms | 30 s (`ttft-timeout`, global; per model if the entry sets one; an optional prefill allowance can raise it for a long prompt) | `Engine`, `InferenceProperties` |
 | inference → engine, whole non-streamed answer | — | 600 s (`response-timeout`, global; a model's own is at most this) | same |
 | inference → usage-service (usage relay) | 1000 ms | 5 s | `UsageReporter` |
+| deployment → Hugging Face (a model's facts) | 3 s | 6 s for the whole exchange; no redirect followed and no retry; four checks at once, the fifth is `503 model_facts_unavailable`; bodies cut at 2 MiB and 1 MiB | `ModelFacts` |
+| deployment → machine agent | 1 s | 3 s for the whole exchange, 1 s for the reachability read; no retry, no redirect, HTTP/1.1, the agent key as the only credential | `OwnMachineProvider` |
+| deployment → engine (watch and checks) | 3 s | health 3 s; the three reads of the check 5 s each; the first completion 60 s; each for the whole exchange, no retry; bodies cut at 64 KiB, the metrics at 2 MiB | `EngineProbe` |
 | gateway/inference → Valkey | 1 s | 1 s in the gateway, 500 ms in inference | `spring.data.redis` |
 
 The engine pool is its own `ConnectionProvider` with `maxConnections: 64`, a 1 s `pendingAcquireTimeout` and

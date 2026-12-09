@@ -58,7 +58,7 @@ has the names, and [the compose variables](configuration.md#variables-of-the-com
 
 ### Compose stops on a missing secret file
 
-`docker/secrets/internal_token` or `docker/secrets/model_key` does not exist. Run `bash init-secrets.sh` in `docker/`. It makes only
+A file of `docker/secrets/` does not exist: `internal_token` and `model_key`, or, with `compose.machine.yaml`, `engine_key_seed` and `agent_key`. Run `bash init-secrets.sh` in `docker/`. It makes only
 the missing file, and it does not overwrite a file that exists.
 
 ### The engine image is not found

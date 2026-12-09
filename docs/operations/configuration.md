@@ -71,8 +71,9 @@ Each route carries its own timeouts in its `metadata`. All routes connect in 100
 |---|---|---|---|
 | `inference` | 660 s | 64 | 8 |
 | `batch` | 60 s | 16 | 4 |
+| `deployment-launch` | 25 s | none | none |
 | `usage-deployment` | 30 s | none | none |
-| `auth`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `api-keys`, `billing-balance`, `usage-summary`, `deployments` | 15 s | none | none |
+| `auth`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `api-keys`, `billing-balance`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-actions` | 15 s | none | none |
 
 A call over `max-concurrent` is a 429 `gateway_busy` and never reaches the circuit breaker. `upload-share` is how many of those permits one organization may hold while its request body is still arriving.
 
@@ -203,7 +204,7 @@ Read [Deployment](../services/deployment.md).
 | `carmona.deployment.machines[n].id` | `CARMONA_DEPLOYMENT_MACHINES_0_ID` |  | The machine's name; its offer id is `own:<id>`. 1 to 32 characters of `a-z`, `0-9` and `-`, unique. No machines are configured by default, and at most 8. |
 | `carmona.deployment.machines[n].agent-url` | `CARMONA_DEPLOYMENT_MACHINES_0_AGENT_URL` |  | Where the machine agent answers: an `http` URL with a host and a port, and no path, query or user info. |
 | `carmona.deployment.machines[n].engine-url` | `CARMONA_DEPLOYMENT_MACHINES_0_ENGINE_URL` |  | What the registry gets as the engine's address: the same shape. |
-| `carmona.deployment.machines[n].agent-key-file` | `CARMONA_DEPLOYMENT_MACHINES_0_AGENT_KEY_FILE` | `/run/secrets/agent_key` | The secret file with the agent's key. Not empty. |
+| `carmona.deployment.machines[n].agent-key-file` | `CARMONA_DEPLOYMENT_MACHINES_0_AGENT_KEY_FILE` | `/run/secrets/agent_key` | The secret file with the agent's key: one line of 32 or more printable characters without spaces, a trailing newline trimmed. Not empty. It is read at start, and only when a machine is configured. |
 | `carmona.deployment.machines[n].gpu-name` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_NAME` |  | The name shown in the offer. Not empty. |
 | `carmona.deployment.machines[n].gpu-memory-gb` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_MEMORY_GB` |  | The card's nominal memory in GB. At least 1. |
 | `carmona.deployment.machines[n].gpu-count` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_COUNT` |  | The number of cards. At least 1. |
@@ -231,7 +232,7 @@ These are read by the compose files in `docker/`, not by a service. Secrets are 
 | `DB_NAME`, `DB_USER` | none | Database name and user, from `docker/.env`. See `docker/.env.example` for every name. |
 | `DB_PASSWORD`, `VALKEY_PASSWORD`, `JWT_PRIVATE_KEY`, `ENGINE_API_KEY`, `VLLM_API_KEY`, `GRAFANA_ADMIN_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY` | none | Secrets, set in the environment. |
 
-The two secret files, `internal_token` and `model_key`, are made by `docker/init-secrets.sh` and mounted from `docker/secrets/`.
+The four secret files, `internal_token`, `model_key`, `engine_key_seed` and `agent_key`, are made by `docker/init-secrets.sh` and mounted from `docker/secrets/`. The last two are mounted in deployment-service by `compose.machine.yaml` only.
 
 ## The production profile
 

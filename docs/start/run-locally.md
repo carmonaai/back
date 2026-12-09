@@ -83,7 +83,7 @@ GPU overlay reads, and `RESEND_API_KEY`. The file `.env` is ignored by git. [Scr
 says what each name is for. The `JWT_PRIVATE_KEY` must be the body of a PKCS#8 PEM on one line, which is what the
 `grep` and `tr` in the command leave.
 
-## 4. Make the two secret files
+## 4. Make the secret files
 
 ```bash
 bash init-secrets.sh
@@ -91,7 +91,8 @@ bash init-secrets.sh
 
 It creates `docker/secrets/internal_token` and `docker/secrets/model_key`, and never overwrites a file that exists.
 Compose mounts them as secrets and stops, naming the file, if one is missing. The internal token is the shared secret of
-the internal endpoints; the model key seals the engine keys that model-service stores.
+the internal endpoints; the model key seals the engine keys that model-service stores. The script also makes `engine_key_seed` and `agent_key`, which
+a stack with no machine does not mount: they are for a launch on an [own machine](../operations/own-machine.md).
 
 ## 5. Build the simulated engine
 

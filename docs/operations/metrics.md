@@ -44,6 +44,8 @@ Tags are listed as published. Timers have a `_bucket`, `_count` and `_sum` serie
 | `carmona_billing_debit_lag_seconds` | gauge | none | billing-service: how long the oldest sealed window has waited to be billed; 0 when none |
 | `carmona_billing_no_credit_organizations` | gauge | none | billing-service: organizations whose `no_credit` flag is set in Valkey now |
 | `carmona_gateway_rate_limit_refused_total` | counter | `route` | gateway-service: requests its rate limiter refused (Micrometer name `carmona.gateway.rate_limit.refused`) |
+| `carmona_deployment_pipeline_failures_total` | counter | `reason` (a failure word of the deployment, such as `engine_failed`, `starting_timeout`, `registry_refused`, `engine_lost` or `machine_lost`) | deployment-service: launched deployments that failed, counted once when the move to `stopping` is made. No alert rule reads it yet |
+| `carmona_deployment_pipeline_orphans_stopped_total` | counter | none | deployment-service: engines of the platform's shape that no deployment owned and the audit stopped. An engine that drains for several minutes can be counted again at the next audit. No alert rule reads it yet |
 
 Three of these need a sentence of their own.
 

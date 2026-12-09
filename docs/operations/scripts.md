@@ -11,8 +11,8 @@ compose stack is running. "CI" is the step of the [`ci` workflow](ci.md#the-ci-w
 
 | Script | Needs | What it does | CI |
 |---|---|---|---|
-| `init-secrets.sh` | bash | Makes `secrets/internal_token` and `secrets/model_key` when missing, each on its own. Never overwrites a file that exists. Run once before the first `up`. | step 9 |
-| `check-init-secrets.sh` | bash | Runs `init-secrets.sh` in a scratch folder and fails if either file is not made on its own, or if a second run changes one. | no |
+| `init-secrets.sh` | bash | Makes `secrets/internal_token`, `secrets/model_key`, `secrets/engine_key_seed` and `secrets/agent_key` when missing, each on its own. Never overwrites a file that exists. Run once before the first `up`. | step 9 |
+| `check-init-secrets.sh` | bash | Runs `init-secrets.sh` in a scratch folder and fails if a file is not made on its own, or if a second run changes one. | no |
 | `check-copies.sh` | bash, the modules | Fails, naming the file, when the copies of the internal-secret guard or a name that two or more services spell alike have drifted. Reads source only. | step 3 |
 | `check-copies-guards.sh` | bash, the modules | Breaks one thing at a time in a scratch copy of `api/*/src` and shows that each check of `check-copies.sh` fails. | step 3 |
 | `check-docs.sh [root]` | bash, the modules for the full run | Fails, naming the page or the file, when a link into this repository, an alert name, a count, a known value (key prefixes, batch retention, body caps, rate limits, tiers, `Retry-After`) or the nav of the docs no longer matches the code. Reads files only. `API_DIR` points it at another checkout of the modules. Without the modules it prints `modules not checked out: the checks that read module code are skipped` and runs the rest. | step 4, and the `docs` workflow without the modules |
@@ -104,7 +104,7 @@ images have no curl.
 | `grafana` | dashboards | `prometheus` |
 
 The gateway waits only for what its row lists. It has routes to `billing`, `usage` and `deployment` but does not wait for them, and it has no route to `model`. Eight of these hold the shared secret
-`internal_token`: account, organization, model, deployment, auth, billing, inference and tools. Only `model` holds `model_key`.
+`internal_token`: account, organization, model, deployment, auth, billing, inference and tools. Only `model` holds `model_key`. `compose.machine.yaml` adds `engine_key_seed` and `agent_key` to `deployment` alone.
 
 ## Environment variable names
 

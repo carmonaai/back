@@ -1,8 +1,8 @@
 # API reference: balance, usage and deployments
 
-What an organization has left, what it used, and how its deployments are doing. Every route here takes an
-access token, and any member of the organization may read: the role does not matter, and neither does the
-organization's status. A caller who is not a member gets 404, the same as for an organization that does not
+What an organization has left, what it used, and how its deployments are doing, and how it launches and stops them. Every route here takes an
+access token. Any member of the organization may read: the role does not matter, and neither does the
+organization's status. The five deployment actions are for an owner or an admin. A caller who is not a member gets 404, the same as for an organization that does not
 exist, and that 404 comes before the service's own checks of your parameters (a value out of range, a rule broken). A value that does not parse, or a missing `from` or `to` on the summary, is refused first, as a 400.
 
 The routes answer `application/problem+json` (see the [overview](index.md#errors)). Every 400 has the code `invalid_request`: a value out of range, a rule broken, a parameter that does not parse (a bad number or time in `limit`, `size`, `bucket`, `from` or `to`) and a parameter the route needs and did not get (`from` on requests and window, `bucket` on window). The one exception is a missing `from` or `to` on the summary route: that is a 400 with `title` and `status` and no `code`. A service behind the one you called that did not answer is a bare 503.
@@ -59,20 +59,21 @@ A day or hour with no usage is not listed. Requests that ended in `error` are le
 
 ## Deployments
 
-A deployment is a model that an organization runs on its own machines. Members read it here; the operator creates
-and ends it.
+A deployment is a model that an organization runs on a machine. Members read it. An owner or an admin launches, cancels, stops, resumes and ends it. How a launch becomes a running engine is in [Deployment service](../services/deployment.md) and [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md), and the machines are in [Run the stack on an own machine](../operations/own-machine.md) and [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md). The four actions answer 409 `deployment_not_managed` on a deployment the operator made.
 
 | Field | Meaning |
 |---|---|
 | `id`, `organizationId`, `name` | `name` is what the paths use |
 | `modelId` | What callers send as `model`: `org-<organization id>/<name>`, and it never changes |
-| `state` | `serving`, `stopped` or `ended`, since `stateSince` |
+| `state` | `requested`, `renting`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`, `stopped` or `ended`, since `stateSince`. A launch goes through the first five to `serving`. The operator's deployments are `serving`, `stopped` or `ended` |
+| `stateReason`, `stateReasonText` | Why the deployment failed, was cancelled, or was stopped or ended by the platform: a word and its fixed text, from the [table of reasons](#reasons). It stays after the landing. Null when there is none, and after a stop or end the customer asked for |
 | `createdAt` | When it was made |
-| `machines[]` | The computers rented for it, in the order the operator declared: `provider`, `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `place`. Any field but `provider` may be null |
+| `machines[]` | The machine of a launch, or the computers the operator declared, in that order: `provider`, `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `place`, `pricePerHourMicroBrl`. Any field but `provider` may be null. The price is 0 while the machine has none, null on the operator's |
 | `loadedModels[]` | What its engines ran, newest first, at most 100: `repository` and `revision` on Hugging Face, `connectedAt`, and `stoppedAt` (null while it serves) |
 | `declaredModel` | The Hugging Face repository the operator declared when it made the deployment, or null. A deployment that never connected has no `loadedModels` line; a client shows `loadedModels[0].repository`, else this, else `modelId` |
+| `spec` | What the owner asked at launch: `repository`, `revision` (the pinned commit), `offerId`, `contextTokens`, `slots`, `queue`, `weightsBytes` and `country`. Null on the operator's |
 
-The engine's address and key never appear.
+The engine's address and key never appear, and neither does a machine's address.
 
 ### GET /organizations/{org}/deployments
 
@@ -94,6 +95,111 @@ curl -s "$G/organizations/$ORG/deployments/$DEP" -H "Authorization: Bearer $TOKE
 ```
 
 200. 404 `deployment_not_found` for a name the organization does not have.
+
+### GET /organizations/{org}/offers
+
+200: the machines a deployment can run on, each with `id` (what `offerId` takes), `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `country`, `place`, `pricePerHourMicroBrl` (0 while there is no price) and `available`, which is false while a deployment holds the machine or when it did not answer within a second. It never carries a provider name or an address.
+
+### POST /organizations/{org}/deployments/launch
+
+Owner or admin. The header `Idempotency-Key` is required: 1 to 64 printable characters without a space, belonging to the organization.
+
+| Field | Rule |
+|---|---|
+| `name` | Required. 1 to 64 of `a-z`, `0-9`, `.`, `_`, `-`, from a letter or digit. A name is never used again, even after the deployment ended |
+| `repository` | Required. A Hugging Face repository, `owner/name` |
+| `revision` | A branch, tag or commit. Left out or empty, the head of `main`. The deployment keeps the commit it resolved to |
+| `offerId` | Required. One `id` of the offers |
+| `contextTokens` | Required. 256 up to the ceiling of the stack (131072 unless the operator changed it) |
+| `slots` | Required. Requests run at once, 1 to 64 |
+| `queue` | Requests held waiting, 0 to 64, 2 when left out. `slots` plus `queue` is at most 64 |
+
+A field the table does not name, such as a schedule, an idle time, a replica count or a precision, is a 400.
+
+```bash
+curl -s -X POST "$G/organizations/$ORG/deployments/launch" \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"chat","repository":"example-org/example-model","offerId":"'"$OFFER"'","contextTokens":8192,"slots":4}'
+```
+
+202: the deployment in the state `requested`, with `spec` filled and the header `Location: /organizations/{org}/deployments/{name}`. The same request again under the same key answers 200 with that header and the deployment as it is by then. Poll the deployment or its events until it is `serving` or `failed`.
+
+The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, model. For the model the service reads its size from Hugging Face (up to 12 seconds) and refuses one that does not fit the machine.
+
+### GET /organizations/{org}/deployments/{name}/events
+
+The steps of a deployment, oldest first. `after` is the last `seq` the client has (default 0, below 0 is a 400); `size` is the most to return (default 50, a larger one is taken as 100, below 1 is a 400).
+
+200: an array of `seq`, `happenedAt`, `run` (1 for the launch, plus one for each resume), `state`, `code` and `detail`. `code` is one of the [event codes](../services/deployment.md#events). `detail` is null, an id, a reason word or a flag name. The one free text is `engine_log`: the end of the log of an engine that failed before it served, 500 characters at most, with the key masked. 404 `deployment_not_found` for an unknown name.
+
+### POST /organizations/{org}/deployments/{name}/cancel, stop, resume and end
+
+Owner or admin, no body. 202 with the deployment when the call moved it, 200 when it was already there.
+
+| Action | Does | From | 200 when |
+|---|---|---|---|
+| `cancel` | Ends one that is being made, reason `cancelled` | `requested` to `checking` | `stopping` or `ended` for good |
+| `stop` | Stops the engine, frees the machine | `serving` | `stopping` or `stopped` |
+| `resume` | Rents the machine again, as a new run | `stopped` or `failed` | already live |
+| `end` | Ends it for good | any state but `ended` | `ended` |
+
+From any other state the answer is 409 `wrong_state`, except `stop` and `resume` of an `ended` deployment: 409 `deployment_ended`. The machine is stopped after the answer, so `stopping` lasts a while. `resume` also needs an active organization (409 `organization_not_active`), a free machine (409 `offer_unavailable`) and no release left from the last run (409 `release_pending`). `end` of a `stopped` or `failed` deployment goes straight to `ended`.
+
+### Errors of the deployment calls
+
+Each code has one fixed English text, never a word of a provider, an engine or an exception. A caller who is not a member gets the 404 first. No identity header is a 401 with no body.
+
+| Status | Code | Text |
+|---|---|---|
+| 400 | `invalid_request` | the request is invalid |
+| 403 | `manager_required` | only an owner or an admin of the organization can do this |
+| 404 | `deployment_not_found` | no deployment has this name |
+| 409 | `organization_not_active` | the organization is not active |
+| 409 | `deployment_name_taken` | the organization has a deployment with this name already: a name is not given again, also after the deployment ended |
+| 409 | `offer_unavailable` | the machine is not available now |
+| 409 | `wrong_state` | the deployment is not in a state where this can be done |
+| 409 | `release_pending` | the machine of the last run is still being released, try again later |
+| 409 | `deployment_managed` | the platform runs the engine of this deployment, so no engine can be connected to it |
+| 409 | `deployment_not_managed` | this deployment was made by the operator, so this can be done only by the operator |
+| 409 | `deployment_ended` | the deployment has ended for good |
+| 422 | `offer_unknown` | no machine is offered under this id |
+| 422 | `idempotency_conflict` | this idempotency key was used with another request |
+| 422 | `model_not_found` | the model repository was not found or is private |
+| 422 | `model_gated` | the model is gated, and gated models are not served yet |
+| 422 | `model_not_servable` | the model has no weights or no configuration that the engine can serve |
+| 422 | `model_needs_own_code` | the model needs code of its own, which the platform does not run |
+| 422 | `model_facts_incomplete` | the configuration of the model does not say enough to size it |
+| 422 | `context_too_large` | the context is larger than the model supports |
+| 422 | `model_does_not_fit` | the model does not fit the machine at this context |
+| 503 | `model_facts_unavailable` | the model information could not be read now, try again later |
+
+### Reasons
+
+`stateReason` is one of these words and `stateReasonText` its text. A client shows the text for a word it does not know: a reason can be added later.
+
+| Reason | Text |
+|---|---|
+| `offer_gone` | the machine is no longer offered |
+| `machine_busy` | the machine is in use by something else |
+| `machine_unreachable` | the machine did not answer |
+| `image_not_allowed` | the machine refused the engine image |
+| `engine_failed` | the engine failed to start |
+| `renting_timeout` | the machine took too long to be ready |
+| `starting_timeout` | the engine took too long to start |
+| `loading_timeout` | the model took too long to load |
+| `checking_timeout` | the checks before going live took too long |
+| `check_health` | the engine did not report healthy |
+| `check_models` | the engine does not serve the expected model |
+| `check_completion` | the engine did not answer a test request |
+| `check_metrics` | the engine does not publish the metrics the platform needs |
+| `registry_refused` | the platform could not register the engine |
+| `engine_lost` | the engine stopped answering while the deployment was live |
+| `machine_lost` | the machine stopped answering while the deployment was live |
+| `cancelled` | the deployment was cancelled |
+| `organization_closed` | the organization was closed |
+| `operator_ended` | the platform ended this deployment |
+| `operator_stopped` | the platform stopped this deployment |
 
 ## Requests of a deployment
 

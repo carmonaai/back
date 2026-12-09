@@ -140,7 +140,7 @@ with nowhere to send them.</figcaption>
 1. **`mvn -B verify` from the repository root** builds all 17 modules in dependency order, runs the unit tests and the
    Testcontainers integration tests, and leaves the jars the images package.
 2. **`docker compose -f compose.yaml -f compose.minio.yaml up -d --build --wait`** starts 18 containers and blocks until
-   every health check passes. `.env`, the two secret files and the simulated engine image must exist first.
+   every health check passes. `.env`, the secret files and the simulated engine image must exist first.
 3. **`bash smoke.sh`** drives the stack through the gateway end to end — accounts, sessions, organizations,
    API keys, inference on the simulated engine, usage, billing, the Batch API, erasure and a canary sweep.
 4. **`bash bench.sh`** runs the load check on the GPU stack: three tiers at once, 60 s, with goodput and
@@ -234,6 +234,7 @@ surface to the gateway, at the cost of having to be on the machine to look at a 
 - [Running it locally](running.md) — the GPU overlay, models, the daily GPU window, memory reality.
 - [Scripts, compose files and ports](scripts.md) — every script, file, profile, variable name and port.
 - [Troubleshooting](troubleshooting.md) — symptom, cause and fix.
+- [Run the stack on an own machine](own-machine.md): the agent, the keys, the offer, a stuck hold and the network of the engine.
 - [Observability](observability.md) — the SLIs, the dashboards and the gaps.
 - [Metrics reference](metrics.md) — every metric, its kind, tags and meaning.
 - [CI and shipping](ci.md) — the workflow, the module token and the merge order.
