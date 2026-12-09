@@ -328,7 +328,7 @@ is stored, and no route returns it again. An organization has at most 50 live ke
 | `name` | 1 to 64 characters |
 | `hint` | The last 4 characters of the key, to tell keys apart |
 | `key` | The secret. Only in the answer of create and rotate |
-| `createdAt`, `expiresAt`, `revokedAt` | ISO-8601 instants. `expiresAt` and `revokedAt` are null when the key never expires or is not revoked. The answer of create and rotate also carries `createdAt` and `expiresAt` |
+| `createdAt`, `expiresAt`, `revokedAt`, `lastUsedAt` | ISO-8601 instants. `expiresAt` and `revokedAt` are null when the key never expires or is not revoked; `lastUsedAt` is null when the key was never used, and moves at most once a minute. The answer of create and rotate also carries `createdAt` and `expiresAt` |
 
 ### POST /organizations/{org}/api-keys
 
@@ -354,7 +354,9 @@ Caller: any member. The organization's keys, oldest first, without the secret. A
 curl -s "$G/organizations/$ORG/api-keys" -H "Authorization: Bearer $TOKEN"
 ```
 
-200: an array of `{"id", "name", "hint", "createdAt", "expiresAt", "revokedAt"}`. 400 `invalid_page`.
+200: an array of `{"id", "name", "hint", "createdAt", "expiresAt", "revokedAt", "lastUsedAt"}`. 400 `invalid_page`.
+
+`lastUsedAt` is the last time a request with the key was checked by the gateway. The gateway checks a key against auth-service about once a minute, however many requests the key serves, so the value can be up to about a minute behind the last request and is never ahead of it. A request refused after the key was recognized (a suspended organization, no credit, the rate limit) still counts as use. A revoked key keeps its last value, and a rotated key's replacement starts at null.
 
 ### POST /organizations/{org}/api-keys/{id}/rotate
 

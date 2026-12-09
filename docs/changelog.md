@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-09, the last use of an API key
+
+The key list (`GET /organizations/{org}/api-keys`) answers `lastUsedAt` per key: the last time the gateway checked a request with the key, or null when the key was never used. auth-service stamps it in the key lookup, at most once a minute per key, and the gateway's 60 s cache of that lookup means the value is up to about a minute behind and never ahead. A failed stamp never fails the lookup. See [Console reference](api/reference-console.md), [Auth service](services/auth.md) and [Known gaps](reference/gaps.md).
+
 ## 2026-12-09, a body on the login 401
 
 `POST /auth/login` with a wrong password or an unknown email answers 401 with `{"detail":"wrong email or password","code":"invalid_credentials"}` (plus `title`, `status`, `instance`), the same bytes for every cause, an unverified account with a wrong password included. The 401 was empty before. The change is in the account service; the auth service relays the body, and it now calls its callees with Apache HttpClient 5 (`feign-hc5`), because the JDK client of Feign drops the body of a 401 to a POST. The 401 of `POST /auth/refresh` and the 401 of a missing internal token stay empty on purpose. See [the console reference](api/reference-console.md) and [the account service](services/account.md).
