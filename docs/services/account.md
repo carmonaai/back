@@ -124,7 +124,8 @@ Two details make the login path uninformative in the other direction too:
 - **An unknown email costs the same as a known one.** The service hashes against a `DUMMY_HASH` of
   `"carmona-timing-dummy"` when the lookup misses, so the response time does not reveal whether the address
   exists.
-- **Only a correct password learns that the email is unverified.** `POST /accounts/login` answers 401 for a
+- **Only a correct password learns that the email is unverified.** `POST /accounts/login` answers 401 `invalid_credentials`
+  ("wrong email or password", the same bytes for a wrong password and an unknown email) for a
   wrong password, and 403 with "verify your email first: follow the link we sent" and the code
   `email_not_verified` for a right password on an unverified account. The code lets the console offer a new link
   without matching the sentence.
@@ -252,7 +253,7 @@ gateway does not route them.
 | `PUT /accounts/{id}` | public, console session, self only | 200 with the new name, 400 `invalid_name`, or 403 for another id |
 | `GET /accounts/{id}/export` | public, console session, self only | 200 with the export |
 | `DELETE /accounts/{id}` | public, console session, self only | 204, or the 409 of organization-service |
-| `POST /accounts/login` | internal token, auth-service | 200, 401 for a wrong password, 403 `email_not_verified` while unverified |
+| `POST /accounts/login` | internal token, auth-service | 200, 401 `invalid_credentials` for a wrong password or unknown email, 403 `email_not_verified` while unverified |
 | `POST /accounts/provision` | internal token, the operator | 200 with the id, 400 for a refused request |
 | `POST /accounts/lookup` | internal token, organization-service | 200 with the id, 404 |
 | `GET /accounts` | internal token, nobody calls it | a page of accounts, size capped at 100 |

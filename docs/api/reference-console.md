@@ -69,7 +69,7 @@ curl -s -X POST "$G/auth/login" -H "Content-Type: application/json" \
 
 200 with `{"token": "..."}` and `Set-Cookie: __Host-carmona-rt=...` (`HttpOnly`, `Secure`, `SameSite=Strict`,
 `Path=/`), and `Cache-Control: no-store`. Send the token as `Authorization: Bearer <token>`; it is good for 15
-minutes. 401 for a wrong password or an unknown email (the same answer). 403 with `code` `email_not_verified` when the
+minutes. 401 with `code` `invalid_credentials` and detail "wrong email or password" for a wrong password or an unknown email (the same body, byte for byte). 403 with `code` `email_not_verified` when the
 password is right and the email is not verified yet; `POST /accounts/verify-email/resend` sends a new link.
 
 ### POST /auth/refresh
@@ -384,6 +384,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 |---|---|---|
 | 400 | `invalid_name`, `invalid_email`, `invalid_password`, `invalid_link` | Register, verify email, password reset, change my name |
 | 400 | `invalid_name`, `invalid_expires_at`, `invalid_page`, `invalid_request` | API keys |
+| 401 | `invalid_credentials` | Login |
 | 403 | `email_not_verified` | Login |
 | 403 | `manager_required` | API keys, Members |
 | 403 | `owner_required` | Close or rename an organization, Members |
