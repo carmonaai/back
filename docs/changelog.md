@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-09, the credit history
+
+A member reads the ledger of an organization newest first with `GET /billing/organizations/{id}/ledger`: top-ups, grants, adjustments, refunds, and token usage and machine hours summed per UTC day. Each row carries the balance just after it, a filter by `kind`, a range of at most 90 days back and a cursor over one snapshot, so a page never moves when an entry is written between two reads. Only a top-up shows its reference. The gateway takes it on a route of its own, `billing-ledger`, and a read the database cuts at 5 seconds is a 503 with the code `read_timeout`. See [the usage reference](api/reference-usage.md#get-billingorganizationsidledger), [the billing service](services/billing.md#the-credit-history) and the [route table](services/gateway.md#the-route-table).
+
 ## 2026-12-09, the requests of every deployment in one read
 
 `GET /usage/organizations/{org}/deployment-requests?from&to&bucket` answers, for any member of the organization, the request count and the series of every deployment that has a request in the range, by the window's parameter rules; the list of deployments needs one call where it needed two per row. The read is all or nothing: when it cannot be computed (over 1,500,000 request records or 60,000 rows of deployment and bucket, a cut statement, a failure) `items` is null and `notComputed` is `{"all": reason}`. A deployment with no request is not listed, and an ended one is while its records last. It has its own gateway route, takes one of the four read permits, and a new index `usage_event_organization_started` serves it. See [the API call](api/reference-usage.md#get-usageorganizationsorgdeployment-requests), [Metering reads](services/metering-reads.md) and [Gateway](services/gateway.md).

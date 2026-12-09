@@ -142,7 +142,7 @@ appears to pass behind a service rather than through it. The edge to deployment-
 | `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model`, `deployment_event` | `/organizations/{organization}/deployments/**` |
 | `model-service` | `models` | `model`, `model_clock` | none: four internal calls, no gateway route |
 | `usage-service` | `usage` | `usage_event` and `refused_request` (daily partitions, 90 days), `usage_window`, `usage_seal` | `/usage/organizations/{id}/summary`, and `/usage/organizations/{organization}/deployments/{name}/requests` and `/window`, and `/usage/organizations/{organization}/deployment-requests` |
-| `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` | `/billing/organizations/{id}/balance` |
+| `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` | `/billing/organizations/{id}/balance`, `/billing/organizations/{id}/ledger` |
 | `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line` | `/v1/files/**`, `/v1/batches/**` |
 | `inference-service` | — | nothing durable; usage goes to a Valkey stream | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` |
 

@@ -73,7 +73,7 @@ Each route carries its own timeouts in its `metadata`. All routes connect in 100
 | `batch` | 60 s | 16 | 4 |
 | `deployment-launch` | 25 s | none | none |
 | `usage-deployment` | 30 s | none | none |
-| `auth`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `api-keys`, `billing-balance`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-actions` | 15 s | none | none |
+| `auth`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-actions` | 15 s | none | none |
 
 A call over `max-concurrent` is a 429 `gateway_busy` and never reaches the circuit breaker. `upload-share` is how many of those permits one organization may hold while its request body is still arriving.
 

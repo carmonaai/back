@@ -28,6 +28,46 @@ curl -s "$G/billing/organizations/$ORG/balance" -H "Authorization: Bearer $TOKEN
 `/v1` requests are refused while `amountMicroBrl + creditLimitMicroBrl` is 0 or less. Credit is added by the
 operator, not through the gateway.
 
+## GET /billing/organizations/{id}/ledger
+
+The credit history: what came in and what went out, newest first. Any member of the organization may read it.
+
+```bash
+curl -s "$G/billing/organizations/$ORG/ledger?from=2026-12-02T00:00:00Z&kind=token_usage&kind=machine_hours&size=25" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+| Query | Rule |
+|---|---|
+| `from` | Required. An instant, at most 90 days before the moment of the call, and before `to`. Included. An entry older than 90 days cannot be read through this route |
+| `to` | Optional. An instant, excluded. Empty, or later than now, means now |
+| `kind` | Repeat it to keep several: `top_up`, `grant`, `adjustment`, `refund`, `token_usage`, `machine_hours`. None keeps all. Any other value is a 400 |
+| `size` | Default 25. A value over 100 is taken as 100; below 1 is a 400 |
+| `cursor` | The `next` of the page before, unchanged. A text that is not one is a 400 |
+
+| Response field | Meaning |
+|---|---|
+| `rows` | The page, newest first (by `at`, then `id`) |
+| `next` | The cursor of the next page, or `null` on the last |
+| `from`, `to` | The range the read used |
+| `readAt` | The instant of the snapshot. Pages after the first read the same snapshot, so an entry written after the first page never appears in a later one |
+
+| Row field | Meaning |
+|---|---|
+| `id` | The id of the newest entry of the row, unique per row |
+| `at` | The time of that entry |
+| `kind` | `top_up`, `grant`, `adjustment`, `refund`, `token_usage` or `machine_hours` |
+| `day` | `yyyy-MM-dd` in UTC, for `token_usage` and `machine_hours` only, else `null` |
+| `amountMicroBrl` | The amount as stored: credit is positive, spend is negative. For a usage row, the sum of its entries |
+| `balanceAfterMicroBrl` | The balance of the whole ledger just after the newest entry of the row. A filter never changes it, and the newest row without a filter is the `amountMicroBrl` of the balance route |
+| `entries` | How many ledger entries the row sums, 1 for every kind but the two usage kinds |
+| `reference` | `top_up` only: the text stored with the top-up (the payment id and the operator tag). `null` for every other kind |
+| `deploymentId` | `machine_hours` only: the deployment the hours belong to. `null` for every other kind |
+
+A usage row is a sum. Token usage is one row per UTC day; machine hours are one row per UTC day and deployment. The two are never mixed, and a day cut by `from` or `to` sums only the entries inside the range. Every other kind is one entry per row. The label of a row is the console's to choose from `kind`; there is no description field. The rows are not a running chain: rows of different usage groups interleave in time, so `balanceAfterMicroBrl` holds per row, not from one row to the next.
+
+A request that needs more than 5 seconds of the database is a 503 with the code `read_timeout`; narrow `from`.
+
 ## GET /usage/organizations/{id}/summary
 
 What the organization used in a period, in groups.
@@ -336,7 +376,7 @@ curl -s "$G/usage/organizations/$ORG/deployment-requests?from=2026-12-08T00:00:0
 | 400 | `invalid_request` | A value out of range, a rule broken, or a parameter that is missing or does not parse (`limit`, `size`, `bucket`, `from`, `to`) on a usage or deployment read. Only a missing `from` or `to` on the summary is a 400 with no `code` |
 | 404 | `deployment_not_found` | One deployment |
 | 404 | `request_not_found` | One request |
-| 503 | `read_timeout` | The list of a deployment's requests and one request |
+| 503 | `read_timeout` | The list of a deployment's requests, one request and the credit history |
 | 503 | `server_busy` | The list, one request, the window and the deployment requests |
 
 A 404 for a caller who is not a member has no code.

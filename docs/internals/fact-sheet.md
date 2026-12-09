@@ -157,7 +157,7 @@ takes the better of two random replicas that have room, by the used fraction of 
   JOIN`, so an organization with ledger entries but no balance row is **loud instead of invisible**. Every
   10 minutes, and on demand at `GET /actuator/reconcile`. `docker/revenue-check.sh` exits non-zero when the
   books disagree.
-- Customer-facing `GET /billing/organizations/{id}/balance`; internal `POST /billing/grants` (idempotent by
+- Customer-facing `GET /billing/organizations/{id}/balance` and `.../ledger` (the credit history); internal `POST /billing/grants` (idempotent by
   `idempotencyKey`) and `GET /billing/prices`.
 - `Price` (record + `cost`) lives in the **library**, so both services use one arithmetic.
 
