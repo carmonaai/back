@@ -113,6 +113,11 @@ a version is not 1 to 64 characters of letters, digits, dot, underscore and hyph
 and an unverified email alike. It is a POST so the address travels in the body and not in a URL that access
 logs keep. organization-service uses it to add a member by email.
 
+`POST /accounts/lookup-many` answers the id, name and email of up to 100 accounts in one call, for the member list of
+organization-service. The ids travel in the body (`{"ids": [...]}`); an id that has no account is left out, a repeated id
+comes once, and the order is not promised. No ids is an empty list, and more than 100 is a 400 with the generic fixed text. It
+answers for verified and unverified accounts alike and never carries a password hash. It is internal-token only and not routed.
+
 ## Passwords
 
 `Argon2PasswordEncoder` is constructed as `(16, 32, 1, 19 * 1024, 2)` — a 16-byte salt, a 32-byte hash,
@@ -256,6 +261,7 @@ gateway does not route them.
 | `POST /accounts/login` | internal token, auth-service | 200, 401 `invalid_credentials` for a wrong password or unknown email, 403 `email_not_verified` while unverified |
 | `POST /accounts/provision` | internal token, the operator | 200 with the id, 400 for a refused request |
 | `POST /accounts/lookup` | internal token, organization-service | 200 with the id, 404 |
+| `POST /accounts/lookup-many` | internal token, organization-service | 200 with the id, name and email of the known ids, 400 over 100 ids |
 | `GET /accounts` | internal token, nobody calls it | a page of accounts, size capped at 100 |
 | `POST /accounts` | open internal, auth-service | 201, 202, 400 for invalid input, or 503 when mail fails |
 

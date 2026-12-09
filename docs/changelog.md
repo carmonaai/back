@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-09, names, e-mails and joined dates in the member list
+
+`GET /organizations/{id}/members` now answers, for every member, the `name`, `email` and `createdAt` (the joined date, UTC) next to the ids and role, and every member sees them for every other member. The names come from account-service in one batch call per page, `POST /accounts/lookup-many` (internal, at most 100 ids); when an account is gone or account-service cannot be asked the row stays and its `name` and `email` are null. Adding a member and changing a role still answer ids and role only. See [the API call](api/reference-console.md), [the organization service](services/organization.md), [the account service](services/account.md) and [Privacy by design](architecture/security.md#privacy-by-design-no-content-anywhere).
+
 ## 2026-12-09, the credit history
 
 A member reads the ledger of an organization newest first with `GET /billing/organizations/{id}/ledger`: top-ups, grants, adjustments, refunds, and token usage and machine hours summed per UTC day. Each row carries the balance just after it, a filter by `kind`, a range of at most 90 days back and a cursor over one snapshot, so a page never moves when an entry is written between two reads. Only a top-up shows its reference. The gateway takes it on a route of its own, `billing-ledger`, and a read the database cuts at 5 seconds is a 503 with the code `read_timeout`. See [the usage reference](api/reference-usage.md#get-billingorganizationsidledger), [the billing service](services/billing.md#the-credit-history) and the [route table](services/gateway.md#the-route-table).

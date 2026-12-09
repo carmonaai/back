@@ -153,6 +153,11 @@ The rule is that logs, metrics, events, error bodies and caches carry **ids and 
   because a message can quote input.
 - Nothing caches content: the only per-request cache is a keyed hash with a 60 s TTL.
 
+The one route that sends a person's name and e-mail to other people is the member list of an organization, and only to members of
+that same organization: every member sees the others' (a product decision, with no role rule). The names are read from
+account-service when the list is asked and are not stored or cached in organization-service, and the log of a failed read holds the
+exception class and the organization id only.
+
 That rule is not left to review. `docker/smoke.sh` sends a random `CANARY-$RANDOM$RANDOM` through a sync
 prompt, a streamed prompt, a malformed body, an over-context body and a query string, then greps every
 container's logs, a full `pg_dumpall`, the gateway's access log file and Valkey's append-only file for the
