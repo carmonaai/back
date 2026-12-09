@@ -1,0 +1,535 @@
+package main
+
+// The machine agent runs one engine container from an allow list (PLAN 3.6). This file holds the allow list.
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"log"
+	"maps"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+const keyEnv = "VLLM_API_KEY"
+
+// request is the body of PUT /v1/engine/{id}.
+type request struct {
+	Image string            `json:"image"`
+	Args  []string          `json:"args"`
+	Env   map[string]string `json:"env"`
+}
+
+// refusal is what validate answers when it says no: the HTTP status, the code, and the first offending flag or env name.
+type refusal struct {
+	status int
+	code   string
+	flag   string
+}
+
+var (
+	idRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	repoRe = regexp.MustCompile(`^\w[\w.-]*/\w[\w.-]*$`)
+	revRe  = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	nameRe = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,128}$`)
+	keyRe  = regexp.MustCompile(`^[\x21-\x7E]{16,256}$`)
+	intRe  = regexp.MustCompile(`^[1-9][0-9]{0,6}$`)
+	fracRe = regexp.MustCompile(`^0\.([0-9]{1,2})$`)
+)
+
+func validID(id string) bool { return idRe.MatchString(id) }
+
+// A flag of the table of PLAN 3.6: ok checks its value; a flag without ok takes none.
+type rule struct{ ok func(string) bool }
+
+func exactly(want string) func(string) bool { return func(v string) bool { return v == want } }
+func oneOf(want ...string) func(string) bool {
+	return func(v string) bool { return slices.Contains(want, v) }
+}
+func matches(re *regexp.Regexp) func(string) bool { return re.MatchString }
+func between(lo, hi int) func(string) bool {
+	return func(v string) bool {
+		n, err := strconv.Atoi(v)
+		return intRe.MatchString(v) && err == nil && n >= lo && n <= hi
+	}
+}
+
+// memory is 0.N or 0.NN from 0.10 to 0.98.
+func memory(v string) bool {
+	m := fracRe.FindStringSubmatch(v)
+	if m == nil {
+		return false
+	}
+	n, _ := strconv.Atoi(m[1])
+	if len(m[1]) == 1 {
+		n *= 10
+	}
+	return n >= 10 && n <= 98
+}
+
+var flags = map[string]rule{
+	"--revision":                     {matches(revRe)},
+	"--served-model-name":            {matches(nameRe)},
+	"--host":                         {exactly("0.0.0.0")},
+	"--port":                         {exactly("8000")},
+	"--max-model-len":                {between(256, 1048576)},
+	"--max-num-seqs":                 {between(1, 64)},
+	"--max-num-queued-reqs":          {between(1, 64)},
+	"--shutdown-timeout":             {exactly("600")},
+	"--kv-cache-dtype":               {oneOf("auto", "fp8")},
+	"--gpu-memory-utilization":       {memory},
+	"--scheduling-policy":            {exactly("priority")},
+	"--tool-call-parser":             {exactly("hermes")}, // a new parser is a new row here and in the recipe's map
+	"--tensor-parallel-size":         {between(2, 8)},
+	"--enable-prompt-tokens-details": {},
+	"--enable-per-request-metrics":   {},
+	"--enable-auto-tool-choice":      {},
+}
+
+var required = []string{"--revision", "--served-model-name", "--host", "--port"}
+
+// clean keeps the characters of [A-Za-z0-9_-] before the first "=", at most 40: the only text the agent ever puts in an
+// error about a request. A "--flag=value" token is named by the flag alone, never by its value.
+func clean(s string) string {
+	s, _, _ = strings.Cut(s, "=")
+	b := make([]byte, 0, 40)
+	for i := 0; i < len(s) && len(b) < 40; i++ {
+		if c := s[i]; c == '-' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+			b = append(b, c)
+		}
+	}
+	return string(b)
+}
+
+func notAllowed(name string) *refusal { return &refusal{422, "argument_not_allowed", clean(name)} }
+
+// validate is the allow list: a pure function, nil when the request may run. The order of the checks is the order of
+// PLAN 3.6 (image, env, args), so the first offender is the same every time.
+func validate(allowed []string, r request) *refusal {
+	if !slices.Contains(allowed, r.Image) {
+		return &refusal{422, "image_not_allowed", ""}
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Env)) {
+		if name != keyEnv {
+			return notAllowed(name)
+		}
+	}
+	if !keyRe.MatchString(r.Env[keyEnv]) {
+		return notAllowed(keyEnv)
+	}
+	a := r.Args
+	if len(a) == 0 || len(a[0]) > 200 || !repoRe.MatchString(a[0]) {
+		return notAllowed("repository")
+	}
+	seen := map[string]bool{}
+	last := "repository" // a stray value is named by the flag before it, never by itself
+	for i := 1; i < len(a); i++ {
+		t := a[i]
+		rl, known := flags[t]
+		if !known {
+			if strings.HasPrefix(t, "-") {
+				return notAllowed(t)
+			}
+			return notAllowed(last)
+		}
+		last = t
+		if seen[t] {
+			return notAllowed(t)
+		}
+		seen[t] = true
+		if rl.ok == nil {
+			continue
+		}
+		i++
+		if i >= len(a) || strings.HasPrefix(a[i], "-") || !rl.ok(a[i]) {
+			return notAllowed(t)
+		}
+	}
+	for _, f := range required {
+		if !seen[f] {
+			return notAllowed(f)
+		}
+	}
+	return nil
+}
+
+// ---- Docker and the one slot ----
+
+const (
+	phasePulling  = "PULLING"
+	phaseStarting = "STARTING"
+	phaseRunning  = "RUNNING"
+	phaseStopping = "STOPPING"
+	phaseExited   = "EXITED"
+	phaseFailed   = "FAILED"
+)
+
+// Spec is what the agent asks Docker to create. The Docker settings of PLAN 3.6 (all GPUs, shm 2 GiB, the cache volume,
+// the engine port published only on AGENT_ENGINE_BIND, stop timeout 660, no restart, no-new-privileges) belong to the
+// Docker client, never to the request.
+type Spec struct {
+	ID    string // the label carmona.engine
+	Name  string // carmona-engine-<id>
+	Body  string // the label carmona.body: sha-256 of the canonical request
+	Image string
+	Args  []string
+	Env   map[string]string
+}
+
+// Container is the one container that carries the label carmona.engine.
+type Container struct {
+	ID       string // the label carmona.engine
+	Body     string // the label carmona.body
+	State    string // Docker's State.Status: created, running, paused, restarting, removing, exited, dead
+	ExitCode int
+}
+
+// Docker is the part of the container runtime the agent uses; docker.go implements it over the unix socket. Any error
+// is a 503 docker_unavailable on a request and a FAILED engine in the background. Calls made for a request (Find, Logs)
+// must have a timeout of their own: the agent's lock is held around Find.
+type Docker interface {
+	// EnsureImage inspects the image and pulls it when it is missing; a pull that fails, also inside a 200 stream, is an error.
+	EnsureImage(ctx context.Context, image string) error
+	// Create makes the container (not started) with the labels of s.
+	Create(ctx context.Context, s Spec) error
+	Start(ctx context.Context, name string) error
+	// Find returns the container with the label carmona.engine in any state, or nil, nil.
+	Find(ctx context.Context) (*Container, error)
+	// Logs returns the last n lines of the container's log, demultiplexed, with the engine key replaced by ***.
+	Logs(ctx context.Context, name string, n int) ([]string, error)
+	// Stop stops the container with the engine's grace period; a container that is not running is not an error.
+	Stop(ctx context.Context, name string) error
+	// Remove removes the container, forced.
+	Remove(ctx context.Context, name string) error
+}
+
+func containerName(id string) string { return "carmona-engine-" + id }
+
+// record is the in-memory state of an engine that has no (running) container yet: a pull, a failure, or a stop.
+// Everything else is the container (found by its label), so a restart of the agent loses only a running pull.
+type record struct {
+	id, body string
+	phase    string // PULLING, STARTING or FAILED
+	err      string // the FAILED code
+	stopping bool
+	cancel   context.CancelFunc
+	done     chan struct{} // closed when the goroutine of run has returned
+}
+
+// Agent holds the one slot. ponytail: one mutex, also around the Docker lookup; a hung daemon blocks the handlers until
+// the client's timeout, which is fine for a machine that runs one engine.
+type Agent struct {
+	key    string
+	images []string
+	docker Docker
+	log    *log.Logger
+	mu     sync.Mutex
+	rec    *record
+}
+
+func newAgent(key string, images []string, d Docker, l *log.Logger) *Agent {
+	return &Agent{key: key, images: append([]string{}, images...), docker: d, log: l}
+}
+
+// engine is what is on the machine, or nil. The caller holds a.mu.
+type engine struct {
+	id, body, phase, errCode string
+	exit                     *int
+	container                bool
+}
+
+func (a *Agent) engine(ctx context.Context) (*engine, error) {
+	if r := a.rec; r != nil {
+		e := &engine{id: r.id, body: r.body, phase: r.phase, errCode: r.err}
+		if r.stopping {
+			e.phase = phaseStopping
+		}
+		return e, nil
+	}
+	c, err := a.docker.Find(ctx)
+	if c == nil || err != nil {
+		return nil, err
+	}
+	e := &engine{id: c.ID, body: c.Body, container: true}
+	switch c.State {
+	case "running", "paused", "restarting":
+		e.phase = phaseRunning
+	case "removing":
+		e.phase = phaseStopping
+	case "exited", "dead":
+		e.phase, e.exit = phaseExited, &c.ExitCode
+	default: // created, and anything unknown: no goroutine drives it, so it will never start
+		e.phase, e.errCode = phaseFailed, "engine_start_failed"
+	}
+	return e, nil
+}
+
+// ---- HTTP ----
+
+func (a *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || len(got) != len(a.key) || subtle.ConstantTimeCompare([]byte(got), []byte(a.key)) != 1 {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if r.URL.Path == "/v1/status" && r.Method == http.MethodGet {
+		a.status(w, r)
+		return
+	}
+	if id, ok := strings.CutPrefix(r.URL.Path, "/v1/engine/"); ok {
+		if !validID(id) {
+			reply(w, 400, refusal{code: "invalid_request"})
+			return
+		}
+		switch r.Method {
+		case http.MethodPut:
+			a.put(w, r, id)
+			return
+		case http.MethodGet:
+			a.get(w, r, id)
+			return
+		case http.MethodDelete:
+			a.del(w, r, id)
+			return
+		}
+	}
+	reply(w, 404, refusal{code: "not_found"})
+}
+
+type engineRef struct {
+	ID    string `json:"id"`
+	Phase string `json:"phase"`
+}
+
+// reply writes v as JSON; a refusal is written as the error body {"code":...} with the flag when there is one.
+func reply(w http.ResponseWriter, status int, v any) {
+	if f, ok := v.(refusal); ok {
+		v = struct {
+			Code string `json:"code"`
+			Flag string `json:"flag,omitempty"`
+		}{f.code, f.flag}
+	}
+	b, _ := json.Marshal(v)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	w.Write(append(b, '\n'))
+}
+
+// unavailable answers a Docker error. The text goes to the log with the keys replaced, never to the caller.
+func (a *Agent) unavailable(w http.ResponseWriter, route string, err error) {
+	a.log.Printf("%s: docker: %s", route, a.redact(err))
+	reply(w, 503, refusal{code: "docker_unavailable"})
+}
+
+func (a *Agent) redact(err error, secrets ...string) string {
+	s := err.Error()
+	for _, k := range append(secrets, a.key) {
+		if k != "" {
+			s = strings.ReplaceAll(s, k, "***")
+		}
+	}
+	return s
+}
+
+func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	e, err := a.engine(r.Context())
+	a.mu.Unlock()
+	if err != nil {
+		a.unavailable(w, "GET /v1/status", err)
+		return
+	}
+	out := struct {
+		Version string     `json:"version"`
+		Images  []string   `json:"images"`
+		Engine  *engineRef `json:"engine"`
+	}{"1", a.images, nil}
+	if e != nil {
+		out.Engine = &engineRef{e.id, e.phase}
+	}
+	reply(w, 200, out)
+}
+
+func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
+	a.mu.Lock()
+	e, err := a.engine(r.Context())
+	a.mu.Unlock()
+	if err != nil {
+		a.unavailable(w, "GET /v1/engine", err)
+		return
+	}
+	if e == nil || e.id != id {
+		reply(w, 404, refusal{code: "unknown_engine"})
+		return
+	}
+	lines := []string{}
+	if e.container {
+		if lines, err = a.docker.Logs(r.Context(), containerName(id), 40); err != nil {
+			a.unavailable(w, "GET /v1/engine", err)
+			return
+		}
+		lines = append([]string{}, lines[max(0, len(lines)-40):]...)
+	}
+	out := struct {
+		ID       string   `json:"id"`
+		Phase    string   `json:"phase"`
+		ExitCode *int     `json:"exitCode"`
+		Error    *string  `json:"error"`
+		Log      []string `json:"log"`
+	}{e.id, e.phase, e.exit, nil, lines}
+	if e.phase == phaseFailed && e.errCode != "" {
+		out.Error = &e.errCode
+	}
+	reply(w, 200, out)
+}
+
+func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {
+	var req request
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err != nil || dec.Decode(&req) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		reply(w, 400, refusal{code: "invalid_request"})
+		return
+	}
+	if f := validate(a.images, req); f != nil {
+		reply(w, f.status, *f)
+		return
+	}
+	body := req.hash()
+	// The check "no other engine" and the reservation of the slot are one step under one lock (PLAN 3.6).
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	e, err := a.engine(r.Context())
+	if err != nil {
+		a.unavailable(w, "PUT /v1/engine", err)
+		return
+	}
+	switch {
+	case e == nil:
+	case e.id != id || e.phase == phaseStopping:
+		reply(w, 409, refusal{code: "machine_busy"})
+		return
+	case e.body != body:
+		reply(w, 409, refusal{code: "engine_conflict"})
+		return
+	default:
+		reply(w, 200, engineRef{e.id, e.phase})
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	rec := &record{id: id, body: body, phase: phasePulling, cancel: cancel, done: make(chan struct{})}
+	a.rec = rec
+	go a.run(ctx, rec, req)
+	reply(w, 202, engineRef{id, phasePulling})
+}
+
+func (r request) hash() string {
+	b, _ := json.Marshal(r) // a struct and a map: the same request always gives the same bytes
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+
+func (a *Agent) del(w http.ResponseWriter, r *http.Request, id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	e, err := a.engine(r.Context())
+	if err != nil {
+		a.unavailable(w, "DELETE /v1/engine", err)
+		return
+	}
+	if e == nil || e.id != id {
+		reply(w, 200, struct{}{})
+		return
+	}
+	if a.rec == nil { // a container with no record: a record makes the slot busy while it is stopped
+		done := make(chan struct{})
+		close(done)
+		a.rec = &record{id: id, body: e.body, cancel: func() {}, done: done}
+	}
+	if rec := a.rec; !rec.stopping {
+		rec.stopping = true
+		rec.cancel()
+		go a.stop(rec)
+	}
+	reply(w, 202, engineRef{id, phaseStopping})
+}
+
+// ---- the background ----
+
+// run pulls, creates and starts. The create and the start look at the context again just before they call Docker, so a
+// DELETE that arrived meanwhile leaves no container that would load a model after the machine was released.
+func (a *Agent) run(ctx context.Context, r *record, req request) {
+	defer close(r.done)
+	fail := func(code, step string, err error) {
+		if ctx.Err() != nil { // cancelled: the DELETE owns the end
+			return
+		}
+		a.log.Printf("engine %s: %s: %s", r.id, step, a.redact(err, req.Env[keyEnv]))
+		a.mu.Lock()
+		r.phase, r.err = phaseFailed, code
+		a.mu.Unlock()
+	}
+	if err := a.docker.EnsureImage(ctx, req.Image); err != nil {
+		fail("image_pull_failed", "pull", err)
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	a.mu.Lock()
+	r.phase = phaseStarting
+	a.mu.Unlock()
+	name := containerName(r.id)
+	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: req.Args, Env: req.Env}); err != nil {
+		fail("engine_start_failed", "create", err)
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if err := a.docker.Start(ctx, name); err != nil {
+		fail("engine_start_failed", "start", err)
+		return
+	}
+	a.mu.Lock() // the container is the truth from here on
+	if a.rec == r && !r.stopping {
+		a.rec = nil
+	}
+	a.mu.Unlock()
+}
+
+// stop waits for the goroutine of run, then stops and removes whatever container exists; the record goes either way
+// (a container that could not be removed is reported by its own state and the backend asks again).
+func (a *Agent) stop(r *record) {
+	<-r.done
+	if err := a.remove(context.Background(), r.id); err != nil {
+		a.log.Printf("engine %s: stop: %s", r.id, a.redact(err))
+	}
+	a.mu.Lock()
+	if a.rec == r {
+		a.rec = nil
+	}
+	a.mu.Unlock()
+}
+
+func (a *Agent) remove(ctx context.Context, id string) error {
+	c, err := a.docker.Find(ctx)
+	if err != nil || c == nil || c.ID != id {
+		return err
+	}
+	name := containerName(id)
+	if err := a.docker.Stop(ctx, name); err != nil {
+		return err
+	}
+	return a.docker.Remove(ctx, name)
+}

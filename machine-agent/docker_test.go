@@ -1,0 +1,632 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"io"
+	"log"
+	"maps"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// The tests of the Docker client (docker.go) and of the configuration (main.go). The client talks to a fake daemon that
+// listens on a unix socket in a temp folder, so the real client, the real wire and the real agent are under test; nothing
+// needs a GPU or a real Docker. The tests of main.go live here because the task owns no second test file. All addresses are
+// from the documentation range 192.0.2.0/24.
+
+const (
+	daemonText  = "CANARY-DAEMON-TEXT"
+	imageDigest = "sha256:8a69ffad015f138d7170c4ddc429e230a3bc1c1719f67e14324749df200a4b90"
+	pullOK      = `{"status":"Pulling from vllm/vllm-openai","id":"v0.30.0"}` + "\n" + `{"status":"Status: Downloaded newer image"}` + "\n"
+	engineName  = "carmona-engine-e1"
+)
+
+type daemonCtr struct {
+	name, id string
+	labels   map[string]string
+	env      []string
+	state    string
+	exit     int
+	logs     []byte // the log, already framed
+}
+
+type fakeDaemon struct {
+	mu       sync.Mutex
+	socket   string
+	calls    []string // "METHOD /path?k=v&k2=v2", the query decoded and sorted
+	ctrs     map[string]*daemonCtr
+	hasImage bool
+	pull     string         // the body of the 200 answer to a pull
+	created  map[string]any // the body of the last create call
+	fail     int            // when set, every call answers with this status and daemonText
+}
+
+// frame is one frame of a container log: stream 1 is stdout, 2 is stderr, then the 8-byte header of the Docker API.
+func frame(stream byte, text string) []byte {
+	h := make([]byte, 8)
+	h[0] = stream
+	binary.BigEndian.PutUint32(h[4:], uint32(len(text)))
+	return append(h, text...)
+}
+
+func newDaemon(t *testing.T) *fakeDaemon {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "d") // short: a unix socket path is limited to about 100 characters
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &fakeDaemon{socket: filepath.Join(dir, "s"), ctrs: map[string]*daemonCtr{}, pull: pullOK}
+	l, err := net.Listen("unix", d.socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(d.serve)}
+	go srv.Serve(l)
+	t.Cleanup(func() { srv.Close(); os.RemoveAll(dir) })
+	return d
+}
+
+func say(w http.ResponseWriter, code int, text string) {
+	w.WriteHeader(code)
+	b, _ := json.Marshal(map[string]string{"message": text})
+	w.Write(b)
+}
+
+func (d *fakeDaemon) serve(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	line := r.Method + " " + r.URL.Path
+	if len(q) > 0 {
+		var parts []string
+		for _, k := range slices.Sorted(maps.Keys(q)) {
+			parts = append(parts, k+"="+q.Get(k))
+		}
+		line += "?" + strings.Join(parts, "&")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calls = append(d.calls, line)
+	if d.fail != 0 {
+		say(w, d.fail, daemonText)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/")
+	switch {
+	case r.Method == "GET" && strings.HasPrefix(path, "images/") && strings.HasSuffix(path, "/json"):
+		if d.hasImage {
+			io.WriteString(w, "{}")
+		} else {
+			say(w, 404, "No such image")
+		}
+	case r.Method == "POST" && path == "images/create":
+		w.WriteHeader(200) // a pull that fails says so inside this 200
+		io.WriteString(w, d.pull)
+		d.hasImage = !strings.Contains(d.pull, "errorDetail")
+	case r.Method == "POST" && path == "containers/create":
+		d.create(w, r, q.Get("name"))
+	case r.Method == "GET" && path == "containers/json":
+		d.list(w, q)
+	case strings.HasPrefix(path, "containers/"):
+		name, verb, _ := strings.Cut(strings.TrimPrefix(path, "containers/"), "/")
+		d.container(w, r, name, verb)
+	default:
+		say(w, 404, "page not found")
+	}
+}
+
+func (d *fakeDaemon) create(w http.ResponseWriter, r *http.Request, name string) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		say(w, 400, err.Error())
+		return
+	}
+	if _, dup := d.ctrs[name]; dup {
+		say(w, 409, "name in use")
+		return
+	}
+	c := &daemonCtr{name: name, id: "id-" + name, state: "created", labels: map[string]string{}}
+	for k, v := range body["Labels"].(map[string]any) {
+		c.labels[k] = v.(string)
+	}
+	for _, e := range body["Env"].([]any) {
+		c.env = append(c.env, e.(string))
+	}
+	d.ctrs[name], d.created = c, body
+	w.WriteHeader(201)
+	json.NewEncoder(w).Encode(map[string]any{"Id": c.id, "Warnings": []string{}})
+}
+
+func (d *fakeDaemon) list(w http.ResponseWriter, q url.Values) {
+	var f struct{ Label []string }
+	json.Unmarshal([]byte(q.Get("filters")), &f)
+	out := []map[string]any{}
+	for _, name := range slices.Sorted(maps.Keys(d.ctrs)) {
+		c := d.ctrs[name]
+		ok := q.Get("all") == "1" || c.state == "running"
+		for _, l := range f.Label {
+			_, has := c.labels[l]
+			ok = ok && has
+		}
+		if ok {
+			out = append(out, map[string]any{"Id": c.id, "Names": []string{"/" + c.name}, "Labels": c.labels, "State": c.state})
+		}
+	}
+	json.NewEncoder(w).Encode(out)
+}
+
+func (d *fakeDaemon) container(w http.ResponseWriter, r *http.Request, name, verb string) {
+	var c *daemonCtr
+	for _, x := range d.ctrs {
+		if x.name == name || x.id == name {
+			c = x
+		}
+	}
+	if c == nil {
+		say(w, 404, "No such container: "+name)
+		return
+	}
+	switch {
+	case r.Method == "GET" && verb == "json":
+		json.NewEncoder(w).Encode(map[string]any{"Id": c.id, "Name": "/" + c.name,
+			"State":  map[string]any{"Status": c.state, "ExitCode": c.exit},
+			"Config": map[string]any{"Labels": c.labels, "Env": c.env}})
+	case r.Method == "GET" && verb == "logs":
+		w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")
+		w.WriteHeader(200)
+		for b := c.logs; len(b) > 0; { // three bytes at a time: headers and payloads are cut in the middle
+			n := min(3, len(b))
+			w.Write(b[:n])
+			w.(http.Flusher).Flush()
+			b = b[n:]
+			time.Sleep(time.Millisecond)
+		}
+	case r.Method == "POST" && verb == "start":
+		if c.state == "running" {
+			w.WriteHeader(304)
+			return
+		}
+		c.state = "running"
+		w.WriteHeader(204)
+	case r.Method == "POST" && verb == "stop":
+		if c.state != "running" {
+			w.WriteHeader(304)
+			return
+		}
+		c.state, c.exit = "exited", 137
+		w.WriteHeader(204)
+	case r.Method == "DELETE" && verb == "":
+		delete(d.ctrs, c.name)
+		w.WriteHeader(204)
+	default:
+		say(w, 404, "page not found")
+	}
+}
+
+func (d *fakeDaemon) add(c *daemonCtr) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c.labels == nil {
+		c.labels = map[string]string{}
+	}
+	d.ctrs[c.name] = c
+}
+
+// seen lists the calls that start with one of the prefixes, in order ("" lists them all).
+func (d *fakeDaemon) seen(prefixes ...string) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []string
+	for _, c := range d.calls {
+		for _, p := range prefixes {
+			if strings.HasPrefix(c, p) {
+				out = append(out, c)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// with changes the daemon between calls: the handlers read these fields under the same lock.
+func (d *fakeDaemon) with(f func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	f()
+}
+
+func (d *fakeDaemon) createdBody() map[string]any {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.created
+}
+
+func daemonClient(d *fakeDaemon) *dockerClient {
+	return newDocker(d.socket, "192.0.2.10", "carmona-hf-cache")
+}
+
+func agentOver(d *fakeDaemon) *Agent {
+	return newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(io.Discard, "", 0))
+}
+
+// runEngine asks the agent for the engine e1 over the real client and waits until it runs.
+func runEngine(t *testing.T, d *fakeDaemon) *Agent {
+	t.Helper()
+	a := agentOver(d)
+	if code, body := putEngine(a, "e1", goodArgs()); code != 202 {
+		t.Fatalf("PUT: got %d %s, want 202", code, body)
+	}
+	waitPhase(t, a, "e1", "RUNNING")
+	return a
+}
+
+// sameJSON compares got with a JSON literal, whatever the order of the keys.
+func sameJSON(t *testing.T, what string, got any, want string) {
+	t.Helper()
+	var w any
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatalf("%s: bad literal: %v", what, err)
+	}
+	g, _ := json.Marshal(got)
+	wb, _ := json.Marshal(w)
+	if !bytes.Equal(g, wb) {
+		t.Errorf("%s: got %s, want %s", what, g, wb)
+	}
+}
+
+func sameLines(t *testing.T, what string, got, want []string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("%s:\n got  %q\n want %q", what, got, want)
+	}
+}
+
+func TestFramedLogIsDemultiplexed(t *testing.T) {
+	d := newDaemon(t)
+	var stream []byte
+	for _, f := range [][]byte{frame(1, "out one\n"), frame(2, "err one\r\n"), frame(1, "hel"), frame(2, "err two\n"),
+		frame(1, "lo\n"), frame(1, "no newline at the end")} {
+		stream = append(stream, f...)
+	}
+	d.add(&daemonCtr{name: engineName, id: "id-1", state: "running", logs: stream})
+	got, err := daemonClient(d).Logs(context.Background(), engineName, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a line split over two frames is one line; the lines come in the order they were completed
+	sameLines(t, "lines", got, []string{"out one", "err one", "err two", "hello", "no newline at the end"})
+	sameLines(t, "logs call", d.seen("GET /containers/"+engineName+"/logs"),
+		[]string{"GET /containers/" + engineName + "/logs?stderr=1&stdout=1&tail=40"})
+}
+
+func TestKeyIsReplacedInTheLog(t *testing.T) {
+	const secret = "SECRETKEY-012345678901234567890123456789"
+	d := newDaemon(t)
+	var stream []byte
+	for _, f := range [][]byte{frame(1, "api key "+secret+" loaded\n"), frame(2, "again "+secret[:20]), frame(2, secret[20:]+" split\n")} {
+		stream = append(stream, f...)
+	}
+	d.add(&daemonCtr{name: engineName, id: "id-1", state: "running", env: []string{"PATH=/bin", "VLLM_API_KEY=" + secret}, logs: stream})
+	got, err := daemonClient(d).Logs(context.Background(), engineName, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameLines(t, "lines", got, []string{"api key *** loaded", "again *** split"})
+}
+
+func TestCreateBodyHasGpuAndShmAndStopTimeoutAndLabels(t *testing.T) {
+	d := newDaemon(t)
+	err := daemonClient(d).Create(context.Background(), Spec{ID: "e1", Name: engineName, Body: "abc123", Image: testImage,
+		Args: goodArgs(), Env: map[string]string{keyEnv: testKey}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameLines(t, "create call", d.seen("POST /containers/create"), []string{"POST /containers/create?name=" + engineName})
+	body := d.createdBody()
+	hc := body["HostConfig"].(map[string]any)
+	// the field sets are closed: nothing the plan does not name (a bind, privileged, host networking) can be added unseen
+	sameJSON(t, "top-level fields", slices.Sorted(maps.Keys(body)), `["Cmd","Env","ExposedPorts","HostConfig","Image","Labels","StopTimeout"]`)
+	sameJSON(t, "HostConfig fields", slices.Sorted(maps.Keys(hc)), `["DeviceRequests","Mounts","PortBindings","RestartPolicy","SecurityOpt","ShmSize"]`)
+	sameJSON(t, "DeviceRequests", hc["DeviceRequests"], `[{"Driver":"nvidia","Count":-1,"Capabilities":[["gpu"]]}]`)
+	sameJSON(t, "ShmSize", hc["ShmSize"], `2147483648`)
+	sameJSON(t, "Mounts", hc["Mounts"], `[{"Type":"volume","Source":"carmona-hf-cache","Target":"/root/.cache/huggingface"}]`)
+	sameJSON(t, "PortBindings", hc["PortBindings"], `{"8000/tcp":[{"HostIp":"192.0.2.10","HostPort":"8000"}]}`)
+	sameJSON(t, "RestartPolicy", hc["RestartPolicy"], `{"Name":"no"}`)
+	sameJSON(t, "SecurityOpt", hc["SecurityOpt"], `["no-new-privileges"]`)
+	sameJSON(t, "StopTimeout", body["StopTimeout"], `660`)
+	sameJSON(t, "Labels", body["Labels"], `{"carmona.engine":"e1","carmona.body":"abc123"}`)
+	sameJSON(t, "ExposedPorts", body["ExposedPorts"], `{"8000/tcp":{}}`)
+	sameJSON(t, "Image", body["Image"], `"`+testImage+`"`)
+	args, _ := json.Marshal(goodArgs())
+	sameJSON(t, "Cmd", body["Cmd"], string(args))
+}
+
+func TestKeyIsInTheEnvOfTheCreateCallAndInNoArgument(t *testing.T) {
+	d := newDaemon(t)
+	runEngine(t, d)
+	body := d.createdBody()
+	sameJSON(t, "Env", body["Env"], `["VLLM_API_KEY=`+testKey+`"]`)
+	cmd, _ := json.Marshal(body["Cmd"])
+	if strings.Contains(string(cmd), testKey) {
+		t.Errorf("the key is in the arguments: %s", cmd)
+	}
+	for _, c := range d.seen("") {
+		if strings.Contains(c, testKey) {
+			t.Errorf("the key is in a request line: %q", c)
+		}
+	}
+}
+
+func TestMissingImageIsPulledThenCreated(t *testing.T) {
+	steps := []string{"GET /images/", "POST /images/", "POST /containers/"}
+	t.Run("missing", func(t *testing.T) {
+		d := newDaemon(t)
+		runEngine(t, d)
+		sameLines(t, "calls", d.seen(steps...), []string{
+			"GET /images/" + testImage + "/json",
+			"POST /images/create?fromImage=vllm/vllm-openai&tag=" + imageDigest,
+			"POST /containers/create?name=" + engineName,
+			"POST /containers/" + engineName + "/start",
+		})
+	})
+	t.Run("present", func(t *testing.T) {
+		d := newDaemon(t)
+		d.with(func() { d.hasImage = true })
+		runEngine(t, d)
+		sameLines(t, "calls", d.seen(steps...), []string{
+			"GET /images/" + testImage + "/json",
+			"POST /containers/create?name=" + engineName,
+			"POST /containers/" + engineName + "/start",
+		})
+	})
+}
+
+func TestFailedPullInsideA200IsFailedImagePullFailed(t *testing.T) {
+	d := newDaemon(t)
+	d.with(func() {
+		d.pull = `{"status":"Pulling from vllm/vllm-openai"}` + "\n" + `{"errorDetail":{"message":"manifest unknown"},"error":"manifest unknown"}` + "\n"
+	})
+	if err := daemonClient(d).EnsureImage(context.Background(), testImage); err == nil {
+		t.Error("a pull that failed inside the 200 stream was taken for a success")
+	}
+	a := agentOver(d)
+	if code, body := putEngine(a, "e1", goodArgs()); code != 202 {
+		t.Fatalf("PUT: got %d %s, want 202", code, body)
+	}
+	waitPhase(t, a, "e1", "FAILED")
+	if _, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey); !strings.Contains(body, `"error":"image_pull_failed"`) {
+		t.Errorf("the failed pull is not reported as image_pull_failed: %s", body)
+	}
+	if got := d.seen("POST /containers/"); len(got) != 0 {
+		t.Errorf("a container was made after a failed pull: %q", got)
+	}
+}
+
+func TestDaemonErrorIs503DockerUnavailable(t *testing.T) {
+	d := newDaemon(t)
+	d.with(func() { d.fail = 500 })
+	wantNo := func(what string, a *Agent) {
+		t.Helper()
+		code, body := callAgent(a, "GET", "/v1/status", "", agentKey)
+		wantCall(t, what, code, body, 503, `{"code":"docker_unavailable"}`) // and so not a word of the daemon's text
+	}
+	wantNo("the daemon answers 500", agentOver(d))
+	gone := newDocker(filepath.Join(t.TempDir(), "no-such-socket"), "192.0.2.10", "carmona-hf-cache")
+	wantNo("no daemon at all", newAgent(agentKey, []string{testImage}, gone, log.New(io.Discard, "", 0)))
+}
+
+func TestStopThenRemove(t *testing.T) {
+	t.Run("client", func(t *testing.T) {
+		d := newDaemon(t)
+		d.add(&daemonCtr{name: engineName, id: "id-1", state: "running"})
+		c, ctx := daemonClient(d), context.Background()
+		if err := c.Stop(ctx, engineName); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Remove(ctx, engineName); err != nil {
+			t.Fatal(err)
+		}
+		sameLines(t, "calls", d.seen("POST /containers/"+engineName+"/stop", "DELETE"),
+			[]string{"POST /containers/" + engineName + "/stop?t=660", "DELETE /containers/" + engineName + "?force=1"})
+		// the goal state is "not running" and "gone": a container that already is, is not an error
+		if err := c.Stop(ctx, engineName); err != nil {
+			t.Errorf("stop of an absent container: %v", err)
+		}
+		if err := c.Remove(ctx, engineName); err != nil {
+			t.Errorf("remove of an absent container: %v", err)
+		}
+		d.add(&daemonCtr{name: engineName, id: "id-2", state: "exited"})
+		if err := c.Stop(ctx, engineName); err != nil {
+			t.Errorf("stop of a stopped container: %v", err)
+		}
+		d.with(func() { d.fail = 500 })
+		if c.Stop(ctx, engineName) == nil || c.Remove(ctx, engineName) == nil {
+			t.Error("a daemon error was taken for a success")
+		}
+	})
+	t.Run("delete over the agent", func(t *testing.T) {
+		d := newDaemon(t)
+		a := runEngine(t, d)
+		if code, body := callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey); code != 202 {
+			t.Fatalf("DELETE: got %d %s, want 202", code, body)
+		}
+		waitGone(t, a, "e1")
+		sameLines(t, "calls", d.seen("POST /containers/"+engineName+"/stop", "DELETE"),
+			[]string{"POST /containers/" + engineName + "/stop?t=660", "DELETE /containers/" + engineName + "?force=1"})
+	})
+}
+
+func TestRestartFindsTheContainerByLabel(t *testing.T) {
+	d := newDaemon(t)
+	same := request{Image: testImage, Args: goodArgs(), Env: map[string]string{keyEnv: testKey}}
+	d.add(&daemonCtr{name: "unrelated", id: "id-0", state: "running"})
+	d.add(&daemonCtr{name: engineName, id: "id-1", state: "exited", exit: 137,
+		labels: map[string]string{"carmona.engine": "e1", "carmona.body": same.hash()}})
+	a := agentOver(d) // a fresh agent: nothing in its memory, the container is the truth
+	code, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
+	if code != 200 || !strings.Contains(body, `"phase":"EXITED"`) || !strings.Contains(body, `"exitCode":137`) {
+		t.Errorf("GET: got %d %s, want 200 EXITED 137", code, body)
+	}
+	if code, body := putEngine(a, "e1", goodArgs()); code != 200 {
+		t.Errorf("identical PUT: got %d %s, want 200", code, body)
+	}
+	code, body = putEngine(a, "e1", goodWith("--max-model-len", "4096"))
+	wantCall(t, "PUT with another body", code, body, 409, `{"code":"engine_conflict"}`)
+	got := d.seen("GET /containers/json")
+	if len(got) == 0 || got[0] != `GET /containers/json?all=1&filters={"label":["carmona.engine"]}` {
+		t.Errorf("the lookup is not by the label: %q", got)
+	}
+	// no labelled container: no engine (the unrelated one is not ours)
+	e := newDaemon(t)
+	e.add(&daemonCtr{name: "unrelated", id: "id-0", state: "running"})
+	code, body = callAgent(agentOver(e), "GET", "/v1/status", "", agentKey)
+	if code != 200 || !strings.Contains(body, `"engine":null`) {
+		t.Errorf("status without an engine: got %d %s", code, body)
+	}
+}
+
+// ---- the configuration ----
+
+const unset = "\x00unset"
+
+// cfgEnv is a good environment with a key file; over replaces values (unset removes one).
+func cfgEnv(t *testing.T, over map[string]string) func(string) string {
+	t.Helper()
+	keyFile := filepath.Join(t.TempDir(), "agent_key")
+	if err := os.WriteFile(keyFile, []byte(strings.Repeat("k", 43)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"AGENT_LISTEN": "0.0.0.0:7870", "AGENT_KEY_FILE": keyFile, "AGENT_ALLOWED_IMAGES": testImage,
+		"AGENT_ENGINE_BIND": "192.0.2.10"}
+	for k, v := range over {
+		if v == unset {
+			delete(env, k)
+		} else {
+			env[k] = v
+		}
+	}
+	return func(k string) string { return env[k] }
+}
+
+// refused checks that loading fails, names the variable, and never says the value (CANARY is in every bad value).
+func refused(t *testing.T, name string, env func(string) string) {
+	t.Helper()
+	_, err := loadConfig(env)
+	if err == nil {
+		t.Errorf("%s: accepted", name)
+		return
+	}
+	if !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "CANARY") {
+		t.Errorf("%s: the error must name the variable and never the value, got %q", name, err)
+	}
+}
+
+func TestConfigRefusesAMissingOrBadValueNamingTheVariableNeverTheValue(t *testing.T) {
+	for _, c := range []struct{ name, value string }{
+		{"AGENT_LISTEN", unset}, {"AGENT_LISTEN", "CANARY"}, {"AGENT_LISTEN", ":7870"}, {"AGENT_LISTEN", "[::]:7870"},
+		{"AGENT_LISTEN", "[0:0:0:0:0:0:0:0]:7870"}, {"AGENT_LISTEN", "0.0.0.0:CANARY"}, {"AGENT_LISTEN", "0.0.0.0:0"},
+		{"AGENT_LISTEN", "0.0.0.0:70000"},
+		{"AGENT_KEY_FILE", "/CANARY/no/such/file"},
+		{"AGENT_ALLOWED_IMAGES", unset}, {"AGENT_ALLOWED_IMAGES", "CANARY"}, {"AGENT_ALLOWED_IMAGES", ","},
+		{"AGENT_ENGINE_BIND", unset}, {"AGENT_ENGINE_BIND", "0.0.0.0"}, {"AGENT_ENGINE_BIND", "::"}, {"AGENT_ENGINE_BIND", "CANARY"},
+		{"AGENT_ENGINE_BIND", "192.0.2.10:8000"},
+		{"AGENT_CACHE_VOLUME", "/CANARY"}, {"AGENT_CACHE_VOLUME", "CANARY:/etc"}, {"AGENT_CACHE_VOLUME", "-CANARY"},
+		{"AGENT_DOCKER_SOCKET", "CANARY/relative.sock"},
+	} {
+		t.Run(c.name+"="+c.value, func(t *testing.T) {
+			refused(t, c.name, cfgEnv(t, map[string]string{c.name: c.value}))
+		})
+	}
+}
+
+func TestConfigAcceptsGoodValuesAndHasNoEnginePort(t *testing.T) {
+	c, err := loadConfig(cfgEnv(t, map[string]string{"AGENT_ENGINE_PORT": "CANARY"})) // there is no such variable: the port is 8000 in code
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.listen != "0.0.0.0:7870" || c.bind != "192.0.2.10" || c.key != strings.Repeat("k", 43) || !slices.Equal(c.images, []string{testImage}) {
+		t.Errorf("config: %+v", c)
+	}
+	if c.volume != "carmona-hf-cache" || c.socket != "/var/run/docker.sock" {
+		t.Errorf("defaults: volume %q socket %q", c.volume, c.socket)
+	}
+	for _, listen := range []string{"0.0.0.0:7870", "192.0.2.10:7870", "[2001:db8::1]:7870"} {
+		if _, err := loadConfig(cfgEnv(t, map[string]string{"AGENT_LISTEN": listen})); err != nil {
+			t.Errorf("AGENT_LISTEN %q refused: %v", listen, err)
+		}
+	}
+	c, err = loadConfig(cfgEnv(t, map[string]string{"AGENT_CACHE_VOLUME": "my_cache-1.x", "AGENT_DOCKER_SOCKET": "/run/docker.sock"}))
+	if err != nil || c.volume != "my_cache-1.x" || c.socket != "/run/docker.sock" {
+		t.Errorf("set values: %+v %v", c, err)
+	}
+}
+
+func TestAllowedImagesMustEndInDigest(t *testing.T) {
+	const name = "vllm/vllm-openai"
+	hex64 := strings.Repeat("a", 64)
+	for _, bad := range []string{
+		"CANARY/vllm:v0.30.0",                          // a tag is not a digest
+		"CANARY/vllm@sha256:" + hex64[:63],             // 63 hex
+		"CANARY/vllm@sha256:" + hex64 + "a",            // 65 hex
+		"CANARY/vllm@sha256:" + strings.ToUpper(hex64), // upper case
+		"CANARY/vllm@sha256:" + hex64 + " x",           // something after the digest
+		"@sha256:" + hex64,                             // no name
+		testImage + ",CANARY/vllm:v0.30.0",             // one bad entry spoils the list
+		testImage + ",",                                // an empty entry
+		"CANARY/vllm@sha512:" + hex64,                  // not sha256
+		"CANARY/vllm @sha256:" + hex64,                 // a space in the name
+	} {
+		t.Run(bad, func(t *testing.T) {
+			refused(t, "AGENT_ALLOWED_IMAGES", cfgEnv(t, map[string]string{"AGENT_ALLOWED_IMAGES": bad}))
+		})
+	}
+	second := name + ":v1@sha256:" + hex64
+	c, err := loadConfig(cfgEnv(t, map[string]string{"AGENT_ALLOWED_IMAGES": testImage + " , " + second}))
+	if err != nil || !slices.Equal(c.images, []string{testImage, second}) {
+		t.Errorf("two good entries: %v %v", c.images, err)
+	}
+}
+
+func TestKeyFileUnder32CharactersIsRefused(t *testing.T) {
+	key := func(n int) string { return "CANARY" + strings.Repeat("k", n-6) }
+	for _, c := range []struct {
+		name, content string
+		ok            bool
+	}{
+		{"31 characters", key(31), false},
+		{"31 characters and a newline", key(31) + "\n", false},
+		{"empty", "", false},
+		{"only a newline", "\n", false},
+		{"a space inside", key(20) + " " + key(20), false},
+		{"two lines", key(32) + "\n" + key(32) + "\n", false},
+		{"32 characters", key(32), true},
+		{"32 characters and a newline", key(32) + "\n", true},
+		{"32 characters and CRLF", key(32) + "\r\n", true},
+		{"a long key", key(200), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "k")
+			if err := os.WriteFile(file, []byte(c.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			env := cfgEnv(t, map[string]string{"AGENT_KEY_FILE": file})
+			if !c.ok {
+				refused(t, "AGENT_KEY_FILE", env)
+				return
+			}
+			got, err := loadConfig(env)
+			if err != nil || got.key != strings.TrimRight(c.content, "\r\n") {
+				t.Errorf("got key %q, err %v", got.key, err)
+			}
+		})
+	}
+}

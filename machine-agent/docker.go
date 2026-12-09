@@ -1,0 +1,296 @@
+package main
+
+// The Docker Engine API over the unix socket (PLAN 3.6): net/http with a unix dialer, no docker CLI, no SDK, no shell.
+// The engine key goes in the Env of the create call, so it is in no argument list and in no URL. The path has no API
+// version, so the daemon answers with its newest; every field used here is old and stable.
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	enginePort    = "8000" // the engine's port; the flag table accepts --port only as this
+	cacheTarget   = "/root/.cache/huggingface"
+	stopGrace     = 660 // seconds: above the engine's own --shutdown-timeout 600
+	labelEngine   = "carmona.engine"
+	labelBody     = "carmona.body"
+	lookupTimeout = 10 * time.Second // Find and Logs: the agent's lock is held around Find
+	callTimeout   = 2 * time.Minute  // create, start and remove; a pull has none (the DELETE cancels it)
+)
+
+type dockerClient struct {
+	http         *http.Client
+	bind, volume string // AGENT_ENGINE_BIND and AGENT_CACHE_VOLUME
+}
+
+var _ Docker = (*dockerClient)(nil)
+
+func newDocker(socket, bind, volume string) *dockerClient {
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}
+	// No keep-alive: a connection to a local socket is cheap, and a stale one after a daemon restart is not worth a retry rule.
+	return &dockerClient{http: &http.Client{Transport: &http.Transport{DialContext: dial, DisableKeepAlives: true}}, bind: bind, volume: volume}
+}
+
+// apiError is an answer of 400 or more. The daemon's text is for the log only: the agent never sends it to a caller.
+type apiError struct {
+	status int
+	msg    string
+}
+
+func (e *apiError) Error() string { return fmt.Sprintf("docker: %d %s", e.status, e.msg) }
+
+// absent is true for a 404: the thing the call is about is not there.
+func absent(err error) bool {
+	var ae *apiError
+	return errors.As(err, &ae) && ae.status == 404
+}
+
+// do makes one call. The caller closes the body of a successful answer.
+func (d *dockerClient) do(ctx context.Context, method, path string, q url.Values, body any) (*http.Response, error) {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rd = bytes.NewReader(b)
+	}
+	u := url.URL{Scheme: "http", Host: "docker", Path: path, RawQuery: q.Encode()}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), rd)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := d.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
+		var m struct{ Message string }
+		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&m)
+		return nil, &apiError{resp.StatusCode, m.Message[:min(len(m.Message), 200)]}
+	}
+	return resp, nil // 304 (already started, already stopped) is an answer too
+}
+
+// send is a call whose answer has no content.
+func (d *dockerClient) send(ctx context.Context, timeout time.Duration, method, path string, q url.Values, body any) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	resp, err := d.do(ctx, method, path, q, body)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+func (d *dockerClient) get(ctx context.Context, path string, q url.Values, out any) error {
+	resp, err := d.do(ctx, "GET", path, q, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out)
+}
+
+// pullQuery is what the Docker CLI sends for a reference with a digest: the name without its tag, and the digest as the tag.
+func pullQuery(image string) url.Values {
+	name, digest, ok := strings.Cut(image, "@")
+	if !ok {
+		return url.Values{"fromImage": {image}}
+	}
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		name = name[:i]
+	}
+	return url.Values{"fromImage": {name}, "tag": {digest}}
+}
+
+func (d *dockerClient) EnsureImage(ctx context.Context, image string) error {
+	err := d.get(ctx, "/images/"+image+"/json", nil, &struct{}{})
+	if err == nil || !absent(err) {
+		return err
+	}
+	resp, err := d.do(ctx, "POST", "/images/create", pullQuery(image), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	// The answer is 200 and a stream of progress messages; a pull that fails says so inside the stream.
+	dec := json.NewDecoder(resp.Body)
+	for {
+		var m struct {
+			Error       string
+			ErrorDetail struct{ Message string }
+		}
+		if err := dec.Decode(&m); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if m.Error != "" || m.ErrorDetail.Message != "" {
+			return errors.New("docker: pull failed: " + m.ErrorDetail.Message + m.Error)
+		}
+	}
+}
+
+func (d *dockerClient) Create(ctx context.Context, s Spec) error {
+	env := []string{}
+	for _, k := range slices.Sorted(maps.Keys(s.Env)) {
+		env = append(env, k+"="+s.Env[k])
+	}
+	port := enginePort + "/tcp"
+	body := map[string]any{
+		"Image":        s.Image,
+		"Cmd":          s.Args,
+		"Env":          env,
+		"Labels":       map[string]string{labelEngine: s.ID, labelBody: s.Body},
+		"ExposedPorts": map[string]struct{}{port: {}},
+		"StopTimeout":  stopGrace,
+		"HostConfig": map[string]any{
+			"DeviceRequests": []map[string]any{{"Driver": "nvidia", "Count": -1, "Capabilities": [][]string{{"gpu"}}}},
+			"ShmSize":        int64(2 << 30),
+			"Mounts":         []map[string]string{{"Type": "volume", "Source": d.volume, "Target": cacheTarget}},
+			"PortBindings":   map[string][]map[string]string{port: {{"HostIp": d.bind, "HostPort": enginePort}}},
+			"RestartPolicy":  map[string]string{"Name": "no"},
+			"SecurityOpt":    []string{"no-new-privileges"},
+		},
+	}
+	return d.send(ctx, callTimeout, "POST", "/containers/create", url.Values{"name": {s.Name}}, body)
+}
+
+func (d *dockerClient) Start(ctx context.Context, name string) error {
+	return d.send(ctx, callTimeout, "POST", "/containers/"+name+"/start", nil, nil)
+}
+
+// A container that is not running, or not there, is what a stop wants: neither is an error.
+func (d *dockerClient) Stop(ctx context.Context, name string) error {
+	err := d.send(ctx, (stopGrace+30)*time.Second, "POST", "/containers/"+name+"/stop", url.Values{"t": {strconv.Itoa(stopGrace)}}, nil)
+	if absent(err) {
+		return nil
+	}
+	return err
+}
+
+func (d *dockerClient) Remove(ctx context.Context, name string) error {
+	err := d.send(ctx, callTimeout, "DELETE", "/containers/"+name, url.Values{"force": {"1"}}, nil)
+	if absent(err) {
+		return nil
+	}
+	return err
+}
+
+type inspected struct {
+	State struct {
+		Status   string
+		ExitCode int
+	}
+	Config struct {
+		Labels map[string]string
+		Env    []string
+	}
+}
+
+func (d *dockerClient) inspect(ctx context.Context, name string) (c inspected, err error) {
+	err = d.get(ctx, "/containers/"+name+"/json", nil, &c)
+	return
+}
+
+// Find lists the containers with the label carmona.engine in any state, then reads the first one (the list has no exit code).
+// ponytail: the first only; the agent makes one engine at a time, and a second one made by hand is not ours to manage.
+func (d *dockerClient) Find(ctx context.Context) (*Container, error) {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	var list []struct{ Id string }
+	if err := d.get(ctx, "/containers/json", url.Values{"all": {"1"}, "filters": {`{"label":["` + labelEngine + `"]}`}}, &list); err != nil || len(list) == 0 {
+		return nil, err
+	}
+	c, err := d.inspect(ctx, list[0].Id)
+	if absent(err) { // removed between the two calls
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Container{ID: c.Config.Labels[labelEngine], Body: c.Config.Labels[labelBody], State: c.State.Status, ExitCode: c.State.ExitCode}, nil
+}
+
+// Logs returns the last n lines. The engine key is read from the container's own Env and replaced by *** after the lines are
+// put together, so a key that a frame boundary cut in two is replaced as well.
+func (d *dockerClient) Logs(ctx context.Context, name string, n int) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	c, err := d.inspect(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	secret := ""
+	for _, e := range c.Config.Env {
+		if v, ok := strings.CutPrefix(e, keyEnv+"="); ok {
+			secret = v
+		}
+	}
+	resp, err := d.do(ctx, "GET", "/containers/"+name+"/logs", url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {strconv.Itoa(n)}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	lines, err := demux(io.LimitReader(resp.Body, 1<<20))
+	if secret != "" {
+		for i := range lines {
+			lines[i] = strings.ReplaceAll(lines[i], secret, "***")
+		}
+	}
+	return lines, err
+}
+
+// demux reads the framed log of a container without a tty: for each frame an 8-byte header (the stream, three zero bytes,
+// the payload size as a big-endian uint32) and the payload. Each stream keeps its own unfinished line, so a line that was
+// split over two frames is one line again. A stream that ends inside a frame ends the log there.
+func demux(r io.Reader) ([]string, error) {
+	var lines []string
+	var rest [3]bytes.Buffer // by stream: stdin (never used), stdout, stderr
+	var h [8]byte
+	for {
+		if _, err := io.ReadFull(r, h[:]); err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				break
+			}
+			return nil, err
+		}
+		if h[0] > 2 {
+			return nil, errors.New("docker: the log is not a framed stream")
+		}
+		buf := &rest[h[0]]
+		if _, err := io.CopyN(buf, r, int64(binary.BigEndian.Uint32(h[4:]))); err != nil && err != io.EOF {
+			return nil, err
+		}
+		for i := bytes.IndexByte(buf.Bytes(), '\n'); i >= 0; i = bytes.IndexByte(buf.Bytes(), '\n') {
+			lines = append(lines, strings.TrimSuffix(string(buf.Next(i + 1)[:i]), "\r"))
+		}
+	}
+	for i := range rest {
+		if rest[i].Len() > 0 {
+			lines = append(lines, strings.TrimSuffix(rest[i].String(), "\r"))
+		}
+	}
+	return lines, nil
+}
