@@ -83,16 +83,18 @@ routed.
 - `IdempotentRetryer`: the retry policy for calls that may be repeated.
 
 ### account-service — the person
-`api/account-service/src/main/java/ai/carmona/account/` (schema `accounts`, 2 migrations)
+`api/account-service/src/main/java/ai/carmona/account/` (schema `accounts`, 7 migrations)
 
 - `AccountResource`: register (the service answers **202** whether or not the email is known, so nobody can
-  probe who has an account; the gateway answers 403 first unless `registration-open` is true), verify-email and
+  probe who has an account, after it checked that `termsVersion` and `privacyVersion` are the current ones: 400 `terms_required`, known email or not, before the email is looked up; the gateway answers 403 first unless `registration-open` is true), verify-email and
   its resend (202 for every address; the mail goes after the answer), password-reset request and confirm,
-  `PUT /accounts/{id}` (name only), `GET /accounts/{id}/export`, `DELETE /accounts/{id}`.
+  `PUT /accounts/{id}` (name only), `POST /accounts/{id}/email-change` and the public `POST /accounts/confirm-email` (the login moves
+  only when the link mailed to the new address is used; other sessions stay), `GET /accounts/{id}/export`, `DELETE /accounts/{id}`.
 - Passwords: **Argon2id**. The hash never leaves this service and no `Out` record carries it.
-- Verification and reset links: 24 h and 1 h, single use, only the SHA-256 of the token stored. At most 3 unspent
+- Verification, reset and e-mail change links: 24 h, 1 h and 24 h, single use, only the SHA-256 of the token stored. At most 3 unspent
   reset links exist per account in an hour, and the same number of verification links (the resend); the next request
-  mails nothing (`AccountService.java` 36-44).
+  mails nothing (`AccountService.java` 36-44). The e-mail change has its own 3 an hour, and there the next request answers 429
+  `rate_limit_exceeded`; a wrong password uses a place too.
 - Erasure removes memberships, then sessions, then the account, and answers **409** while the account is the
   sole owner of an organization that is not closed (the body names each one).
 - Email goes out through SMTP (Mailpit locally).

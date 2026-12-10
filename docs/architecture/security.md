@@ -193,10 +193,15 @@ deployment-service retire its models and its deployments by sweeps of their own.
 organization-service asks auth-service to evict them from the cache before and after the commit, and answers
 `503 cache_eviction_failed` if it cannot; the 60 s TTL only bounds a failed eviction.
 
-Two rules follow from the same law. An account whose email was never verified is erased after seven days
+The new address of a pending e-mail change is held in the link table (`account_token.new_email`) only while the link lives (24 hours at most, or until it is used or a password reset deletes it); the address, the token and the password are never logged.
+
+Two rules follow from the same law. A sign-up must name the current versions of the terms and the privacy notice; they are kept on
+the account row, with the server's moment, until the email is verified (then they become acceptances) or the account is erased.
+An account whose email was never verified is erased after seven days
 (`carmona.account.unverified-retention`, a daily sweep at 03:41 by default, which also deletes expired links).
 And the proof that a holder accepted the terms and the privacy notice — `accounts.terms_acceptance`: document,
-version, time and channel — is append-only by trigger, has no foreign key to the account on purpose so that
+version, time and channel (`pilot_contract` for a provisioned account, `self_signup` for one that registered itself) —
+is append-only by trigger, has no foreign key to the account on purpose so that
 erasure does not reach it, and is part of the export.
 
 ## The engine keys of registered models
