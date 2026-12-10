@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"maps"
@@ -50,6 +51,14 @@ type fakeDaemon struct {
 	pull     string         // the body of the 200 answer to a pull
 	created  map[string]any // the body of the last create call
 	fail     int            // when set, every call answers with this status and daemonText
+
+	// exec: what the daemon answers to the three calls of an exec
+	execBody, startBody map[string]any // the bodies of the last create-exec and start calls
+	execOut             []byte         // the framed output of the exec
+	execExit            int
+	execRunning         bool          // the exec json says Running
+	startStatus         int           // when set, the start call answers with this status
+	hangStart           bool          // the start call never answers
 }
 
 // frame is one frame of a container log: stream 1 is stdout, 2 is stderr, then the 8-byte header of the Docker API.
@@ -116,6 +125,8 @@ func (d *fakeDaemon) serve(w http.ResponseWriter, r *http.Request) {
 		d.create(w, r, q.Get("name"))
 	case r.Method == "GET" && path == "containers/json":
 		d.list(w, q)
+	case strings.HasPrefix(path, "exec/"):
+		d.exec(w, r, strings.TrimPrefix(path, "exec/"))
 	case strings.HasPrefix(path, "containers/"):
 		name, verb, _ := strings.Cut(strings.TrimPrefix(path, "containers/"), "/")
 		d.container(w, r, name, verb)
@@ -190,6 +201,15 @@ func (d *fakeDaemon) container(w http.ResponseWriter, r *http.Request, name, ver
 			b = b[n:]
 			time.Sleep(time.Millisecond)
 		}
+	case r.Method == "POST" && verb == "exec":
+		if c.state == "paused" {
+			say(w, 409, "Container is paused")
+			return
+		}
+		d.execBody = map[string]any{}
+		json.NewDecoder(r.Body).Decode(&d.execBody)
+		w.WriteHeader(201)
+		json.NewEncoder(w).Encode(map[string]any{"Id": "exec-1"})
 	case r.Method == "POST" && verb == "start":
 		if c.state == "running" {
 			w.WriteHeader(304)
@@ -207,6 +227,40 @@ func (d *fakeDaemon) container(w http.ResponseWriter, r *http.Request, name, ver
 	case r.Method == "DELETE" && verb == "":
 		delete(d.ctrs, c.name)
 		w.WriteHeader(204)
+	default:
+		say(w, 404, "page not found")
+	}
+}
+
+func (d *fakeDaemon) exec(w http.ResponseWriter, r *http.Request, rest string) {
+	id, verb, _ := strings.Cut(rest, "/")
+	if id != "exec-1" {
+		say(w, 404, "No such exec instance")
+		return
+	}
+	switch {
+	case r.Method == "POST" && verb == "start":
+		d.startBody = map[string]any{}
+		json.NewDecoder(r.Body).Decode(&d.startBody)
+		if d.startStatus != 0 {
+			say(w, d.startStatus, daemonText)
+			return
+		}
+		if d.hangStart {
+			d.mu.Unlock()
+			<-r.Context().Done()
+			d.mu.Lock()
+			return
+		}
+		w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")
+		w.WriteHeader(200)
+		w.Write(d.execOut)
+	case r.Method == "GET" && verb == "json":
+		out := map[string]any{"ID": id, "Running": d.execRunning, "ExitCode": d.execExit}
+		if d.execRunning {
+			out["ExitCode"] = nil
+		}
+		json.NewEncoder(w).Encode(out)
 	default:
 		say(w, 404, "page not found")
 	}
@@ -646,5 +700,161 @@ func TestKeyFileUnder32CharactersIsRefused(t *testing.T) {
 				t.Errorf("got key %q, err %v", got.key, err)
 			}
 		})
+	}
+}
+
+// ---- exec: the GPU read over the real client ----
+
+const gpuLine = "0, 5123, 8192, 37, 61, 142.31\n"
+
+func runningDaemon(t *testing.T, out ...[]byte) *fakeDaemon {
+	t.Helper()
+	d := newDaemon(t)
+	d.add(&daemonCtr{name: engineName, id: "id-1", state: "running", labels: map[string]string{labelEngine: "e1"}})
+	d.with(func() { d.execOut = bytes.Join(out, nil) })
+	return d
+}
+
+func TestExecBodiesAreFixedAndTheCallsAreThree(t *testing.T) {
+	d := runningDaemon(t, frame(1, gpuLine))
+	id, lines, exit, err := daemonClient(d).Exec(context.Background(), engineName, gpuCmd)
+	if err != nil || id != "exec-1" || exit != 0 {
+		t.Fatalf("got %q %d %v", id, exit, err)
+	}
+	sameLines(t, "lines", lines, []string{strings.TrimSuffix(gpuLine, "\n")})
+	sameLines(t, "calls", d.seen(""), []string{"POST /containers/" + engineName + "/exec", "POST /exec/exec-1/start", "GET /exec/exec-1/json"})
+	sameJSON(t, "create body", d.execBody, `{"AttachStdout":true,"AttachStderr":false,"Tty":false,"Cmd":["nvidia-smi",
+		"--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw","--format=csv,noheader,nounits"]}`)
+	sameJSON(t, "start body", d.startBody, `{"Detach":false,"Tty":false}`)
+}
+
+func TestExecReturnsTheExitCode(t *testing.T) {
+	d := runningDaemon(t, frame(1, gpuLine))
+	d.with(func() { d.execExit = 9 })
+	_, _, exit, err := daemonClient(d).Exec(context.Background(), engineName, gpuCmd)
+	if err != nil || exit != 9 {
+		t.Errorf("got %d %v, want exit 9 and no error", exit, err)
+	}
+}
+
+func TestExecStillRunningAfterTheStreamIsAnErrorWithTheId(t *testing.T) {
+	d := runningDaemon(t, frame(1, gpuLine))
+	d.with(func() { d.execRunning = true })
+	id, _, _, err := daemonClient(d).Exec(context.Background(), engineName, gpuCmd)
+	if !errors.Is(err, errExecRunning) || id != "exec-1" {
+		t.Errorf("got %q %v", id, err)
+	}
+}
+
+func TestExecOnAContainerThatIsNotRunningIsErrNotRunning(t *testing.T) {
+	d := newDaemon(t)
+	_, _, _, err := daemonClient(d).Exec(context.Background(), engineName, gpuCmd)
+	if !errors.Is(err, errNotRunning) {
+		t.Errorf("no container: %v", err)
+	}
+	d.add(&daemonCtr{name: engineName, id: "id-1", state: "paused"})
+	if _, _, _, err = daemonClient(d).Exec(context.Background(), engineName, gpuCmd); !errors.Is(err, errNotRunning) {
+		t.Errorf("paused: %v", err)
+	}
+	d = runningDaemon(t)
+	d.with(func() { d.startStatus = 409 })
+	if id, _, _, err := daemonClient(d).Exec(context.Background(), engineName, gpuCmd); !errors.Is(err, errNotRunning) || id != "exec-1" {
+		t.Errorf("start 409: %q %v", id, err)
+	}
+}
+
+func TestExecOtherDockerAnswersAreAnApiErrorOfTheirOwn(t *testing.T) {
+	d := runningDaemon(t)
+	d.with(func() { d.startStatus = 404 }) // the exec is gone: not "the engine is not running"
+	_, _, _, err := daemonClient(d).Exec(context.Background(), engineName, gpuCmd)
+	var ae *apiError
+	if errors.Is(err, errNotRunning) || !errors.As(err, &ae) || ae.status != 404 {
+		t.Errorf("start 404: %v", err)
+	}
+	d = runningDaemon(t)
+	d.with(func() { d.fail = 500 })
+	id, _, _, err := daemonClient(d).Exec(context.Background(), engineName, gpuCmd)
+	if !errors.As(err, &ae) || ae.status != 500 || id != "" {
+		t.Errorf("create 500: %q %v", id, err)
+	}
+}
+
+func TestExecAStreamThatIsNotFramedIsAnErrorWithTheId(t *testing.T) {
+	d := runningDaemon(t, []byte("0, 1, 2, 3, 4, 5\n   ")) // 8 bytes of text: the first byte is not a stream
+	id, _, _, err := daemonClient(d).Exec(context.Background(), engineName, gpuCmd)
+	if err == nil || id != "exec-1" {
+		t.Errorf("got %q %v", id, err)
+	}
+}
+
+func TestExecDeadlineReturnsTheIdOfTheStuckExec(t *testing.T) {
+	d := runningDaemon(t)
+	d.with(func() { d.hangStart = true })
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	id, _, _, err := daemonClient(d).Exec(ctx, engineName, gpuCmd)
+	if err == nil || id != "exec-1" {
+		t.Errorf("got %q %v", id, err)
+	}
+}
+
+func TestExecOutputIsCappedAt64KiB(t *testing.T) {
+	d := runningDaemon(t, frame(1, strings.Repeat("a", 200<<10)+"\n"), frame(1, gpuLine))
+	_, lines, _, _ := daemonClient(d).Exec(context.Background(), engineName, gpuCmd)
+	total := 0
+	for _, l := range lines {
+		total += len(l)
+	}
+	if total > 64<<10 {
+		t.Errorf("%d bytes read, the cap is 64 KiB", total)
+	}
+}
+
+func TestExecRunningReadsTheJson(t *testing.T) {
+	d := runningDaemon(t)
+	c := daemonClient(d)
+	for _, want := range []bool{true, false} {
+		d.with(func() { d.execRunning = want })
+		if got, err := c.ExecRunning(context.Background(), "exec-1"); err != nil || got != want {
+			t.Errorf("want %v: got %v %v", want, got, err)
+		}
+	}
+	if got, err := c.ExecRunning(context.Background(), "exec-2"); err != nil || got {
+		t.Errorf("an exec that is gone is not running: %v %v", got, err)
+	}
+	d.with(func() { d.fail = 500 })
+	if _, err := c.ExecRunning(context.Background(), "exec-1"); err == nil {
+		t.Error("a daemon error is an error")
+	}
+}
+
+func TestExecOverNoSocketIsADialFailure(t *testing.T) {
+	gone := newDocker(filepath.Join(t.TempDir(), "no-such-socket"), "192.0.2.10", "carmona-hf-cache")
+	_, _, _, err := gone.Exec(context.Background(), engineName, gpuCmd)
+	if !dialFailed(err) {
+		t.Errorf("got %v", err)
+	}
+	d := runningDaemon(t)
+	d.with(func() { d.fail = 500 })
+	if _, _, _, err = daemonClient(d).Exec(context.Background(), engineName, gpuCmd); dialFailed(err) {
+		t.Errorf("a 500 is not a dial failure: %v", err)
+	}
+}
+
+func TestTheGpuReadOverTheRealClient(t *testing.T) {
+	d := newDaemon(t)
+	a := runEngine(t, d)
+	d.with(func() { d.execOut = bytes.Join([][]byte{frame(1, "0, 5123, 8192, 37, 61, 142.31\n"), frame(1, "1, [N/A], 8192, 0, 40, 25.5\n")}, nil) })
+	code, body := callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey)
+	wantCall(t, "two cards", code, body, 200, `{"gpus":[`+
+		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31},`+
+		`{"index":1,"memoryUsedMib":null,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":40,"powerWatts":25.5}]}`)
+	d.with(func() { d.execRunning = true })
+	code, body = callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey)
+	wantCall(t, "an exec that does not end", code, body, 503, noReading)
+	code, body = callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey)
+	wantCall(t, "and no new exec", code, body, 503, noReading)
+	if n := len(d.seen("POST /containers/" + engineName + "/exec")); n != 2 {
+		t.Errorf("%d exec calls, want 2 (the first read and the one that did not end)", n)
 	}
 }

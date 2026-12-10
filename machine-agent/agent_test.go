@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"net"
 	"net/http/httptest"
 	"os"
 	"slices"
@@ -319,9 +320,50 @@ type fakeDocker struct {
 	findDelay                               time.Duration
 	onCreate                                func()
 	logs                                    []string
+
+	// the exec calls of the GPU read
+	execs, runningCalls int
+	execName            string
+	execCmd             []string
+	execID              string
+	execLines           []string
+	execExit            int
+	execErr             error
+	execGate            chan struct{} // Exec waits for it to close or for its context (nil: no wait)
+	execEntered         chan struct{} // one send per Exec call
+	running             bool
+	runningErr          error
+	lastRunningID       string
 }
 
-func newFake() *fakeDocker { return &fakeDocker{entered: make(chan struct{}, 32)} }
+func newFake() *fakeDocker {
+	return &fakeDocker{entered: make(chan struct{}, 32), execEntered: make(chan struct{}, 32), execID: "x1"}
+}
+
+func (f *fakeDocker) Exec(ctx context.Context, name string, cmd []string) (string, []string, int, error) {
+	f.mu.Lock()
+	f.execs++
+	f.execName, f.execCmd = name, slices.Clone(cmd)
+	id, lines, exit, err, gate := f.execID, slices.Clone(f.execLines), f.execExit, f.execErr, f.execGate
+	f.mu.Unlock()
+	f.execEntered <- struct{}{}
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return id, nil, 0, ctx.Err()
+		}
+	}
+	return id, lines, exit, err
+}
+
+func (f *fakeDocker) ExecRunning(ctx context.Context, id string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.runningCalls++
+	f.lastRunningID = id
+	return f.running, f.runningErr
+}
 
 func (f *fakeDocker) EnsureImage(ctx context.Context, image string) error {
 	f.mu.Lock()
@@ -921,4 +963,301 @@ func TestNoBodyOrKeyIsLogged(t *testing.T) {
 			t.Errorf("the log holds %q: %s", secret, got)
 		}
 	}
+}
+
+// ---- the GPU read: GET /v1/engine/{id}/gpu ----
+
+const wantGpuCmd = "nvidia-smi --query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits"
+
+const noReading = `{"code":"gpu_unavailable"}`
+
+func gpuAgent(t *testing.T, f *fakeDocker, lines ...string) *Agent {
+	t.Helper()
+	f.execLines = lines
+	a := newTestAgent(f)
+	putEngine(a, "e1", goodArgs())
+	waitPhase(t, a, "e1", "RUNNING")
+	return a
+}
+
+// execEntered waits until the fake's Exec has been called, so that a test that blocks it does not wait for ever when it is never called.
+func execEntered(t *testing.T, f *fakeDocker) {
+	t.Helper()
+	select {
+	case <-f.execEntered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Exec was never called")
+	}
+}
+
+func getGPU(a *Agent) (int, string) { return callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey) }
+
+func TestGpuTwoCardsGiveTwoObjectsAndTheCommandIsFixed(t *testing.T) {
+	f := newFake()
+	a := gpuAgent(t, f, "0, 5123, 8192, 37, 61, 142.31", "1, 0, 8192, 0, 40, 25.5")
+	code, body := getGPU(a)
+	wantCall(t, "two cards", code, body, 200, `{"gpus":[`+
+		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31},`+
+		`{"index":1,"memoryUsedMib":0,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":40,"powerWatts":25.5}]}`)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.execName != "carmona-engine-e1" || strings.Join(f.execCmd, " ") != wantGpuCmd || len(f.execCmd) != 3 {
+		t.Errorf("the exec was %q %q, want the fixed command in the engine's container", f.execName, f.execCmd)
+	}
+	if f.runningCalls != 0 {
+		t.Error("a clean read asked Docker whether an exec still runs")
+	}
+}
+
+func TestGpuNotAvailableFieldsAreNull(t *testing.T) {
+	f := newFake()
+	a := gpuAgent(t, f, "0, [N/A], [Not Supported], , 61, [N/A]")
+	code, body := getGPU(a)
+	wantCall(t, "nulls", code, body, 200, `{"gpus":[{"index":0,"memoryUsedMib":null,"memoryTotalMib":null,"utilizationPercent":null,"temperatureC":61,"powerWatts":null}]}`)
+}
+
+func TestGpuSixteenCardsAreRead(t *testing.T) {
+	f := newFake()
+	var lines []string
+	for i := 0; i < 16; i++ {
+		lines = append(lines, strconv.Itoa(i)+", 1, 2, 3, 4, 5")
+	}
+	a := gpuAgent(t, f, lines...)
+	code, body := getGPU(a)
+	var got struct{ Gpus []struct{ Index int } }
+	if err := json.Unmarshal([]byte(body), &got); err != nil || code != 200 || len(got.Gpus) != 16 || got.Gpus[15].Index != 15 {
+		t.Errorf("16 cards: got %d %s", code, body)
+	}
+}
+
+func TestGpuOutputThatIsNotAReadingIs503(t *testing.T) {
+	good := "0, 5123, 8192, 37, 61, 142.31"
+	var seventeen []string
+	for i := 0; i < 17; i++ {
+		seventeen = append(seventeen, strconv.Itoa(i)+", 1, 2, 3, 4, 5")
+	}
+	for name, lines := range map[string][]string{
+		"no line":              nil,
+		"five fields":          {"0, 5123, 8192, 37, 61"},
+		"seven fields":         {"0, 5123, 8192, 37, 61, 142.31, 9"},
+		"17 lines":             seventeen,
+		"NaN":                  {"0, NaN, 8192, 37, 61, 142.31"},
+		"NaN power":            {"0, 1, 8192, 37, 61, NaN"},
+		"Inf":                  {"0, 1, 8192, 37, 61, Inf"},
+		"+Inf":                 {"0, 1, +Inf, 37, 61, 5"},
+		"1e999":                {"0, 1, 1e999, 37, 61, 5"},
+		"power 1e999":          {"0, 1, 2, 37, 61, 1e999"},
+		"an exponent":          {"0, 1e3, 8192, 37, 61, 5"},
+		"negative":             {"0, -1, 8192, 37, 61, 5"},
+		"ten digits":           {"0, 1234567890, 8192, 37, 61, 5"},
+		"power 4 decimals":     {"0, 1, 2, 37, 61, 142.3456"},
+		"power 7 digits":       {"0, 1, 2, 37, 61, 1234567"},
+		"power hex":            {"0, 1, 2, 37, 61, 0x10"},
+		"a unit left in":       {"0, 5123 MiB, 8192, 37, 61, 5"},
+		"text":                 {"No devices were found"},
+		"index 256":            {"256, 1, 2, 3, 4, 5"},
+		"index not available":  {"[N/A], 1, 2, 3, 4, 5"},
+		"index repeated":       {"0, 1, 2, 3, 4, 5", "0, 1, 2, 3, 4, 5"},
+		"index descending":     {"1, 1, 2, 3, 4, 5", "0, 1, 2, 3, 4, 5"},
+		"a blank line between": {good, "", "1, 1, 2, 3, 4, 5"},
+	} {
+		f := newFake()
+		a := gpuAgent(t, f, lines...)
+		code, body := getGPU(a)
+		wantCall(t, name, code, body, 503, noReading)
+	}
+	f := newFake()
+	f.execExit = 1
+	a := gpuAgent(t, f, good)
+	code, body := getGPU(a)
+	wantCall(t, "exit code 1 with a good line", code, body, 503, noReading)
+}
+
+func TestGpuAnswersByTheStateOfTheEngine(t *testing.T) {
+	f := newFake()
+	a := newTestAgent(f)
+	code, body := getGPU(a)
+	wantCall(t, "no engine", code, body, 404, `{"code":"unknown_engine"}`)
+	f.gate = make(chan struct{})
+	putEngine(a, "e1", goodArgs())
+	waitPhase(t, a, "e1", "PULLING")
+	code, body = getGPU(a)
+	wantCall(t, "a pull", code, body, 409, `{"code":"engine_not_running"}`)
+	close(f.gate)
+	waitPhase(t, a, "e1", "RUNNING")
+	code, body = callAgent(a, "GET", "/v1/engine/e2/gpu", "", agentKey)
+	wantCall(t, "another id", code, body, 404, `{"code":"unknown_engine"}`)
+	f.execLines = []string{"0, 1, 2, 3, 4, 5"}
+	code, _ = getGPU(a)
+	wantCall(t, "running", code, "", 200, "")
+	for _, s := range []string{"exited", "dead", "created", "removing"} {
+		f.setState(s, 1)
+		code, body = getGPU(a)
+		wantCall(t, s, code, body, 409, `{"code":"engine_not_running"}`)
+	}
+	if n := f.count(&f.execs); n != 1 {
+		t.Errorf("%d execs, want only the one of the running engine", n)
+	}
+}
+
+func TestGpuDockerAnswersAreMappedAndLogged(t *testing.T) {
+	canary := "CANARY-DAEMON-TEXT"
+	for name, c := range map[string]struct {
+		err  error
+		code int
+		body string
+	}{
+		"not running":          {errNotRunning, 409, `{"code":"engine_not_running"}`},
+		"apiError 500":         {&apiError{500, canary}, 503, noReading},
+		"apiError 404 inside":  {&apiError{404, canary}, 503, noReading},
+		"another error":        {errors.New(canary), 503, noReading},
+		"a stream not framed":  {errors.New("docker: the log is not a framed stream"), 503, noReading},
+		"the socket is gone":   {&net.OpError{Op: "dial", Err: errors.New(canary)}, 503, `{"code":"docker_unavailable"}`},
+		"still running at end": {errExecRunning, 503, noReading},
+	} {
+		var out syncBuf
+		f := newFake()
+		f.execErr = c.err
+		f.execLines = []string{"0, 1, 2, 3, 4, 5"}
+		a := newAgent(agentKey, []string{testImage}, f, log.New(&out, "", 0))
+		putEngine(a, "e1", goodArgs())
+		waitPhase(t, a, "e1", "RUNNING")
+		code, body := getGPU(a)
+		wantCall(t, name, code, body, c.code, c.body)
+		if strings.Contains(out.String(), canary) || strings.Contains(body, canary) {
+			t.Errorf("%s: Docker's text was logged or sent: %q", name, out.String())
+		}
+		if c.code == 503 && c.body == noReading && !strings.Contains(out.String(), "GET /v1/engine/{id}/gpu") {
+			t.Errorf("%s: no log line of the route: %q", name, out.String())
+		}
+	}
+	var out syncBuf
+	f := newFake()
+	f.execErr = &apiError{500, canary}
+	a := newAgent(agentKey, []string{testImage}, f, log.New(&out, "", 0))
+	putEngine(a, "e1", goodArgs())
+	waitPhase(t, a, "e1", "RUNNING")
+	getGPU(a)
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 1 || !strings.Contains(lines[0], "500") {
+		t.Errorf("want ONE log line with Docker's status, got %q", out.String())
+	}
+	f.findErr = errors.New("daemon down")
+	code, body := getGPU(a)
+	wantCall(t, "the lookup fails", code, body, 503, `{"code":"docker_unavailable"}`)
+}
+
+func TestGpuRoutingAndTheKey(t *testing.T) {
+	f := newFake()
+	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5")
+	code, body := callAgent(a, "GET", "/v1/engine/e1/gpu", "", "")
+	wantCall(t, "no bearer", code, body, 401, "")
+	code, body = callAgent(a, "GET", "/v1/engine/e1/gpu", "", "wrong-key-0123456789-0123456789-0123456789")
+	wantCall(t, "wrong bearer", code, body, 401, "")
+	for _, m := range []string{"PUT", "DELETE", "POST", "PATCH"} {
+		for _, p := range []string{"/v1/engine/e1/gpu", "/v1/engine/e1/gpu/"} {
+			code, body = callAgent(a, m, p, putBody(goodArgs(), testKey), agentKey)
+			wantCall(t, m+" "+p, code, body, 400, `{"code":"invalid_request"}`)
+		}
+	}
+	for _, p := range []string{"/v1/engine/e1/gpu/", "/v1/engine//gpu", "/v1/engine/E1/gpu", "/v1/engine/e1/gpu/x", "/v1/engine/e1/GPU"} {
+		code, body = callAgent(a, "GET", p, "", agentKey)
+		wantCall(t, "GET "+p, code, body, 400, `{"code":"invalid_request"}`)
+	}
+	code, body = callAgent(a, "GET", "/v1/engine/gpu", "", agentKey)
+	wantCall(t, "GET /v1/engine/gpu reaches get", code, body, 404, `{"code":"unknown_engine"}`)
+	if n, s := f.count(&f.execs), f.count(&f.stops); n != 0 || s != 0 {
+		t.Errorf("%d execs and %d stops for calls that are not a GPU read", n, s)
+	}
+}
+
+func TestGpuReadRunsOutsideTheLockOfTheAgent(t *testing.T) {
+	f := newFake()
+	f.execGate = make(chan struct{})
+	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5")
+	done := make(chan int)
+	go func() { code, _ := getGPU(a); done <- code }()
+	execEntered(t, f)
+	answered := make(chan int)
+	go func() { code, _ := callAgent(a, "GET", "/v1/status", "", agentKey); answered <- code }()
+	select {
+	case code := <-answered:
+		if code != 200 {
+			t.Errorf("status answered %d during an exec", code)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the status read waits for the exec: the lock is held around it")
+	}
+	close(f.execGate)
+	if code := <-done; code != 200 {
+		t.Errorf("the read answered %d", code)
+	}
+}
+
+func TestGpuASecondReadDuringAnExecIs503AtOnce(t *testing.T) {
+	f := newFake()
+	f.execGate = make(chan struct{})
+	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5")
+	done := make(chan int)
+	go func() { code, _ := getGPU(a); done <- code }()
+	execEntered(t, f)
+	code, body := getGPU(a)
+	wantCall(t, "the second read", code, body, 503, noReading)
+	if n := f.count(&f.execs); n != 1 {
+		t.Errorf("%d execs, want 1", n)
+	}
+	close(f.execGate)
+	if code := <-done; code != 200 {
+		t.Errorf("the first read answered %d", code)
+	}
+	if code, _ := getGPU(a); code != 200 || f.count(&f.execs) != 2 {
+		t.Errorf("after the first read ended: %d, %d execs", code, f.count(&f.execs))
+	}
+}
+
+func TestGpuAfterATimeoutNoNewExecUntilTheOldOneEnds(t *testing.T) {
+	f := newFake()
+	f.execGate = make(chan struct{}) // never closed: nvidia-smi hangs
+	f.execID, f.running = "x9", true
+	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5")
+	a.gpuTimeout = 50 * time.Millisecond
+	code, body := getGPU(a)
+	wantCall(t, "the timeout", code, body, 503, noReading)
+	for i := 0; i < 2; i++ {
+		code, body = getGPU(a)
+		wantCall(t, "while it runs", code, body, 503, noReading)
+	}
+	f.mu.Lock()
+	execs, asked, id := f.execs, f.runningCalls, f.lastRunningID
+	f.mu.Unlock()
+	if execs != 1 || asked != 2 || id != "x9" {
+		t.Errorf("%d execs, %d asks about %q: want 1, 2, x9", execs, asked, id)
+	}
+	f.mu.Lock()
+	f.runningErr = errors.New("docker down")
+	f.mu.Unlock()
+	code, body = getGPU(a)
+	wantCall(t, "the ask fails", code, body, 503, noReading)
+	f.mu.Lock()
+	f.runningErr, f.running, f.execGate, f.execID = nil, false, nil, "x10"
+	f.mu.Unlock()
+	code, _ = getGPU(a)
+	if f.count(&f.execs) != 2 || code != 200 {
+		t.Errorf("after the old exec ended: %d, %d execs", code, f.count(&f.execs))
+	}
+	getGPU(a)
+	if f.count(&f.runningCalls) != 4 {
+		t.Error("a clean read left the old exec id behind")
+	}
+}
+
+func TestGpuReadDoesNotDelayAStop(t *testing.T) {
+	f := newFake()
+	f.execGate = make(chan struct{})
+	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5")
+	go getGPU(a)
+	execEntered(t, f)
+	code, _ := callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
+	wantCall(t, "delete", code, "", 202, "")
+	waitGone(t, a, "e1")
+	close(f.execGate)
 }
