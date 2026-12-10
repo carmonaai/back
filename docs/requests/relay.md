@@ -163,6 +163,9 @@ gate and then built again behind it.
 
 **Idle connections expire at 4 s, under the engines' 5 s keep-alive.** Reusing a socket the peer has just
 closed produces a connect error on a request that had already been sent, which is a retry for no reason.
+The readers of an engine's `/metrics` and `/v1/models` have a pool of their own with the same 4 s limit, and
+the service switches off Reactor Netty's client log lines: they print the connection's addresses, and the
+service logs a failed read by its class name.
 
 **Thirty seconds for the first token is generous on purpose.** On this hardware TTFT p95 was 253–351 ms with
 three tiers running at once, so 30 s is not a latency target — it is the ceiling that catches a sleeping GPU
