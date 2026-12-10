@@ -83,10 +83,10 @@ routed.
 - `IdempotentRetryer`: the retry policy for calls that may be repeated.
 
 ### account-service — the person
-`api/account-service/src/main/java/ai/carmona/account/` (schema `accounts`, 2 migrations)
+`api/account-service/src/main/java/ai/carmona/account/` (schema `accounts`, 6 migrations)
 
 - `AccountResource`: register (the service answers **202** whether or not the email is known, so nobody can
-  probe who has an account; the gateway answers 403 first unless `registration-open` is true), verify-email and
+  probe who has an account, after it checked that `termsVersion` and `privacyVersion` are the current ones: 400 `terms_required`, known email or not, before the email is looked up; the gateway answers 403 first unless `registration-open` is true), verify-email and
   its resend (202 for every address; the mail goes after the answer), password-reset request and confirm,
   `PUT /accounts/{id}` (name only), `GET /accounts/{id}/export`, `DELETE /accounts/{id}`.
 - Passwords: **Argon2id**. The hash never leaves this service and no `Out` record carries it.

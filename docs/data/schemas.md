@@ -224,10 +224,10 @@ keys removed. The table and every new column carry a `COMMENT` that says what it
 
 `terms_acceptance` (`V2026.10.14.001`) is the evidence that a holder accepted the terms or the privacy notice: the
 account id, the document (`terms` or `privacy`), its version, when and through which channel, unique on the first
-three. It is append-only, enforced by two triggers rather than by convention (the same pattern as billing's
+three (channel `pilot_contract` for a provisioned account, `self_signup` for one that registered itself, written when its email is verified). It is append-only, enforced by two triggers rather than by convention (the same pattern as billing's
 ledger), and it has no foreign key to `account` on purpose: erasing an account must not reach it. One column and two indexes of `V2026.10.15.001__retention.sql` serve the retention sweep: `account.created_at`, a partial index
 for accounts never verified (`account_never_verified`), and one on the expiry of a link. The sweep erases an account whose email was never
-verified after seven days, and expired links, and it never touches `terms_acceptance`.
+verified after seven days, and expired links, and it never touches `terms_acceptance`. `V2026.12.09.001` adds `account.terms_version`, `privacy_version` and `terms_accepted_at`: the versions a sign-up named and when, all three set or all three `NULL` (a check). They are the pending record of an unverified account, copied to `terms_acceptance` at verification and erased with the account by the sweep; they are `NULL` for an older or a provisioned account.
 
 ## billing: a charge with no price
 

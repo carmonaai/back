@@ -21,15 +21,21 @@ Opens an account. Public, but closed by default: while the gateway has public si
 | `name` | 1 to 256 characters, no control character |
 | `email` | A valid address, at most 256 characters |
 | `password` | 8 to 128 characters |
+| `termsVersion` | The version of the terms of use that is current now (today `placeholder-1`), exactly; spaces around it are ignored |
+| `privacyVersion` | The version of the privacy notice that is current now (today `placeholder-1`), exactly |
 
 ```bash
 curl -s -X POST "$G/auth/register" -H "Content-Type: application/json" \
-  -d '{"name":"Ada","email":"ada@example.com","password":"correct-horse-battery"}'
+  -d '{"name":"Ada","email":"ada@example.com","password":"correct-horse-battery","termsVersion":"placeholder-1","privacyVersion":"placeholder-1"}'
 ```
 
 202 with no body, whether the email is new or already has an account: an owner of a known email gets an email
 instead, so the route does not say who has an account. 400 with `code` `invalid_name`, `invalid_email` or
-`invalid_password` for the first field that breaks its rule (name, then email, then password), and a fixed `detail`. 403 `registration_closed`. 503 when the verification email could not be sent: nothing was saved, repeat
+`invalid_password` for the first field that breaks its rule (name, then email, then password), and a fixed `detail`.
+400 `terms_required`, with the `detail` "accept the current terms of use and privacy notice", when either version is missing or is not
+the current one. It is checked before the email is looked up, so a known and an unknown address get the same answer, and nothing is
+saved and no email is sent. There is no route yet to read the current versions. The two versions are kept with the account until its
+email is verified, then they become two acceptances in its data export. 403 `registration_closed`. 503 when the verification email could not be sent: nothing was saved, repeat
 the call.
 
 ### POST /accounts/verify-email
@@ -385,6 +391,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 | Status | `code` | Where |
 |---|---|---|
 | 400 | `invalid_name`, `invalid_email`, `invalid_password`, `invalid_link` | Register, verify email, password reset, change my name |
+| 400 | `terms_required` | Register |
 | 400 | `invalid_name`, `invalid_expires_at`, `invalid_page`, `invalid_request` | API keys |
 | 401 | `invalid_credentials` | Login |
 | 403 | `email_not_verified` | Login |

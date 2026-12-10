@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-09, the versions of the terms accepted at sign-up
+
+`POST /auth/register` now carries `termsVersion` and `privacyVersion`, and the answer is 400 `terms_required` when either is missing or is not the current label (`carmona.account.terms-version` and `privacy-version`, both `placeholder-1` until the real texts exist), the same for a known and an unknown address. The two labels and the server's moment are kept on the account until its email is verified, then copied to `terms_acceptance` with the channel `self_signup`; an account never verified leaves nothing behind. Public sign-up stays closed. In [the console reference](api/reference-console.md) and [the account service](services/account.md#the-versions-named-at-sign-up).
+
 ## 2026-12-09, the credit history
 
 A member reads the ledger of an organization newest first with `GET /billing/organizations/{id}/ledger`: top-ups, grants, adjustments, refunds, and token usage and machine hours summed per UTC day. Each row carries the balance just after it, a filter by `kind`, a range of at most 90 days back and a cursor over one snapshot, so a page never moves when an entry is written between two reads. Only a top-up shows its reference. The gateway takes it on a route of its own, `billing-ledger`, and a read the database cuts at 5 seconds is a 503 with the code `read_timeout`. See [the usage reference](api/reference-usage.md#get-billingorganizationsidledger), [the billing service](services/billing.md#the-credit-history) and the [route table](services/gateway.md#the-route-table).

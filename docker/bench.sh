@@ -43,7 +43,7 @@ verify_email() {
 # Synthetic account; each tier's organization gets R$100 and its tier (staff-set, before the key is used).
 email="bench-$RANDOM$RANDOM@example.com"
 pass='correct-horse-battery'
-curl -s -o /dev/null "${J[@]}" -X POST "$G/auth/register" -d "{\"name\":\"Bench\",\"email\":\"$email\",\"password\":\"$pass\"}"
+curl -s -o /dev/null "${J[@]}" -X POST "$G/auth/register" -d "{\"name\":\"Bench\",\"email\":\"$email\",\"password\":\"$pass\",\"termsVersion\":\"placeholder-1\",\"privacyVersion\":\"placeholder-1\"}"
 verify_email "$email"
 token=$(json token "$(curl -s "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"$email\",\"password\":\"$pass\"}")")
 A=(-H "Authorization: Bearer $token")

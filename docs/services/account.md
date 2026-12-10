@@ -78,13 +78,15 @@ account gone.</figcaption>
 When registration is open, `POST /auth/register` **answers 202 whether the email is new, already
 registered, or being registered twice at the same instant**. That is enumeration resistance: the endpoint cannot
 be used to ask whether an address has an account. It answers 400, with a `code` per rule (`invalid_name`, `invalid_email`, `invalid_password`), for an invalid name,
-email or password, and 503 when the mail fails.
+email or password, 400 `terms_required` when the request does not name the current versions of the terms of use and
+the privacy notice (`termsVersion` and `privacyVersion`, see below), and 503 when the mail fails.
 
 Behind it, the two cases are genuinely different, and `POST /accounts` shows it:
 
 | Case | What happens | Status |
 |---|---|---|
 | invalid name, email or password | nothing is saved | 400, with a `code` per rule |
+| terms or privacy version not current | nothing is saved, no mail; checked before the email is looked up, so a known email gets it too | 400 `terms_required` |
 | new email | the account is saved and a verification email is sent in the same transaction | 201, `Location: /accounts/{id}` |
 | known email | the owner is sent a "you already have an account" email instead | 202 |
 | two at once | the loser hits the unique constraint and answers like a known email | 202 |
@@ -94,6 +96,17 @@ Behind it, the two cases are genuinely different, and `POST /accounts` shows it:
 `AuthResource.register`, which returns `accepted()` whichever of the first three happened and passes a 400 through. The input rules
 are small and explicit: the name is 1–256 characters after stripping, the email is normalised to lower case
 and must match `^[^@\s]+@[^@\s]+\.[^@\s]+$` within 256 characters, and the password is 8–128 characters.
+
+### The versions named at sign-up
+
+The request carries `termsVersion` and `privacyVersion`. After `strip()` each must equal the current label, exactly:
+`carmona.account.terms-version` and `carmona.account.privacy-version`, both `placeholder-1` until the real texts exist (a
+label of letters, digits, dot, underscore or hyphen, 1 to 64 characters, checked at start). Anything else, missing or blank
+included, is a 400 `terms_required`. The two labels and the server's moment (never a value from the request) are stored on the
+`account` row in the same transaction. They are a pending record: when the email is verified, by the link or by a reset
+that verifies it, they are copied to `terms_acceptance` as two rows with the channel `self_signup` and the moment of sign-up,
+once. An account that is never verified is erased by the sweep with its columns and leaves no acceptance. The columns are
+`NULL` for an account opened before this and for a provisioned one, whose evidence stays in `terms_acceptance` as before.
 
 ### Provisioning, the way accounts are opened now
 
@@ -257,20 +270,20 @@ gateway does not route them.
 | `POST /accounts/provision` | internal token, the operator | 200 with the id, 400 for a refused request |
 | `POST /accounts/lookup` | internal token, organization-service | 200 with the id, 404 |
 | `GET /accounts` | internal token, nobody calls it | a page of accounts, size capped at 100 |
-| `POST /accounts` | open internal, auth-service | 201, 202, 400 for invalid input, or 503 when mail fails |
+| `POST /accounts` | open internal, auth-service | 201, 202, 400 for invalid input or a version that is not current, or 503 when mail fails |
 
 `POST /accounts` carries no secret: it is protected only by not being routed. The registration filter at the
 gateway is what keeps it from the public.
 
 ### Tables
 
-Schema `accounts`, migrations `V2026.10.02.001` to `V2026.10.15.001`.
+Schema `accounts`, migrations `V2026.10.02.001` to `V2026.12.09.001`.
 
 | Table | Holds | Notes |
 |---|---|---|
-| `account` | id, name, unique email, Argon2id hash, `email_verified_at`, `created_at` | partial index `account_never_verified` on `created_at` where unverified |
+| `account` | id, name, unique email, Argon2id hash, `email_verified_at`, `created_at`, and the pending sign-up record `terms_version`, `privacy_version`, `terms_accepted_at` (all three or none) | partial index `account_never_verified` on `created_at` where unverified |
 | `account_token` | SHA-256 of the link, account, purpose, `expires_at`, `created_at` | cascades with the account; index on `expires_at` |
-| `terms_acceptance` | account id, document (`terms` or `privacy`), version, `accepted_at`, channel | append-only by trigger; no foreign key, so erasure of the account leaves it |
+| `terms_acceptance` | account id, document (`terms` or `privacy`), version, `accepted_at`, channel (`pilot_contract` or `self_signup`) | append-only by trigger; no foreign key, so erasure of the account leaves it |
 
 ### The retention sweep
 
@@ -278,7 +291,7 @@ Schema `accounts`, migrations `V2026.10.02.001` to `V2026.10.15.001`.
 and links past their expiry. That is LGPD art. 15 and 16: the data goes when its purpose ends. Each batch is one
 `DELETE` over rows locked with `FOR UPDATE SKIP LOCKED`, so replicas running the same minute take different
 rows. A run deletes at most `sweep-batch-size` times `sweep-max-batches` rows of each kind and logs one line
-when it deleted anything. Acceptances are not swept: they are kept as evidence on purpose.
+when it deleted anything. The pending sign-up record is columns of the account row, so it goes with the account. Acceptances are not swept: they are kept as evidence on purpose, and a self-signup acceptance exists only for a verified account.
 
 | Setting | Default | Limit |
 |---|---|---|

@@ -99,7 +99,7 @@ async function mail(subject) {
 const steps = [
   { title: "1. Sign up", say: "Sign-up goes gateway → auth-service → account-service. The answer is <b>202 whether the email is new or not</b>, so nobody can probe who has an account.",
     run: async out => {
-      const r = await call("POST", "/auth/register", { json: { name: "Demo", email: s.email, password: s.password } });
+      const r = await call("POST", "/auth/register", { json: { name: "Demo", email: s.email, password: s.password, termsVersion: "placeholder-1", privacyVersion: "placeholder-1" } });
       const early = await call("POST", "/auth/login", { json: { email: s.email, password: s.password } });
       out(`POST /auth/register → ${r.status}\nlogin before verifying → ${early.status} (${early.data.detail || ""})`);
       return r.status === 202 && early.status === 403;

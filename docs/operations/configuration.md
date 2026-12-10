@@ -119,6 +119,8 @@ Read [Account](../services/account.md).
 | `carmona.account.sweep-batch-size` | | `500` | Rows deleted per statement. From 1 to 1000. |
 | `carmona.account.sweep-max-batches` | | `20` | Statements per run for each kind of row. From 1 to 100. |
 | `carmona.account.sweep-cron` | | `0 41 3 * * *` | When the sweep runs: every day at 03:41. `-` switches it off. |
+| `carmona.account.terms-version` | | `placeholder-1` | The version of the terms of use that a sign-up must name. Letters, digits, dot, underscore, hyphen, 1 to 64 characters; the service does not start otherwise. |
+| `carmona.account.privacy-version` | | `placeholder-1` | The same for the privacy notice. |
 | `carmona.mail.from` | `CARMONA_MAIL_FROM` | a local placeholder sender | The sender of verification and reset mail. In production its host must not be `localhost`, end in `.local` or be a loopback address, or the service does not start. |
 | `carmona.console.url` | `CONSOLE_URL` | `http://localhost:3000` | Where the links in the mails point. The same rule as `carmona.mail.from` holds in production. |
 | `spring.mail.host` | `MAIL_HOST` | none; the yaml has no default, so the service does not start without it | The SMTP host. Compose points it at Mailpit. |

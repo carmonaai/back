@@ -111,7 +111,7 @@ cookie() { sed -nE 's/^set-cookie: (__Host-carmona-rt=[^;]+);.*/\1/ip' "$HDRS" |
 # register, verify the email (Mailpit), login a fresh account; sets $email, $token and $rt (refresh cookie)
 account() {
   email="smoke-$RANDOM$RANDOM@example.com"
-  expect 202 "${J[@]}" -X POST "$G/auth/register" -d "{\"name\":\"Smoke\",\"email\":\"$email\",\"password\":\"$pass\"}"
+  expect 202 "${J[@]}" -X POST "$G/auth/register" -d "{\"name\":\"Smoke\",\"email\":\"$email\",\"password\":\"$pass\",\"termsVersion\":\"placeholder-1\",\"privacyVersion\":\"placeholder-1\"}"
   expect 403 "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"$email\",\"password\":\"$pass\"}"   # not verified yet
   grep -q '"code":"email_not_verified"' "$BODY" || { echo "FAIL the 403 of an unverified login lacks the code email_not_verified"; note_fail; }
   expect 204 "${J[@]}" -X POST "$G/accounts/verify-email" -d "{\"token\":\"$(mail_token "$email" verify-email)\"}"
@@ -123,11 +123,12 @@ account() {
 ## Accounts and login
 account
 # A known email answers like a new one (no account enumeration); its owner gets an email instead.
-expect 202 "${J[@]}" -X POST "$G/auth/register" -d "{\"name\":\"Smoke\",\"email\":\"${email^^}\",\"password\":\"$pass\"}"
+expect 202 "${J[@]}" -X POST "$G/auth/register" -d "{\"name\":\"Smoke\",\"email\":\"${email^^}\",\"password\":\"$pass\",\"termsVersion\":\"placeholder-1\",\"privacyVersion\":\"placeholder-1\"}"
 for _ in $(seq 20); do all=$(mails "$email"); grep -q 'Você já tem uma conta na Carmona' <<<"$all" && break; sleep 0.5; done
 grep -q 'Você já tem uma conta na Carmona' <<<"$all" && echo "ok   the owner of the known email was told by email" \
   || { echo "FAIL no 'already registered' email"; note_fail; }
 expect 400 "${J[@]}" -X POST "$G/auth/register" -d '{"name":"Smoke","email":"not-an-email","password":"correct-horse"}'
+expect 400 "${J[@]}" -X POST "$G/auth/register" -d "{\"name\":\"Smoke\",\"email\":\"$email\",\"password\":\"$pass\",\"termsVersion\":\"old\",\"privacyVersion\":\"old\"}"   # G-14: the known address is refused like any other
 expect 401 "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"$email\",\"password\":\"wrong-password\"}"
 expect 401 "${J[@]}" -X POST "$G/auth/login" -d '{"email":"nobody@example.com","password":"wrong-password"}'
 A=(-H "Authorization: Bearer $token")

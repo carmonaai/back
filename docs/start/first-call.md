@@ -19,12 +19,12 @@ G=http://localhost:8080
 
 ## 1. Make an account
 
-Public sign-up is closed by default; the local stack opens it. Register, with a password of 8 to 128 characters:
+Public sign-up is closed by default; the local stack opens it. Register, with a password of 8 to 128 characters and the current versions of the terms and the privacy notice (`placeholder-1` for both until the real texts exist):
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' -X POST "$G/auth/register" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Ada","email":"ada@example.com","password":"correct-horse-battery"}'
+  -d '{"name":"Ada","email":"ada@example.com","password":"correct-horse-battery","termsVersion":"placeholder-1","privacyVersion":"placeholder-1"}'
 ```
 
 `202`. The account exists but cannot log in until the email is verified. The local stack mails to Mailpit, whose
