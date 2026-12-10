@@ -125,7 +125,7 @@ unqualified table names work. All eight services cap every statement at 5 s with
 Files live in `src/main/resources/db/migration/` of the owning service and are named
 `V<year>.<month>.<day>.<n>__<description>.sql` — `V2026.10.02.001__create_table.sql` in account-service,
 `V2026.10.05.001__api_key_expiry.sql` in auth-service, `V2026.10.03.002__batch_prices.sql` in billing-service.
-Twenty-five files across the eight services that have a schema today. The date prefix orders migrations by the day they were written,
+Thirty-three files across the eight services that have a schema today. The date prefix orders migrations by the day they were written,
 which survives two branches merging in either order; Flyway's own counter would not. Each service keeps its own
 `flyway_schema_history` inside its own schema, so one service's migrations never see another's.
 
@@ -219,6 +219,8 @@ unique index `machine_one_hold` lets one row hold one machine of a provider at a
 `detail` of 500 characters at most. The service writes `detail` through one class that keeps only a reason word, an id or a flag name, and stores
 anything else as `invalid`; the one free text is the engine's own exception line, or else the last lines, of the log of an engine that failed before it served, with control characters and
 keys removed. The table and every new column carry a `COMMENT` that says what it is for, and the tables say that they hold no personal data.
+
+`V2026.12.09.001__machine_hours.sql` adds four columns to `loaded_model`, the machine time of a run. `price_per_hour_micro_brl` is the run's price, copied from the machine when the line opens. `slice_ms` is the length of one debit, from 10,000 to 3,600,000, copied from the setting at the same moment so that a changed setting never moves a slice already posted. `billed_until` is how far the ledger has been debited (`connected_at` at the start). `billed_micro_brl` is the sum debited so far, `NOT NULL DEFAULT 0` so that a sum over lines needs no `COALESCE`. Three of them carry a named check of their own (`loaded_model_price_not_negative`, `loaded_model_slice_in_range`, `loaded_model_billed_not_negative`; `billed_until` has none of its own), and two checks span columns: `loaded_model_meter_is_whole` (price, slice and `billed_until` are all null or all set; null means the line is not metered, which is the case for the operator's own lines and for lines older than the migration) and `loaded_model_billed_inside_the_line` (`billed_until` lies from `connected_at` to `stopped_at`, so that a close below a debit that was posted is refused by the table as well). That is five checks in all. There is no index: the table holds one row for each run. [Money](money.md) says what the meter does with these columns.
 
 ## accounts: what outlives an account
 

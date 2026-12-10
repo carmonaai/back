@@ -2,7 +2,8 @@
 
 Carmona sells prepaid credit, so the money model has one job: the number a customer sees must be the sum of
 the events that produced it, exactly, forever. Everything here follows from that — the unit, the price table's
-shape, where rounding is allowed to happen, and why the ledger refuses to be edited.
+shape, where rounding is allowed to happen, and why the ledger refuses to be edited. Credit is spent as tokens
+(billing prices a window) and as machine time (deployment-service meters it, one slice at a time).
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -101,6 +102,8 @@ turns the organization's next request into a 402 while that flag is set.</figcap
   <span><i class="is-async"></i> a read, or a scheduled pass (dotted)</span>
 </div>
 
+The six steps below are the token chain; machine time is [a second chain](#a-machine-hour-is-a-second-chain).
+
 1. **Usage windows are sealed by arrival time**, and billing pulls the next one after its cursor.
 2. **The job reads the price in effect at the window's start** — `Price.at`, the latest `effective_from` that
    is not after `windowStart`. A price added later never re-prices an earlier window.
@@ -117,7 +120,7 @@ turns the organization's next request into a 402 while that flag is set.</figcap
 
 Money is an integer count of micro-BRL moved by append-only rows: one price table, one ledger, one balance per
 organization, and one implementation of the arithmetic — `Price`, in the `billing` **library**, so
-billing-service and usage-service cannot drift apart on it.
+billing-service and usage-service cannot drift apart on it. Machine time lands in the same ledger and balance.
 
 ## The unit is a bigint, never a float
 
@@ -144,7 +147,8 @@ One rule sits ahead of the rows: `Price.at` answers a zero price for any model i
 an organization registered for itself (`Price.ownModel`), whatever the history holds. That model is metered, so its tokens appear
 in the usage summary with a cost of 0 (not null, which would read as "unpriced"), and it is never charged per token: the debit
 writes no ledger entry for it and sets nothing aside. It is a rule and not price rows because a row can be forgotten or
-superseded; the price trigger and the seeded rows are untouched ([Model](../services/model.md)).
+superseded; the price trigger and the seeded rows are untouched ([Model](../services/model.md)). The machine it runs on
+is another matter: a machine with a price is not free ([machine time](#a-machine-hour-is-a-second-chain)).
 
 The rows the first migration seeds are **placeholders, not commercial prices**; a deployment sets its own by
 inserting new rows. A model has one row set for the `sync` mode and one for `batch`, and a charge needs a row
@@ -180,7 +184,7 @@ summary is an explanation, not the books.
 `ledger_entry` and `price` carry `BEFORE UPDATE OR DELETE … FOR EACH ROW` and `BEFORE TRUNCATE … FOR EACH
 STATEMENT` triggers calling `refuse_change()`, which raises. A correction is a new entry of type `refund` or
 `adjustment`, never an edit; an entry that would leave the balance below zero is refused unless the caller
-says it may. The trigger is on the table, so it applies to a migration, a `psql` session and a
+says it may (the machine-hour debit always says it may). The trigger is on the table, so it applies to a migration, a `psql` session and a
 future service alike — a convention that only holds in Java is not a guarantee.
 
 **What it does not protect.** The trigger runs for the application's own database user, which can
@@ -188,9 +192,9 @@ future service alike — a convention that only holds in Java is not a guarantee
 mistakes and not against a determined operator. And a trigger cannot tell a correct entry from an incorrect
 one — a wrong amount, inserted once, is append-only history forever, which is what the reconciliation is for.
 `idempotency_key` is `UNIQUE` and the insert is `ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`, so a
-replayed key writes nothing; a usage entry's key is `usage:{organizationId}:{model}:{mode}:{windowStart}`, a grant's is
-`grant:{organizationId}:{key}` and an adjustment's is `adjust:{organizationId}:{key}`, so the three never meet.
-A machine-hour debit is also an entry of type `usage`, with the key `machine:{organizationId}:{key}`; the credit history tells it from token usage by that key prefix.
+replayed key writes nothing. The four key shapes are `usage:{org}:{model}:{mode}:{windowStart}`, `grant:{org}:{key}`,
+`adjust:{org}:{key}` and `machine:{org}:{lineId}:{sliceStartEpochMs}`, and they never meet. A machine-hour debit is also an
+entry of type `usage`; the credit history tells it from token usage by the key prefix `machine:`.
 The entry types the table allows are `grant`, `usage`, `refund`, `adjustment` and `top_up`.
 
 ## The balance moves in the same transaction
@@ -201,7 +205,7 @@ an upsert — `ON CONFLICT (organization_id) DO UPDATE SET amount = balance.amou
 takes the row lock and serialises concurrent writers, so there is no `version` column. Entries, balance updates
 and the cursor move all happen in one `transaction.execute`; a window is billed entirely or not at all. The
 ledger is the truth and the balance is a cache of it, which is acceptable only because the two are written
-together: if the transaction rolls back, both do.
+together: if the transaction rolls back, both do. A machine-hour debit is one entry and one balance move in the same way.
 
 ## Reconciliation: a balance against the sum of its ledger
 
@@ -214,10 +218,97 @@ against a real ledger sum and fails the check.
 `reconcile()` runs every `carmona.billing.reconcile-every` (10 minutes; compose runs the debit job every 2 s
 rather than 60 s so billing is visible within seconds). It re-syncs every `no_credit` flag, logs the
 organizations whose balance differs from their ledger at ERROR with ids only, and **fixes nothing** — an
-automatic repair would erase the evidence of whatever produced the drift. Ask on demand at
+automatic repair would erase the evidence of whatever produced the drift. It never reads an entry's type, so machine
+hours are inside it; it cannot see a line that never reached the ledger, which the
+[standing check](#a-machine-hour-line-that-will-not-advance) can. Ask on demand at
 `GET /actuator/reconcile` on billing's management port (8081, never published, never routed), or run
 [revenue-check.sh](https://github.com/carmonaai/back/blob/main/docker/revenue-check.sh), which calls it from
 inside the compose network and exits non-zero so cron or CI can fail on drift.
+
+## A machine hour is a second chain
+
+deployment-service meters machine time on its own. Each run on a machine is a `loaded_model` line with four money
+columns, `price_per_hour_micro_brl`, `slice_ms`, `billed_until` and `billed_micro_brl`; the first three are null on an
+unmetered line.
+
+- **The price** is `carmona.deployment.machines[n].price-per-hour-micro-brl`, 0 to 1,000,000,000, 0 when unset. It is
+  copied onto the line when it opens; a resume takes the offer's price of that moment. Only a configured machine can be
+  launched; market prices in the catalog are information only.
+- **The slice** is `carmona.deployment.meter.slice` (5 minutes), also copied at open. Every `pass-every` (30 seconds) a
+  pass takes 50 due lines and posts up to 12 slices of each. A slice `[start, end)` begins at `billed_until` and ends at
+  `start + slice_ms`, or at `stopped_at` for the last slice of a closed line. Its amount is
+  `floorDiv(price × ms + 1,800,000, 3,600,000)`: half up, once per slice, an error under half a micro-BRL. At R$10 an
+  hour (an example figure) a whole slice is 833,333 micro-BRL.
+- **Exactly once.** `POST /billing/machine-hours` (internal token, no gateway route) writes one entry of type `usage`,
+  negative, with the reference `deployment:<deployment id>`; then one compare-and-set moves `billed_until`. After a crash
+  between the two, the next pass rebuilds the same slice and key and billing writes nothing. Two workers make one row
+  and one move; the loser counts `lost_race`.
+- **The close.** The line closes at `now` on every exit from `serving`, never below `billed_until`. A dead engine is
+  billed until the watch gives up: ten misses 30 seconds apart, about 5 to 6 minutes.
+- **A price of 0.** The line moves with an amount of 0 and billing is not called: no ledger row, balance row or flag,
+  and the line is never refused or stopped for credit.
+- **When it fails.** Billing not reached (any status but 400 or 422): the pass stops with one WARN
+  (`billing_unavailable`) and the engine keeps serving. A 400 or 422: an ERROR (`charge_refused`) and that line is
+  skipped. Clocks of the service and the database more than 5 seconds apart: the pass is skipped (`clock_drift`).
+
+## No floor under the balance
+
+The debit allows a negative result (`enter(..., allowNegative=true)`), because a running engine cannot be refused. No
+debit path checks `credit_limit`. The exhausted test (`Balance.exhausted()`: amount plus limit at most 0, so exactly 0
+is exhausted; `MachineBilling.balance` reads the same sum) and the balance answer (`creditLimitMicroBrl`) are its only
+readers, and nothing writes it.
+
+One deployment therefore ends below zero by at most one slice, plus one pass, plus the stop's latency (defaults: 5
+minutes, 30 seconds, the stop; about R$1 at R$10 an hour). Add billing's token-pull lag on the same balance (up to 8
+minutes, `Overshoot`); add a whole outage of billing, in which the engine serves on and the catch-up posts 12 slices
+per line per pass before any answer says no credit; and there is no bound across the deployments of one organization.
+Not built: stopping every deployment at the first answer, and a cap on unbilled time.
+
+## Stop at zero credit
+
+The debit's answer carries `noCredit`. After each slice of a line with a price above 0, when it is true and the line is
+open, the meter moves the line and calls `stopForNoCredit`: the deployment goes `stopping`, then `stopped`, with
+`stateReason` `no_credit` ("the prepaid balance ran out"), its machine released and its name kept. A launch or resume
+with a price above 0 and an exhausted balance is a 402 `insufficient_balance` ("the prepaid balance is used up"); a
+balance that cannot be read is a 503 `billing_unavailable` ("the balance could not be read"), after one read and no
+retry. A replay of an accepted launch is answered first. A top-up restarts nothing. At zero credit the gateway answers
+402 to every key, so the customer's own deployment is unreachable, stopped or not ([Not built](../reference/not-built.md)).
+
+## A machine-hour line that will not advance
+
+Signs: the ERROR "billing refused a slice of line ...", `charge_refused` rising and
+`carmona_deployment_meter_unbilled_seconds` growing. A 422 means a key reused with other content: a hand-made row, or a
+close below a slice already billed (clocks about 10 seconds apart). The line waits for an operator; the ledger debit is
+real. In the stack's database (as in [Free a hold that is stuck](../operations/own-machine.md#free-a-hold-that-is-stuck)),
+read what the ledger holds for the slice. `<start ms>` is the line's `billed_until` as epoch milliseconds, `<org>` its
+deployment's organization; the negated answer is `:ledger_amount`.
+
+```sql
+SELECT amount FROM billing.ledger_entry WHERE idempotency_key = 'machine:<org>:<line>:<start ms>'
+```
+
+Then move the line past that slice. Write the values in place of the three `:` names, `:line` (the line id) and `:start`
+(its `billed_until`) between single quotes:
+
+```sql
+UPDATE deployments.loaded_model
+SET billed_micro_brl = billed_micro_brl + :ledger_amount,
+    billed_until = LEAST(billed_until + slice_ms * INTERVAL '1 millisecond', stopped_at)
+WHERE id = :line AND billed_until = :start
+```
+
+`LEAST` ignores a null `stopped_at`, so an open line moves a whole slice. If the line is closed below that slice's end,
+the row bills time after the stop: refund the difference with `POST /billing/adjustments` carrying `organizationId`,
+`type` `refund`, a positive `amountMicroBrl`, a `reference` (1 to 256 characters, required) and the `idempotencyKey`
+`machine-fix:<line>:<start ms>`, with the internal token, from the `tools` container as in
+[First call](../start/first-call.md). The job then goes on from the new `billed_until`.
+
+The standing check, [machine-hours-check.sh](https://github.com/carmonaai/back/blob/main/docker/machine-hours-check.sh),
+compares each metered line's `billed_micro_brl` with the negated sum of the ledger rows keyed
+`machine:<org>:<line>:`, and checks that each slice start is on the `slice_ms` grid from `connected_at` and before
+`billed_until`. If the first read finds a difference it reads again 5 seconds later, and fails only for lines that
+differ both times; it names the line id and no organization, amount or key. It does not find a ledger row that has no
+machine-hour line, and `revenue-check.sh` never sees a line.
 
 ## Why it is like this
 
@@ -256,3 +347,9 @@ grant and a flag can disagree for a moment, which is why the customer-facing bal
   — one window, one transaction, the cursor, and `reconcile()`.
 - [BillingRepository.java](https://github.com/carmonaai/back/blob/main/api/billing-service/src/main/java/ai/carmona/billing/BillingRepository.java)
   — the idempotent insert, the balance upsert and the `FULL OUTER JOIN`.
+- [MeterJob.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/MeterJob.java)
+  — one pass: the slices, the post, the move and the stop.
+- [MeterMath.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/MeterMath.java)
+  — the amount of a slice.
+- [deployment V2026.12.09.001](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/resources/db/migration/V2026.12.09.001__machine_hours.sql)
+  — the four columns of the line and their checks.

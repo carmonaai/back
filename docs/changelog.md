@@ -4,6 +4,30 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-10, a deployment that never reached the registry stops in 10 seconds
+
+A deployment that never reached the registry has no request to drain, so its engine is now stopped with a grace of 10 seconds and no longer waits out the 660 seconds a served engine gets. The agent's `DELETE /v1/engine/{id}` takes an optional `graceSeconds` from 1 to 660 (absent means 660); an agent image built before this ignores it. The fit rule counts the cold-container overhead of 1.40 GiB, so a launch refuses more models than before. The event of a failed engine keeps the engine's own exception line (500 characters at most), and the agent returns the last 200 lines of the engine's log (`logTail`). See [Deployment](services/deployment.md) and [if the machine goes off](operations/own-machine.md#if-the-machine-goes-off).
+
+## 2026-12-10, engine readers drop an idle connection after 4 seconds
+
+The readers of an engine's `/metrics` and `/v1/models` in inference-service drop a pooled connection after 4 seconds idle, under the 5 seconds the engines keep one, so a socket the engine has closed is never reused. The Reactor Netty client logs of inference-service are off. See [Resilience](architecture/resilience.md).
+
+## 2026-12-10, a deployment stops at zero credit
+
+A launch or a resume at a price above 0 answers 402 `insufficient_balance` ("the prepaid balance is used up") when the balance has run out, or 503 `billing_unavailable` ("the balance could not be read") when it cannot be read. A serving deployment stops at the debit that leaves the balance at 0 or less, with `stateReason` `no_credit`. A top-up restarts nothing. See [Money](data/money.md#stop-at-zero-credit).
+
+## 2026-12-10, machine hours are debited from the prepaid balance
+
+A launched deployment on a machine priced above 0 is debited for the seconds its engine serves, in slices of 5 minutes, each by the internal `POST /billing/machine-hours`, which writes one `usage` entry in the ledger; a price of 0 writes none, and the balance has no floor. `DeploymentOut` gains `costSoFarMicroBrl`, `debitedMicroBrl` and `servedSeconds`, and deployment-service publishes five `carmona_deployment_meter_*` metrics. See [what a deployment costs](services/deployment.md#what-a-deployment-costs), [the usage reference](api/reference-usage.md), [Money](data/money.md) and [ADR 0013](decisions/0013-a-machine-hour-is-debited-by-one-guarded-call.md).
+
+## 2026-12-09, the machine agent's image is published by CI
+
+The image of the machine agent is built, pushed and attested by a workflow of its own, and the runbook pulls it by digest. See [install the agent on the machine](operations/own-machine.md#install-the-agent-on-the-machine), [the agent-image workflow](operations/ci.md#the-agent-image-workflow) and [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
+
+## 2026-12-09, the catalog of machines and models
+
+A customer reads what a launch could use before launching: `GET /catalog/models` and `GET /catalog/models/lookup` for Hugging Face models, and `GET /organizations/{org}/catalog/offers` for the machines, own and market. A market offer is information only, with `rentable` false, and an offer can carry the fit of a model by the rule a launch applies. The gateway takes them on two routes of their own, `catalog` and `catalog-offers`, with 20 seconds. See [Catalog](services/catalog.md) and [ADR 0014](decisions/0014-the-catalog-is-a-package-of-deployment-service.md).
+
 ## 2026-12-09, names, e-mails and joined dates in the member list
 
 `GET /organizations/{id}/members` now answers, for every member, the `name`, `email` and `createdAt` (the joined date, UTC) next to the ids and role, and every member sees them for every other member. The names come from account-service in one batch call per page, `POST /accounts/lookup-many` (internal, at most 100 ids); when an account is gone or account-service cannot be asked the row stays and its `name` and `email` are null. Adding a member and changing a role still answer ids and role only. See [the API call](api/reference-console.md), [the organization service](services/organization.md), [the account service](services/account.md) and [Privacy by design](architecture/security.md#privacy-by-design-no-content-anywhere).

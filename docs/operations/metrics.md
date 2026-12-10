@@ -46,6 +46,11 @@ Tags are listed as published. Timers have a `_bucket`, `_count` and `_sum` serie
 | `carmona_gateway_rate_limit_refused_total` | counter | `route` | gateway-service: requests its rate limiter refused (Micrometer name `carmona.gateway.rate_limit.refused`) |
 | `carmona_deployment_pipeline_failures_total` | counter | `reason` (a failure word of the deployment, such as `engine_failed`, `starting_timeout`, `registry_refused`, `engine_lost` or `machine_lost`) | deployment-service: launched deployments that failed, counted once when the move to `stopping` is made. No alert rule reads it yet |
 | `carmona_deployment_pipeline_orphans_stopped_total` | counter | none | deployment-service: engines of the platform's shape that no deployment owned and the audit stopped. An engine that drains for several minutes can be counted again at the next audit. No alert rule reads it yet |
+| `carmona_deployment_meter_unbilled_seconds` | gauge | none | deployment-service: whole seconds of served time not yet debited, over the lines the last pass found due (an open line counts to now); 0 when none is due; absent before the first pass. No alert rule reads it yet |
+| `carmona_deployment_meter_slices_total` | counter | `result` (`posted`, `lost_race`) | deployment-service: slices of machine time the meter handled. `posted`: a line moved past a slice (at a price of 0 there is no call to billing); `lost_race`: the line was found already moved by another worker or by a close |
+| `carmona_deployment_meter_debited_micro_brl_total` | counter | none | deployment-service: micro-BRL posted to the ledger for machine time |
+| `carmona_deployment_meter_failures_total` | counter | `reason` (`billing_unavailable`, `charge_refused`, `clock_drift`) | deployment-service: `billing_unavailable`, the pass stopped because billing was not reached; `charge_refused`, billing answered a slice with a 400 or a 422 and the line waits for a person ([the way out](../data/money.md#a-machine-hour-line-that-will-not-advance)); `clock_drift`, the pass was skipped because the clocks of the database and of the service differ by over 5 s. No alert rule reads it yet |
+| `carmona_deployment_meter_stops_total` | counter | `reason` (`no_credit`) | deployment-service: deployments stopped because a debit left the balance at 0 or below ([Money](../data/money.md#stop-at-zero-credit)) |
 
 Three of these need a sentence of their own.
 
@@ -63,7 +68,8 @@ Three of these need a sentence of their own.
   growing age and not as a missing series ([Models registered while the service runs](../services/inference-registered-models.md)).
 
 The reasoning tokens of a request are not a metric: they travel in the usage event ([Metering](../services/metering.md)), and
-`carmona_inference_tokens_total` counts output tokens as the engine did, with the reasoning inside them.
+`carmona_inference_tokens_total` counts output tokens as the engine did, with the reasoning inside them. The [catalog](../services/catalog.md)
+publishes no metric of its own.
 
 ## The three timers that follow a request
 

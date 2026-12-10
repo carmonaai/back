@@ -2,7 +2,7 @@
 # The dashboards in grafana/dashboards, checked the way check-prometheus.sh checks the rules: valid JSON, a unique uid, unique panel ids, every panel that is not a row on the
 # Prometheus datasource with an expression, every expression parsed by promtool in the pinned image, and every carmona_ metric a panel or rules.yml names found as a string
 # literal in the Java of api/*/src/main (the names were read from there, so a metric renamed in Java fails here and not on the operator's screen). Needs jq and Docker, no stack.
-# CI runs it before the build (ci.yaml); run it from anywhere.
+# CI runs it in the job `checks` of ci.yaml, which does not wait for the build; run it from anywhere.
 #   bash docker/check-dashboards.sh
 set -euo pipefail
 cd "$(dirname "$0")"

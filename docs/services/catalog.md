@@ -1,0 +1,100 @@
+# Catalog
+
+## What it is
+
+The catalog is what a customer can look at before a launch: the machines that can be offered and the models that exist. It is public information read from the sites that publish it, and nothing of it is stored.
+
+It is a package of [deployment-service](deployment.md) with no table of its own ([ADR 0014](../decisions/0014-the-catalog-is-a-package-of-deployment-service.md)). Three `GET`s reach it through the gateway ([routes](gateway.md#the-route-table)), with a console token only: an API key is a 401.
+
+| Call | Caller | Answers |
+|---|---|---|
+| `GET /organizations/{org}/catalog/offers` | a member of the organization | the machines, the state of each source and, when a model is named, whether it fits each machine |
+| `GET /catalog/models` | any signed-in account | one page of the models of Hugging Face |
+| `GET /catalog/models/lookup` | any signed-in account | one model, with the facts a launch reads |
+
+## The reads
+
+| Call | Parameters |
+|---|---|
+| offers | `model` (`owner/name`) and `revision` (a branch, tag or commit), both optional; `context`, 1 to 2097152, 4096 when left out |
+| models | `q`, 200 characters at most; `task`, `text-generation` (the default), `image-text-to-text` or `feature-extraction`; `sort`, `trendingScore` (the default), `downloads` or `createdAt`; `cursor`, the `next` of the page before, 2000 characters at most and no control character |
+| lookup | `id` (`owner/name`, each part 1 to 96 characters of letters, digits, `_`, `.` and `-`) and `revision` |
+
+A call with no `id-account` is a bare 401. A value out of range or a rule broken is a 400 `invalid_request`, answered before anything outside is asked, so a caller who is not a member of the organization still reads the 400. Then the membership: a stranger, or an organization nobody knows, gets organization-service's own 404 with its text and no code (the offers only; the two model reads need an account and no membership). The two model reads answer a bare 503 when Hugging Face gave no usable answer or both places of the bulkhead are taken. The offers answer a 503 only when organization-service or the database fails: a price site that is down, or a Hugging Face that does not answer for the model asked, never fails them, and the state of each source says so. A model that cannot be launched is a 200 with its refusal word. The gateway waits 20 seconds.
+
+## Machines
+
+The offers answer holds the exchange rate (`fxMicroBrlPerUsd`, `fxAsOf`, `fxSource`, all null until a rate was read), the `offers` and the `sources`. Money is micro-BRL and micro-USD an hour, as a whole number. Every offer has:
+
+| Field | Meaning |
+|---|---|
+| `id`, `source` | `own:<machine id>` for a machine the platform runs, `<source>:<the source's id>` for a market offer; `source` is `own`, `lium` or `runcrate` |
+| `provider`, `rental`, `hostClass`, `reliability` | the market vendor, `on-demand` or `spot`, `datacenter` or `community`, and a score from 0 to 100: null on an own machine, and the score is set by one source only |
+| `gpuName`, `gpuCount`, `gpuMemoryGb`, `country`, `place` | the machine; the memory is of one GPU, and a field a source does not say is null |
+| `available` | true, false or null when the source does not say; on an own machine false while a deployment holds it or when it did not answer within a second |
+| `pricePerHourMicroBrl`, `pricePerHourMicroUsd` | an own machine's price as configured, 0 when nobody priced it; a market offer's price in both, the reais null until a rate was read |
+| `seenAt` | when the source was read (now, for an own machine) |
+| `rentable`, `notRentableReason` | whether a launch can name this `id`, and why not |
+| `fit` | set only when `model` was asked ([below](#does-a-model-fit)) |
+
+The order is own machines first, then the market's by `pricePerHourMicroUsd`, then by `id`.
+
+**A market offer is information:** `rentable` is false, `notRentableReason` is `market_price_only`, and a launch that names its id is refused with 422 `offer_unknown`. A client treats a null `rentable` as not rentable. The reason is in the launch: it names only a machine the platform runs itself (`DeploymentService.launch` asks `provider.offer(id)`, which knows the own machines only), the platform has no way to rent at the price sites, and a launch never reads the catalog.
+
+### The sources
+
+| Source | `id` | `kind` | What it lists | Lifetime |
+|---|---|---|---|---|
+| [Lium](https://lium.io) | `lium` | `gpu` | one offer for each executor, the whole machine, priced per GPU; `community` hosts; the only `reliability` score; `spot` when the site's tier says so | 30 minutes |
+| [Runcrate](https://www.runcrate.ai) | `runcrate` | `gpu` | one offer for each machine size of a card, at the lowest price of one GPU times the count; `datacenter`, `on-demand`, no country and no place | 30 minutes |
+| [PTAX](https://www.bcb.gov.br) | `bcb-ptax` | `fx` | the central bank's selling rate of the dollar: the last bulletin of today in Brasilia, or of the first earlier day that has one, seven days counted in all | 12 hours |
+
+Each source has a `state`: `loading` (no attempt has ended), `ok`, `stale` (the last read failed, or the records are older than their lifetime), `error` (it failed and nothing was ever read) or `off`. `count` is the records kept and `unmapped` the cards dropped because no row of `catalog/gpus.json` names their GPU. A card under 16 GB is dropped as well. A source that is not in `CatalogSources.MARKET_SOURCES` is `off`, and with none in it the catalog lists only the own machines and reads no rate.
+
+A price is the site's own decimal times 10^6, half up, as micro-USD; micro-BRL is the rate times that, half up once, and null until a rate was read. There is no markup.
+
+## Does a model fit
+
+`fit` has a `verdict` (`fits`, `does_not_fit` or `cannot_tell`), `neededGib` and `budgetGib` (GiB, two decimals, the verdict taken before the rounding) and a `reason`: the refusal word that a launch would answer, null when it fits. The rule is the launch's own, `ModelFacts.fits`:
+
+- needed GiB = (weights bytes + 2 x layers x kvHeads x headDim x 1 byte x context) / 2^30 + 1.40 (`OVERHEAD_GIB`). The byte is the engine's `fp8` key-value cache.
+- budget = `gpuMemoryGb` x `gpuCount` x the memory fraction: the configured one for an own machine, 0.90 for a market one (`MARKET_FRACTION`), on which no engine runs.
+- It fits when needed is at most the budget. A context above the model's `maxPositions` is `does_not_fit` with `context_too_large`, and that is read first.
+- `cannot_tell` carries the refusal word of the model (`model_gated`, `model_not_found`, `model_not_servable`, `model_needs_own_code` or `model_facts_incomplete`) and `budgetGib` only.
+- `fit` is null when no model was asked, or when Hugging Face did not answer.
+
+A refusal is sure, and a pass is not a proof. Only the top-level numbers of `config.json` are read, so a model that nests its configuration is `model_facts_incomplete`. Every layer counts as full attention, so a model with sliding-window or latent attention is counted larger than the engine holds: the launch refuses more models than it needs to. The overhead is the figure of a cold start ([recorded ceilings](../reference/gaps-ceilings.md)).
+
+## Models
+
+A page of the list is 24 models (`PAGE_SIZE`) and one request to Hugging Face. A row has the popularity fields of `CatalogModelOut` (`pipelineTag`, `downloads`, `likes`, `trendingScore`, `createdAt`, `gated`, `parameterCount`) and no `sha`, `status` or fact field. A repository whose id holds `tiny-random`, `random-tiny` or `dummy` is dropped. `next` is the cursor of the following page, or null on the last.
+
+A lookup is two requests: the API, then `config.json` at the pinned commit. Its `status` is `ok`, with `sha`, `weightsBytes`, `modelType`, `layers`, `kvHeads`, `headDim` and `maxPositions`, or the refusal word, and a refused model has `id` and `status` only.
+
+## Freshness and limits
+
+- **Price lists** are kept 30 minutes and the rate 12 hours. A source whose read failed is tried again after 5 minutes, and keeps its last good records meanwhile. The refresh is lazy: a read starts the refresh of each source that is due, on two threads of the catalog's own, one refresh for a source at a time, and never waits for it. The first read after a start lists the own machines and says `loading`.
+- **A price site** gets 15 seconds a request and may answer 8 MiB at most (`CatalogSources.Http`). No redirect is followed.
+- **Hugging Face** gets 6 seconds a request, 2 MiB for an API answer (`HuggingFaceReads.API_CAP`) and 1 MiB for `config.json` (`ModelFacts.CONFIG_CAP`), with no retry and no redirect. An instance starts one operation a second (a lookup is one, its two requests are not spaced) and runs two at a time; the next is told at once, with a 503.
+- **Caches** keep a lookup 6 hours, a refusal 5 minutes and a list page 10 minutes, 300 keys each. A failure is never kept.
+
+The ceilings ([Known gaps](../reference/gaps.md)): no throttle of its own for an account (the gateway's flood brake counts these calls like any other), no single flight for a key, so two customers who ask one cold key both read it, and caches that belong to a replica.
+
+## Why it is like this
+
+The catalog stores nothing, so it has no table and needs no service of its own; it sits in deployment-service, which already reads a model's facts and refuses a launch. Its permits are separate from the launch's, so a catalog read cannot starve the pipeline or refuse a launch. The fit rule is the launch's, so the console shows the server's verdict and does no arithmetic of its own. A market offer is information because nothing here rents at a price site. The alternatives are in [ADR 0014](../decisions/0014-the-catalog-is-a-package-of-deployment-service.md).
+
+## What would change it
+
+- **A new source** is a class and a name in `MARKET_SOURCES`.
+- **A throttle for an account**, once one customer's reads crowd the two places.
+- **A stored copy** of the lists, if a site's answer is needed when it is down, or if replicas should share a cache.
+
+## Where to look
+
+- [CatalogResource.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/CatalogResource.java): the three reads and what each refuses.
+- [CatalogOffers.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/CatalogOffers.java): the offers, the prices and the fit.
+- [CatalogSources.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/CatalogSources.java): the sources and their freshness.
+- [HuggingFaceReads.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/HuggingFaceReads.java): the model reads, the bulkhead and the caches.
+- [ModelFacts.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/ModelFacts.java): the fit rule.
+- [CatalogOfferOut.java](https://github.com/carmonaai/back/blob/main/api/deployment/src/main/java/ai/carmona/deployment/CatalogOfferOut.java): the fields of an offer.

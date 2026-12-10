@@ -173,6 +173,7 @@ nav:
       - Organization: services/organization.md
       - Model: services/model.md
       - Deployment: services/deployment.md
+      - Catalog: services/catalog.md
       - Inference service: services/inference.md
       - Add a model: services/inference-add-a-model.md
       - Registered models: services/inference-registered-models.md
@@ -235,4 +236,6 @@ nav:
       - 0010 · Copied secret guard: decisions/0010-no-shared-module-for-the-internal-secret.md
       - 0011 · Machine agent: decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md
       - 0012 · Launch pipeline: decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md
+      - 0013 · Machine-hour debit: decisions/0013-a-machine-hour-is-debited-by-one-guarded-call.md
+      - 0014 · Catalog: decisions/0014-the-catalog-is-a-package-of-deployment-service.md
   - What changed: changelog.md

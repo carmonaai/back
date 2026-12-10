@@ -3,7 +3,7 @@
 ## What it is
 
 Seven of the seventeen modules under `api/` are libraries: `auth`, `account`, `organization`, `model`, `deployment`, `usage` and
-`billing`. Each one holds a single `XController` Feign interface and the `In`/`Out` records that cross the
+`billing`. Each one holds an `XController` Feign interface (`api/deployment` holds two) and the `In`/`Out` records that cross the
 wire, so that a caller and the service implementing it compile against one definition of the contract.
 
 <figure class="cmn-figure">
@@ -43,6 +43,7 @@ wire, so that a caller and the service implementing it compile against one defin
     <path id="lib-hop20" class="cmn-link cmn-link--flow cmn-dash" d="M380 204 H502 V170 H540" marker-end="url(#lib-arrow)"/>
     <path id="lib-hop21" class="cmn-link cmn-link--flow cmn-dash" d="M380 140 H532 V332 H540" marker-end="url(#lib-arrow)"/>
     <path id="lib-hop22" class="cmn-link cmn-link--flow cmn-dash" d="M380 236 H525 V320 H540" marker-end="url(#lib-arrow)"/>
+    <path id="lib-hop23" class="cmn-link cmn-link--flow cmn-dash" d="M380 204 H514 V316 H540" marker-end="url(#lib-arrow)"/>
   </g>
   <g class="cmn-node cmn-node--entry cmn-node--flow" id="lib-auth" aria-labelledby="lib-auth-label"><rect x="230" y="62" width="150" height="28" rx="10"/><text id="lib-auth-label" x="305" y="76">api/auth</text></g>
   <g class="cmn-node cmn-node--flow" id="lib-account" aria-labelledby="lib-account-label"><rect x="230" y="94" width="150" height="28" rx="10"/><text id="lib-account-label" x="305" y="108">api/account</text></g>
@@ -94,6 +95,8 @@ the one short edge on the left is the only place where a library uses another li
    email, `api/auth` to clear cached keys, and `api/billing` to open a balance.
 4. **`api/usage` and `api/billing` do not depend on each other.** Their *services* do: usage-service reads
    billing's prices to explain a charge, and billing-service reads usage's sealed windows to make one.
+   deployment-service also compiles against `api/billing`, to debit the machine time of a run and to read
+   whether an organization is out of credit before a launch.
 5. **`gateway-service` and `inference-service` have no line at all.** Neither has a library, because no Java
    caller needs its types.
 6. **Each packet travels the line from a library to the service that implements it** — `api/auth` to
@@ -115,7 +118,7 @@ never gets skipped.
 
 A library module contains:
 
-- **one `@FeignClient` interface**, the `XController`, which the service implements;
+- **a `@FeignClient` interface**, the `XController`, which the service implements (`api/deployment` holds two, `DeploymentController` and `CatalogController`, and deployment-service implements both);
 - **the `In`/`Out` records** that interface exchanges — Lombok `@Builder` records, so the wire shape and the
   constructor are the same declaration;
 - **shared value types the services compute with.** `Role`, `Status` and `Tier` in `api/organization` are closed
@@ -136,9 +139,9 @@ It contains no entity, no repository, no `@Service` and no `@SpringBootApplicati
 | `api/auth` | `AuthController` | `RegisterIn`, `LoginIn`, `TokenOut`, `ApiKeyIn`, `ApiKeyCreatedOut`, `ApiKeyOut`, `ApiKeyPrincipalOut` |
 | `api/organization` | `OrganizationController` | `OrganizationIn`, `OrganizationOut`, `MemberIn`, `MemberOut`, `MemberDetailOut`, `RoleIn`, `AdminIn`, `TenantOut`; the enums `Role`, `Status`, `Tier` |
 | `api/model` | `ModelController` | `ModelIn`, `ModelOut`, `ModelPage`, `ModelLive`, `ModelSpec` (with `ReplicaSpec`, `ReasoningSpec`, `LimitsSpec`, `PrefillSpec`) |
-| `api/deployment` | `DeploymentController` | `DeploymentOut`, `LoadedModelOut`, `MachineOut`, `LaunchIn`, `OfferOut`, `EventOut`, `SpecOut` |
+| `api/deployment` | `DeploymentController`, `CatalogController` | `DeploymentOut`, `LoadedModelOut`, `MachineOut`, `LaunchIn`, `OfferOut`, `EventOut`, `SpecOut`; of the catalog `CatalogModelOut`, `CatalogModelPageOut`, `CatalogOfferOut`, `CatalogOffersOut`, `CatalogSourceOut`, `FitOut` |
 | `api/usage` | `UsageController` | `UsageEventIn`, `RefusalRecordIn`, `UsageWindowOut`, `UsageTotalOut`, `UsageSummaryOut`, `RequestPageOut`, `RequestRowOut`, `WindowOut` and the records inside it (`WindowTotalsOut`, `WindowBucketOut`, `PercentilesOut`, `StageOut`, `ThroughputOut`, `RefusedOut`) |
-| `api/billing` | `BillingController` | `GrantIn`, `AdjustmentIn`, `BalanceOut`, `Price`, `Overshoot` |
+| `api/billing` | `BillingController` | `GrantIn`, `AdjustmentIn`, `MachineHourIn`, `BalanceOut`, `LedgerPageOut`, `LedgerRowOut`, `Price`, `Overshoot` |
 
 The split between public and internal is visible in the interfaces themselves. `AuthController` carries both
 `POST /auth/login`, which the gateway routes, and `GET /api-keys/{hash}`, which no route reaches and the gateway

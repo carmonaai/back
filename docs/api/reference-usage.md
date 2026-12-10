@@ -25,7 +25,7 @@ curl -s "$G/billing/organizations/$ORG/balance" -H "Authorization: Bearer $TOKEN
 | `creditLimitMicroBrl` | The credit it may go into |
 | `noCredit` | `true` when the gateway refuses its next `/v1` request with 402. This is the flag the gateway reads; the two amounts say what the organization has |
 
-`/v1` requests are refused while `amountMicroBrl + creditLimitMicroBrl` is 0 or less. Credit is added by the
+`/v1` requests are refused while `amountMicroBrl + creditLimitMicroBrl` is 0 or less. A launch or a resume of a priced machine is refused on the same condition (402 `insufficient_balance`), and a deployment that is running is stopped by the platform, with the reason `no_credit`, at the debit that reaches it ([Deployments](#deployments)). Credit is added by the
 operator, not through the gateway.
 
 ## GET /billing/organizations/{id}/ledger
@@ -106,12 +106,17 @@ A deployment is a model that an organization runs on a machine. Members read it.
 | `id`, `organizationId`, `name` | `name` is what the paths use |
 | `modelId` | What callers send as `model`: `org-<organization id>/<name>`, and it never changes |
 | `state` | `requested`, `renting`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`, `stopped` or `ended`, since `stateSince`. A launch goes through the first five to `serving`. The operator's deployments are `serving`, `stopped` or `ended` |
-| `stateReason`, `stateReasonText` | Why the deployment failed, was cancelled, or was stopped or ended by the platform: a word and its fixed text, from the [table of reasons](#reasons). It stays after the landing. Null when there is none, and after a stop or end the customer asked for |
+| `stateReason`, `stateReasonText` | Why the deployment failed, was cancelled, ran out of credit, or was stopped or ended by the platform: a word and its fixed text, from the [table of reasons](#reasons). It stays after the landing. Null when there is none, and after a stop or end the customer asked for |
 | `createdAt` | When it was made |
 | `machines[]` | The machine of a launch, or the computers the operator declared, in that order: `provider`, `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `place`, `pricePerHourMicroBrl`. Any field but `provider` may be null. The price is 0 while the machine has none, null on the operator's |
 | `loadedModels[]` | What its engines ran, newest first, at most 100: `repository` and `revision` on Hugging Face, `connectedAt`, and `stoppedAt` (null while it serves) |
 | `declaredModel` | The Hugging Face repository the operator declared when it made the deployment, or null. A deployment that never connected has no `loadedModels` line; a client shows `loadedModels[0].repository`, else this, else `modelId` |
 | `spec` | What the owner asked at launch: `repository`, `revision` (the pinned commit), `offerId`, `contextTokens`, `slots`, `queue`, `weightsBytes` and `country`. Null on the operator's |
+| `costSoFarMicroBrl` | What the deployment has cost since it went live, over all its runs, in micro-BRL: the part debited plus the served time not yet debited, the open run counted to now. Never below `debitedMicroBrl` |
+| `debitedMicroBrl` | What the balance has been debited for it. Equal to `costSoFarMicroBrl` once the meter has caught up, within one slice and one pass: the ledger can lag by that much |
+| `servedSeconds` | The time it has served, over all its runs, in whole seconds, the open run counted to now |
+
+The three fields after `spec` are null for a deployment the operator made and 0 for a launched one that never went live. On a machine with a price of 0 the seconds count and both amounts stay 0. There is no figure for a month and no breakdown by run. How the meter debits is in [Deployment service](../services/deployment.md#what-a-deployment-costs).
 
 The engine's address and key never appear, and neither does a machine's address.
 
@@ -138,7 +143,7 @@ curl -s "$G/organizations/$ORG/deployments/$DEP" -H "Authorization: Bearer $TOKE
 
 ### GET /organizations/{org}/offers
 
-200: the machines a deployment can run on, each with `id` (what `offerId` takes), `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `country`, `place`, `pricePerHourMicroBrl` (0 while there is no price) and `available`, which is false while a deployment holds the machine or when it did not answer within a second. It never carries a provider name or an address.
+200: the machines a deployment can run on, each with `id` (what `offerId` takes), `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `country`, `place`, `pricePerHourMicroBrl` (0 while there is no price) and `available`, which is false while a deployment holds the machine or when it did not answer within a second. It never carries a provider name or an address. The [catalog](../services/catalog.md) lists the same machines at `GET /organizations/{org}/catalog/offers`, with the market's machines as information and whether a model fits each.
 
 ### POST /organizations/{org}/deployments/launch
 
@@ -165,7 +170,7 @@ curl -s -X POST "$G/organizations/$ORG/deployments/launch" \
 
 202: the deployment in the state `requested`, with `spec` filled and the header `Location: /organizations/{org}/deployments/{name}`. The same request again under the same key answers 200 with that header and the deployment as it is by then. Poll the deployment or its events until it is `serving` or `failed`.
 
-The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, model. For the model the service reads its size from Hugging Face (up to 12 seconds) and refuses one that does not fit the machine.
+The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds) and refuses one that does not fit the machine. The rule counts 1.40 GiB for the engine itself, and a `config.json` that keeps its numbers in a nested block is refused as `model_facts_incomplete` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
 
 ### GET /organizations/{org}/deployments/{name}/events
 
@@ -184,7 +189,7 @@ Owner or admin, no body. 202 with the deployment when the call moved it, 200 whe
 | `resume` | Rents the machine again, as a new run | `stopped` or `failed` | already live |
 | `end` | Ends it for good | any state but `ended` | `ended` |
 
-From any other state the answer is 409 `wrong_state`, except `stop` and `resume` of an `ended` deployment: 409 `deployment_ended`. The machine is stopped after the answer, so `stopping` lasts a while. `resume` also needs an active organization (409 `organization_not_active`), a free machine (409 `offer_unavailable`) and no release left from the last run (409 `release_pending`). `end` of a `stopped` or `failed` deployment goes straight to `ended`.
+From any other state the answer is 409 `wrong_state`, except `stop` and `resume` of an `ended` deployment: 409 `deployment_ended`. The machine is stopped after the answer, so `stopping` lasts a while. `resume` also needs an active organization (409 `organization_not_active`), a free machine (409 `offer_unavailable`) and no release left from the last run (409 `release_pending`). It meets the same balance check as a launch, at the price of the new run (the offer's now, else the last run's): 402 `insufficient_balance` or 503 `billing_unavailable`. `end` of a `stopped` or `failed` deployment goes straight to `ended`.
 
 ### Errors of the deployment calls
 
@@ -193,6 +198,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | Status | Code | Text |
 |---|---|---|
 | 400 | `invalid_request` | the request is invalid |
+| 402 | `insufficient_balance` | the prepaid balance is used up |
 | 403 | `manager_required` | only an owner or an admin of the organization can do this |
 | 404 | `deployment_not_found` | no deployment has this name |
 | 409 | `organization_not_active` | the organization is not active |
@@ -213,6 +219,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `context_too_large` | the context is larger than the model supports |
 | 422 | `model_does_not_fit` | the model does not fit the machine at this context |
 | 503 | `model_facts_unavailable` | the model information could not be read now, try again later |
+| 503 | `billing_unavailable` | the balance could not be read |
 
 ### Reasons
 
@@ -240,6 +247,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | `organization_closed` | the organization was closed |
 | `operator_ended` | the platform ended this deployment |
 | `operator_stopped` | the platform stopped this deployment |
+| `no_credit` | the prepaid balance ran out |
 
 ## Requests of a deployment
 
