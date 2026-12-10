@@ -161,6 +161,36 @@ It frees the hold of a deployment that has already landed in `stopped`, `failed`
 - A stop that cannot be confirmed lands after 12 minutes with the hold still set, and the platform keeps asking every minute. When the machine comes back, the hold is freed within a minute.
 - The 10 second stop of a deployment that never reached the registry (see [deployment](../services/deployment.md)) is skipped by an agent image built before the short stop: it ignores the grace and takes the full 660 seconds; [update the agent](#install-the-agent-on-the-machine).
 
+## The agent's routes
+
+The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every route needs the header `Authorization: Bearer <agent key>`; without it, or with another key, the answer is 401 with no body. An engine id is the whole rest of the path and is 1 to 63 characters of `a-z`, `0-9` and `-`; any other path under `/v1/engine/` is 400 `invalid_request`. A Docker error is 503 `docker_unavailable`, with the daemon's own text in the agent's log (keys replaced) and never in the answer.
+
+| Route | Answers |
+|---|---|
+| `GET /v1/status` | 200 with the allowed images and the engine, if any, with its phase |
+| `PUT /v1/engine/{id}` | 202 for a new engine, 200 for the same request again; 409 `machine_busy` or `engine_conflict`; 400 or 422 for a body that is not on the allow list |
+| `GET /v1/engine/{id}` | 200 with the phase, the exit code, the error code and the last 200 log lines; 404 `unknown_engine` |
+| `DELETE /v1/engine/{id}` | 202 while it stops, 200 when there is nothing to stop |
+| `GET /v1/engine/{id}/gpu` | 200 with the cards; 404 `unknown_engine`; 409 `engine_not_running`; 503 `gpu_unavailable` |
+
+### The GPU read
+
+`GET /v1/engine/{id}/gpu` is the one route that looks inside the engine's container. The agent runs this command there through Docker's exec API and nothing else:
+
+```text
+nvidia-smi --query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits
+```
+
+The agent reads standard output only, for 5 seconds at most and 64 KiB at most, and answers `{"gpus":[...]}` with one object per card: `index`, `memoryUsedMib`, `memoryTotalMib`, `utilizationPercent`, `temperatureC` and `powerWatts` (the [usage reference](../api/reference-usage.md#get-organizationsorgdeploymentsnamegpu) has the shape the customer sees). `nvidia-smi` is found inside the engine's container, put there by the NVIDIA runtime; the agent's own image has none.
+
+- Each field of each line is read by a strict pattern: whole numbers of up to 9 digits, the power with at most 3 decimals, and `[N/A]`, `[Not Supported]` or an empty field as `null`. An `index` must be from 0 to 255 and rise from line to line. More than 16 lines, a wrong number of fields, a text that is not a number, a non-zero exit code or no line at all is no reading: 503 `gpu_unavailable`.
+- No engine, or another id: 404. A pull or a failed start, an exited container, or Docker saying the container is not running (a paused one, for example): 409 `engine_not_running`.
+- One read at a time. A second request while one runs answers 503 `gpu_unavailable` at once. Docker has no call that ends an exec, so after a timeout a stuck `nvidia-smi` stays in the container; the agent keeps its exec id and answers 503 `gpu_unavailable`, with no new exec, until Docker says that exec is no longer running. The read holds no lock of the agent, so it never delays a status read or a stop.
+- A failed read writes one log line with the route and Docker's status code, and never a value or Docker's text.
+- The values are the whole card's, not the engine's share.
+
+**Security.** The agent already holds the Docker socket, so exec adds no power. The command is a constant of the agent, the container is found by the agent's own name (`carmona-engine-` and the id, after the id is checked), Docker's exec body is constant, and the answer is parsed numbers, never raw output. Because the command is found by `PATH` inside a container that runs a customer's chosen model code, its output is untrusted, which is why every field is matched strictly. An agent image built before this route answers 400 for it, and the backend reads that as no reading; [update the agent](#install-the-agent-on-the-machine) to get numbers.
+
 ## Close the network of the engine
 
 The engine container runs on Docker's default bridge network. From there it can open connections to the machine's local network and, through address translation, to the private network. The model repository is the customer's choice, and a repository cannot run code in the engine, but the network of the engine is not closed.

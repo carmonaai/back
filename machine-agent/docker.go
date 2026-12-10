@@ -294,3 +294,82 @@ func demux(r io.Reader) ([]string, error) {
 	}
 	return lines, nil
 }
+
+var (
+	errNotRunning  = errors.New("docker: the container is not running")
+	errExecRunning = errors.New("docker: the exec still runs")
+)
+
+// gpuReadLimit caps what an exec's output is read to: the command is run in a container that runs a customer's model, so its output is untrusted.
+const gpuReadLimit = 64 << 10
+
+// dialFailed is true when the socket of the daemon could not be reached at all.
+func dialFailed(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// Exec runs cmd in the container with standard output only and no tty, in the three calls of Docker's exec API: create, start (the stream is read
+// to its end, 64 KiB at most) and inspect. The id comes back whenever the exec was created, whatever happened after, because a caller that gives up
+// must find out later whether it still runs. Docker answering 404 or 409 to the create, or 409 to the start, is errNotRunning.
+func (d *dockerClient) Exec(ctx context.Context, name string, cmd []string) (string, []string, int, error) {
+	resp, err := d.do(ctx, "POST", "/containers/"+name+"/exec", nil, map[string]any{"AttachStdout": true, "AttachStderr": false, "Tty": false, "Cmd": cmd})
+	if err != nil {
+		return "", nil, 0, notRunning(err, 404, 409)
+	}
+	var made struct{ Id string }
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&made)
+	resp.Body.Close()
+	if err != nil || made.Id == "" {
+		return "", nil, 0, errors.New("docker: the exec was not made")
+	}
+	id := made.Id
+	resp, err = d.do(ctx, "POST", "/exec/"+id+"/start", nil, map[string]any{"Detach": false, "Tty": false})
+	if err != nil {
+		return id, nil, 0, notRunning(err, 409)
+	}
+	lines, err := demux(io.LimitReader(resp.Body, gpuReadLimit))
+	resp.Body.Close()
+	if err != nil {
+		return id, nil, 0, err
+	}
+	var st struct {
+		Running  bool
+		ExitCode *int
+	}
+	if err := d.get(ctx, "/exec/"+id+"/json", nil, &st); err != nil {
+		return id, nil, 0, errors.New("docker: the exec could not be inspected") // no apiError: this 404 is not "the container is not running"
+	}
+	if st.Running {
+		return id, nil, 0, errExecRunning
+	}
+	if st.ExitCode == nil {
+		return id, lines, -1, nil
+	}
+	return id, lines, *st.ExitCode, nil
+}
+
+// notRunning turns an answer of Docker with one of these statuses into errNotRunning; any other error is returned as it is.
+func notRunning(err error, statuses ...int) error {
+	var ae *apiError
+	if errors.As(err, &ae) && slices.Contains(statuses, ae.status) {
+		return errNotRunning
+	}
+	return err
+}
+
+// ExecRunning reads the exec's state; an exec that Docker does not know (its container is gone) is not running.
+func (d *dockerClient) ExecRunning(ctx context.Context, id string) (bool, error) {
+	var st struct{ Running bool }
+	if err := d.get(ctx, "/exec/"+id+"/json", nil, &st); err != nil {
+		return false, nilIfAbsent(err)
+	}
+	return st.Running, nil
+}
+
+func nilIfAbsent(err error) error {
+	if absent(err) {
+		return nil
+	}
+	return err
+}

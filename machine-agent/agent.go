@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const keyEnv = "VLLM_API_KEY"
@@ -210,7 +212,16 @@ type Docker interface {
 	Stop(ctx context.Context, name string, graceSeconds int) error
 	// Remove removes the container, forced.
 	Remove(ctx context.Context, name string) error
+	// Exec runs cmd in the running container and returns the exec id (also when the call ends in an error after the exec was made),
+	// the lines of its standard output and its exit code. A container that is not running is errNotRunning; an exec that still
+	// runs when its stream has ended is errExecRunning.
+	Exec(ctx context.Context, name string, cmd []string) (id string, lines []string, exitCode int, err error)
+	// ExecRunning says whether the exec is still running; an exec Docker does not know is not running.
+	ExecRunning(ctx context.Context, id string) (bool, error)
 }
+
+// gpuCmd is the one command the agent runs in an engine's container. Nothing of a request is in it.
+var gpuCmd = []string{"nvidia-smi", "--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw", "--format=csv,noheader,nounits"}
 
 func containerName(id string) string { return "carmona-engine-" + id }
 
@@ -234,10 +245,14 @@ type Agent struct {
 	log    *log.Logger
 	mu     sync.Mutex
 	rec    *record
+
+	gpu        sync.Mutex    // held by the one GPU read at a time, for its whole exec
+	gpuPending string        // the exec of a read that did not end cleanly; under gpu
+	gpuTimeout time.Duration // the three calls of a read, together
 }
 
 func newAgent(key string, images []string, d Docker, l *log.Logger) *Agent {
-	return &Agent{key: key, images: append([]string{}, images...), docker: d, log: l}
+	return &Agent{key: key, images: append([]string{}, images...), docker: d, log: l, gpuTimeout: 5 * time.Second}
 }
 
 // engine is what is on the machine, or nil. The caller holds a.mu.
@@ -286,6 +301,10 @@ func (a *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id, ok := strings.CutPrefix(r.URL.Path, "/v1/engine/"); ok {
+		if gpuID, isGPU := strings.CutSuffix(id, "/gpu"); isGPU && r.Method == http.MethodGet && validID(gpuID) {
+			a.gpuRead(w, r, gpuID)
+			return
+		}
 		if !validID(id) {
 			reply(w, 400, refusal{code: "invalid_request"})
 			return
@@ -394,6 +413,153 @@ func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 		out.Error = &e.errCode
 	}
 	reply(w, 200, out)
+}
+
+// ---- the GPU read ----
+
+var (
+	gpuIntRe   = regexp.MustCompile(`^[0-9]{1,9}$`)
+	gpuPowerRe = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,3})?$`)
+)
+
+const maxGPUs = 16
+
+// gpuCard is one card as the customer's backend reads it: a value the card does not report is null.
+type gpuCard struct {
+	Index              int      `json:"index"`
+	MemoryUsedMib      *int     `json:"memoryUsedMib"`
+	MemoryTotalMib     *int     `json:"memoryTotalMib"`
+	UtilizationPercent *int     `json:"utilizationPercent"`
+	TemperatureC       *int     `json:"temperatureC"`
+	PowerWatts         *float64 `json:"powerWatts"`
+}
+
+func unreported(s string) bool { return s == "" || s == "[N/A]" || s == "[Not Supported]" }
+
+// optInt reads a whole number by a pattern (never ParseFloat alone: it takes NaN, Inf and 1e999, and json.Marshal fails on them). ok is false for any
+// other text; a value the card does not report is nil and ok.
+func optInt(s string) (v *int, ok bool) {
+	if unreported(s) {
+		return nil, true
+	}
+	n, err := strconv.Atoi(s)
+	return &n, gpuIntRe.MatchString(s) && err == nil
+}
+
+func optPower(s string) (v *float64, ok bool) {
+	if unreported(s) {
+		return nil, true
+	}
+	w, err := strconv.ParseFloat(s, 64)
+	return &w, gpuPowerRe.MatchString(s) && err == nil
+}
+
+// parseGPUs reads the lines of nvidia-smi (index, memory.used, memory.total, utilization.gpu, temperature.gpu, power.draw): one line per card, at most
+// 16, each of six fields, the index from 0 to 255 and rising. False is no reading.
+func parseGPUs(lines []string) ([]gpuCard, bool) {
+	if len(lines) == 0 || len(lines) > maxGPUs {
+		return nil, false
+	}
+	cards := make([]gpuCard, 0, len(lines))
+	for _, line := range lines {
+		f := strings.Split(line, ",")
+		if len(f) != 6 {
+			return nil, false
+		}
+		for i := range f {
+			f[i] = strings.TrimSpace(f[i])
+		}
+		index, ok := optInt(f[0])
+		if !ok || index == nil || *index > 255 || len(cards) > 0 && *index <= cards[len(cards)-1].Index {
+			return nil, false
+		}
+		c := gpuCard{Index: *index}
+		var oks [5]bool
+		c.MemoryUsedMib, oks[0] = optInt(f[1])
+		c.MemoryTotalMib, oks[1] = optInt(f[2])
+		c.UtilizationPercent, oks[2] = optInt(f[3])
+		c.TemperatureC, oks[3] = optInt(f[4])
+		c.PowerWatts, oks[4] = optPower(f[5])
+		if slices.Contains(oks[:], false) {
+			return nil, false
+		}
+		cards = append(cards, c)
+	}
+	return cards, true
+}
+
+// gpuRead answers what the cards of the engine's machine show now. The lock a.mu is held only around the lookup; the exec runs outside it, so a stop
+// is never delayed. One read at a time: a second request answers 503 at once (TryLock).
+func (a *Agent) gpuRead(w http.ResponseWriter, r *http.Request, id string) {
+	a.mu.Lock()
+	e, err := a.engine(r.Context())
+	a.mu.Unlock()
+	if err != nil {
+		a.unavailable(w, "GET /v1/engine/{id}/gpu", err)
+		return
+	}
+	switch {
+	case e == nil || e.id != id:
+		reply(w, 404, refusal{code: "unknown_engine"})
+		return
+	case !e.container || e.phase != phaseRunning:
+		reply(w, 409, refusal{code: "engine_not_running"})
+		return
+	}
+	if !a.gpu.TryLock() {
+		reply(w, 503, refusal{code: "gpu_unavailable"})
+		return
+	}
+	defer a.gpu.Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), a.gpuTimeout)
+	defer cancel()
+	cards, err := a.readGPUs(ctx, id)
+	switch {
+	case err == nil:
+		reply(w, 200, struct {
+			Gpus []gpuCard `json:"gpus"`
+		}{cards})
+	case errors.Is(err, errNotRunning):
+		reply(w, 409, refusal{code: "engine_not_running"})
+	case dialFailed(err) && ctx.Err() == nil:
+		a.log.Printf("GET /v1/engine/{id}/gpu: 503, docker unreachable") // not a.unavailable: it logs the error text
+		reply(w, 503, refusal{code: "docker_unavailable"})
+	default:
+		var ae *apiError
+		if errors.As(err, &ae) {
+			a.log.Printf("GET /v1/engine/{id}/gpu: 503, docker status %d", ae.status) // the status only: never Docker's text
+		} else {
+			a.log.Printf("GET /v1/engine/{id}/gpu: 503")
+		}
+		reply(w, 503, refusal{code: "gpu_unavailable"})
+	}
+}
+
+// readGPUs runs the exec. The caller holds a.gpu. Docker has no call that ends an exec, so an exec that did not end cleanly (a timeout, a stream that
+// stopped, one still running) is kept in a.gpuPending, and no new exec starts until Docker says it is no longer running.
+func (a *Agent) readGPUs(ctx context.Context, id string) ([]gpuCard, error) {
+	if a.gpuPending != "" {
+		running, err := a.docker.ExecRunning(ctx, a.gpuPending)
+		if err != nil {
+			return nil, err
+		}
+		if running {
+			return nil, errExecRunning
+		}
+		a.gpuPending = ""
+	}
+	execID, lines, exit, err := a.docker.Exec(ctx, containerName(id), gpuCmd)
+	if err != nil {
+		if execID != "" {
+			a.gpuPending = execID
+		}
+		return nil, err
+	}
+	cards, ok := parseGPUs(lines)
+	if exit != 0 || !ok {
+		return nil, errors.New("no reading")
+	}
+	return cards, nil
 }
 
 func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {

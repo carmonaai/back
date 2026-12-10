@@ -178,6 +178,17 @@ The steps of a deployment, oldest first. `after` is the last `seq` the client ha
 
 200: an array of `seq`, `happenedAt`, `run` (1 for the launch, plus one for each resume), `state`, `code` and `detail`. `code` is one of the [event codes](../services/deployment.md#events). `detail` is null, an id, a reason word or a flag name. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, 500 characters at most, with the key masked. 404 `deployment_not_found` for an unknown name.
 
+### GET /organizations/{org}/deployments/{name}/gpu
+
+What the GPU card or cards of the deployment's machine show now. Any member reads it, with the refusals of the events read above: no identity header is a 401 with no body, a caller who is not a member gets the 404 first, and a name the organization does not have is 404 `deployment_not_found`. It takes no body and no query.
+
+```json
+{"readAt":"2026-12-10T20:00:00.000Z",
+ "gpus":[{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31}]}
+```
+
+200 always, for a member. `gpus` has one object per card, ascending by `index`, and a number the card does not report is `null`. `readAt` is the moment deployment-service took the reading from the machine, in the time format of the events. An empty `gpus` means there is no reading now: the deployment has no engine on a machine (it is asked, ended, stopped, failed or stopping, or its machine is not rented yet), the machine does not answer, its agent is older and has no such route, the engine's container is not running, or `nvidia-smi` could not be run or read. A missing reading is never an error status. The values are the whole card's, not the engine's share, so another process on the card counts. Nothing is stored: the service keeps one answer for 2 seconds per engine, so callers in a loop cost the machine one read in 2 seconds. The machine's side is in [the agent's routes](../operations/own-machine.md#the-agents-routes).
+
 ### POST /organizations/{org}/deployments/{name}/cancel, stop, resume and end
 
 Owner or admin, no body. 202 with the deployment when the call moved it, 200 when it was already there.

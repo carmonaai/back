@@ -109,7 +109,7 @@ does not start without a valid one), and no gateway route reaches them. The read
 | `DELETE /organizations/{organization}/deployments/{name}` ends | `204`: for good, its name stays taken and its history stays |
 | `GET /organizations/{organization}/deployments?page=&size=` lists | `200`, every deployment of the organization, ended ones included, newest first; `size` is 20 when left out and cut to 100; a bad page or size is a `400` |
 | `GET /organizations/{organization}/deployments/{name}` reads one | `200`, the same shape as an item of the list; `404 deployment_not_found` |
-| the customer's seven: offers, launch, events, `cancel`, `stop`, `resume` and `end` | the [API reference](../api/reference-usage.md#deployments) has the codes and fixed texts |
+| the customer's eight: offers, launch, events, `gpu`, `cancel`, `stop`, `resume` and `end` | the [API reference](../api/reference-usage.md#deployments) has the codes and fixed texts |
 
 A call with no `id-account` is a bare 401; a caller that is not a member, or an organization nobody knows, gets organization-service's own 404, so
 a stranger never learns what the organization has. Any member reads, whatever the role and whatever the organization's state. The five actions take an owner or an admin,
