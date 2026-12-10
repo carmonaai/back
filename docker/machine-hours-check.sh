@@ -7,7 +7,7 @@
 #   2. every slice start in those keys is the line's connected_at plus a whole number of its slice_ms, and lies before its billed_until, so two slices of
 #      one line never overlap in time.
 # One SQL statement through psql in the db container (one database, the schemas billing and deployments). A post whose move of the line has not run yet
-# shows as a difference for a moment, so it reads twice, 5 s apart (longer than a call to billing, 3 s), and fails only on a line that differs both times.
+# shows as a difference for a moment, so it reads twice, 5 s apart (as long as the read timeout of the meter's call to billing, 5 s; the post and the move are normally a few ms apart), and fails only on a line that differs both times.
 # Exits non-zero when one does; stderr gets one line for each, with the line id and nothing else: no organization, no amount, no key.
 # Run after: docker compose up -d --build --wait (and after the meter has had a pass: the smoke runs it after its section "machine hours").
 set -euo pipefail
