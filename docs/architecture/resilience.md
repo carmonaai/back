@@ -137,7 +137,8 @@ a retry would replay tokens the client has — the stream carries the error and 
 
 The engine pool is its own `ConnectionProvider` with `maxConnections: 64`, a 1 s `pendingAcquireTimeout` and
 a 4 s `maxIdleTime` — under the engines' 5 s keep-alive, so a closed socket is never reused. A full pool
-refuses at once instead of queueing for reactor-netty's 45 s default.
+refuses at once instead of queueing for reactor-netty's 45 s default. The readers of an engine's `/metrics` and
+`/v1/models` use a second pool with the same 4 s `maxIdleTime`.
 
 ## Circuit breakers and bulkheads, per route
 
