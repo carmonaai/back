@@ -25,7 +25,7 @@ import (
 const (
 	enginePort    = "8000" // the engine's port; the flag table accepts --port only as this
 	cacheTarget   = "/root/.cache/huggingface"
-	stopGrace     = 660 // seconds: above the engine's own --shutdown-timeout 600
+	stopGrace     = 660 // seconds: above the engine's own --shutdown-timeout 600; the default of a stop and the most a DELETE may ask for
 	labelEngine   = "carmona.engine"
 	labelBody     = "carmona.body"
 	lookupTimeout = 10 * time.Second // Find and Logs: the agent's lock is held around Find
@@ -182,8 +182,8 @@ func (d *dockerClient) Start(ctx context.Context, name string) error {
 }
 
 // A container that is not running, or not there, is what a stop wants: neither is an error.
-func (d *dockerClient) Stop(ctx context.Context, name string) error {
-	err := d.send(ctx, (stopGrace+30)*time.Second, "POST", "/containers/"+name+"/stop", url.Values{"t": {strconv.Itoa(stopGrace)}}, nil)
+func (d *dockerClient) Stop(ctx context.Context, name string, graceSeconds int) error {
+	err := d.send(ctx, time.Duration(graceSeconds+30)*time.Second, "POST", "/containers/"+name+"/stop", url.Values{"t": {strconv.Itoa(graceSeconds)}}, nil)
 	if absent(err) {
 		return nil
 	}

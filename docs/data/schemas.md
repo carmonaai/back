@@ -217,7 +217,7 @@ unique index `machine_one_hold` lets one row hold one machine of a provider at a
 `GENERATED ALWAYS AS IDENTITY`, so no client names it and it rises over the table, and a customer who read up to a `seq` asks for the ones after it
 (`deployment_event_by_deployment` on `(deployment_id, seq)`). A row holds the deployment, the time, the run and the state at that moment, a `code` and a
 `detail` of 500 characters at most. The service writes `detail` through one class that keeps only a reason word, an id or a flag name, and stores
-anything else as `invalid`; the one free text is the last lines of the log of an engine that failed before it served, with control characters and
+anything else as `invalid`; the one free text is the engine's own exception line, or else the last lines, of the log of an engine that failed before it served, with control characters and
 keys removed. The table and every new column carry a `COMMENT` that says what it is for, and the tables say that they hold no personal data.
 
 ## accounts: what outlives an account
