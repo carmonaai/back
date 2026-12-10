@@ -274,7 +274,10 @@ Caller: any member. Query: `page`, `size`. The members of the organization, orde
 curl -s "$G/organizations/$ORG/members" -H "Authorization: Bearer $TOKEN"
 ```
 
-200: an array of `{"organizationId", "accountId", "role"}`, ids only, no names or e-mails. 404 for a non-member.
+200: an array of `{"organizationId", "accountId", "role", "name", "email", "createdAt"}`. Every member sees the name, e-mail and
+joined date of every other member, whatever the role. `createdAt` is the moment the account joined, in UTC, never null. `name` and
+`email` are null when the account cannot be read: it no longer exists, or account-service did not answer in time (the list does not
+fail for it, and the two cases look alike). 404 for a non-member, before any name is read.
 
 ### POST /organizations/{id}/members
 

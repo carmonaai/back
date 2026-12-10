@@ -132,9 +132,9 @@ It contains no entity, no repository, no `@Service` and no `@SpringBootApplicati
 
 | Library | Interface | Records |
 |---|---|---|
-| `api/account` | `AccountController` | `AccountIn`, `AccountOut`, `AccountExportOut` (with `Membership` and `Acceptance`), `TokenIn`, `VerificationResendIn`, `PasswordResetIn`, `PasswordResetConfirmIn`, `ProvisionIn`, `AccountLookupIn`, `AccountRefOut` |
+| `api/account` | `AccountController` | `AccountIn`, `AccountOut`, `AccountExportOut` (with `Membership` and `Acceptance`), `TokenIn`, `VerificationResendIn`, `PasswordResetIn`, `PasswordResetConfirmIn`, `ProvisionIn`, `AccountLookupIn`, `AccountIdsIn`, `AccountRefOut` |
 | `api/auth` | `AuthController` | `RegisterIn`, `LoginIn`, `TokenOut`, `ApiKeyIn`, `ApiKeyCreatedOut`, `ApiKeyOut`, `ApiKeyPrincipalOut` |
-| `api/organization` | `OrganizationController` | `OrganizationIn`, `OrganizationOut`, `MemberIn`, `MemberOut`, `RoleIn`, `AdminIn`, `TenantOut`; the enums `Role`, `Status`, `Tier` |
+| `api/organization` | `OrganizationController` | `OrganizationIn`, `OrganizationOut`, `MemberIn`, `MemberOut`, `MemberDetailOut`, `RoleIn`, `AdminIn`, `TenantOut`; the enums `Role`, `Status`, `Tier` |
 | `api/model` | `ModelController` | `ModelIn`, `ModelOut`, `ModelPage`, `ModelLive`, `ModelSpec` (with `ReplicaSpec`, `ReasoningSpec`, `LimitsSpec`, `PrefillSpec`) |
 | `api/deployment` | `DeploymentController` | `DeploymentOut`, `LoadedModelOut`, `MachineOut`, `LaunchIn`, `OfferOut`, `EventOut`, `SpecOut` |
 | `api/usage` | `UsageController` | `UsageEventIn`, `RefusalRecordIn`, `UsageWindowOut`, `UsageTotalOut`, `UsageSummaryOut`, `RequestPageOut`, `RequestRowOut`, `WindowOut` and the records inside it (`WindowTotalsOut`, `WindowBucketOut`, `PercentilesOut`, `StageOut`, `ThroughputOut`, `RefusedOut`) |

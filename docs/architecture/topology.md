@@ -201,7 +201,7 @@ containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/
 | `account-service` | `organization-service` | Feign `OrganizationController` | memberships for export and erasure |
 | `account-service`, `auth-service` | each other | Feign `AuthController` / `AccountController` | `closeSessions` on erasure, credential check and `whoami` |
 | `auth-service` | `organization-service` | Feign `OrganizationController` | `tenant(id)` for key authentication, `member(id, idAccount)` |
-| `organization-service` | `account-service`, `auth-service`, `billing-service` | Feign, three clients | an account lookup by email to add a member; the eviction of an organization's keys from auth's cache; opening the balance of a new organization |
+| `organization-service` | `account-service`, `auth-service`, `billing-service` | Feign, three clients | an account lookup by email to add a member, and by ids to list members; the eviction of an organization's keys from auth's cache; opening the balance of a new organization |
 | `usage-service` | `organization-service` | Feign | membership check behind the customer summary |
 | `usage-service`, `billing-service` | each other | Feign | sealed windows one way, the price history the other |
 | `billing-service`, `batch-service` | `organization-service` | Feign | the balance endpoint's membership check, and the erasure sweep |

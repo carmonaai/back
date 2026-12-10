@@ -93,7 +93,7 @@ curl -s "$G/usage/organizations/$ORG/summary?from=2026-11-01T00:00:00Z&to=2026-1
 | `cachedInputTokens` | The part of the input served from the prompt cache |
 | `outputTokens` | Output tokens, thinking ones included |
 | `reasoningTokens` | The part of the output that engines reported as thinking, already inside `outputTokens` and the price. Null when no request of the group reported it, never 0 |
-| `costMicroBrl` | The cost, or null when no price covers the group: the tokens are still reported |
+| `costMicroBrl` | The cost, or null when no price covers the group (the tokens are still reported). A deployment's model, an id that starts with `org-`, is never charged per token: its cost is 0, also while pricing cannot be read |
 
 A day or hour with no usage is not listed. Requests that ended in `error` are left out of the sums.
 

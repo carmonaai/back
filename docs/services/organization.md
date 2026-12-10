@@ -79,6 +79,8 @@ CREATE TABLE membership (
 );
 ```
 
+The table holds no name and no e-mail: the member list reads them from account-service when it is asked.
+
 One migration has been enough. `membership.account_id` is commented as "who may act for the organization;
 deleted on account erasure" and `organization.name` as "console label; can name a person" — the two columns
 that touch LGPD, both labelled at the schema level.
@@ -141,6 +143,13 @@ so the endpoint cannot be used to discover which organizations exist. Callers: a
 operation, usage-service before showing a usage summary, billing-service before showing a balance, deployment-service before it
 makes or changes a deployment.
 
+The member list is the one read that goes past ids: `GET /organizations/{id}/members` answers `MemberDetailOut(organizationId,
+accountId, role, name, email, createdAt)`. After the membership check it reads the page of memberships, asks account-service for the
+names of that page in one `lookupMany` call (a page is at most 100 ids), and joins them by account id. `createdAt` is the stored
+joined date. When the account is gone, or account-service cannot be asked (timeout, 5xx, open breaker), the row keeps its ids, role
+and date and `name` and `email` are null; the log line holds the exception class and the organization id only. Adding a member and
+changing a role still answer `MemberOut`.
+
 **`tenant(id)`** → `GET /organizations/{id}/tenant` → `TenantOut(id, status, tier)`. Ids only — no name. That
 is deliberate: its purpose is API-key authentication, where the gateway needs to know whether the organization
 may spend and at what tier, and has no business knowing what it is called. A name in that response would be a
@@ -190,7 +199,7 @@ one status call per organization with data, per run — which the code marks as 
 `organization.closed` event named as the upgrade when the number of tenants makes it expensive.
 
 Note the shape of the dependency: batch-service depends on this service's *library* and calls it, but
-organization-service is not a leaf. It calls account-service (`lookup`, to add a member by email), auth-service
+organization-service is not a leaf. It calls account-service (`lookup`, to add a member by email, and `lookupMany`, to name the members of a page), auth-service
 (`evictApiKeys`, when status or tier changes) and billing-service (`open`, for a new organization's balance).
 The dependency that matters for tenancy still points here: every question about who belongs to what ends in
 this service.
@@ -237,7 +246,7 @@ endpoints carry no secret, because auth, billing, usage, batch, deployment and m
 | `GET /organizations/{id}` | public, console session | 200, or 404 for a non-member |
 | `PUT /organizations/{id}` | public, console session | 200 with the new name; 400; 403 `owner_required`; 404; 409 `organization_not_active` |
 | `DELETE /organizations/{id}` | public, console session | 204; 403 `owner_required`; 503 `cache_eviction_failed` |
-| `GET`, `POST /organizations/{id}/members` | public, console session | list (size capped at 100), add by email |
+| `GET`, `POST /organizations/{id}/members` | public, console session | list with name, e-mail and joined date (size capped at 100), add by email |
 | `PUT`, `DELETE /organizations/{id}/members/{idMember}` | public, console session | change a role, remove or leave |
 | `GET /organizations/{id}/members/{idAccount}` | open internal | `MemberOut`, 404 for a non-member |
 | `GET /organizations/{id}/tenant` | open internal | `TenantOut(id, status, tier)` |
@@ -265,6 +274,7 @@ the cap and then creates nothing until it is under it again.
 | Callee | Call | When |
 |---|---|---|
 | account-service | `lookup` | adding a member by email |
+| account-service | `lookupMany` | listing members, once per page; a failure leaves `name` and `email` null |
 | auth-service | `evictApiKeys` | closing, and an operator's change of tier or status; before and after the commit |
 | billing-service | `open` | after an organization is created; one retry, and a failure is logged and ignored |
 
