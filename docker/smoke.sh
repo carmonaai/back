@@ -20,6 +20,9 @@
 # counts against the same records, except with FLEET=1), as are the new columns of its usage rows, and closing the organization ends it.
 # It starts engine-own for that model name first and removes it at the end of the section, so `docker compose --profile own-engine down`
 # cleans a killed run, as for the next section.
+# Just before the erasure it also checks the machine hours (round IM, no engine needed): the guarded debit of billing, then the meter job of deployment-service
+# billing a closed line made by SQL on the 10 s slice and the 2 s pass of compose.yaml, then docker/machine-hours-check.sh and docker/revenue-check.sh (it
+# opens a fourth organization and closes it again), and the catalog routes through the gateway (status codes only: no Hugging Face or price site is read).
 # Run it against another compose project with COMPOSE_PROJECT_NAME=... (compose reads it; the stack must run under it).
 # On the two-simulator stack (compose.fleet.yaml) run it with FLEET=1, which adds that file to every compose call and asserts that two replicas are listed.
 # Continue-on-fail: a failed assertion is counted (note_fail) and the run goes on, so one run lists every failure; the
@@ -1256,6 +1259,88 @@ expect 401 -X POST "$G/auth/refresh" -H "Cookie: $rt"                    # the s
 expect 401 "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"$email\",\"password\":\"$pass\"}"
 expect 200 "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"$email\",\"password\":\"a-new-smoke-passphrase\"}"
 token=$first_token
+
+## Machine hours (W2-10): the real guarded debit of billing-service and the real meter job of deployment-service, with no machine and no engine. A new
+## organization gets R$10; the operator makes a deployment in it (stopped, no line); the guarded call posts one debit under it, and the same call again.
+## A closed line that served 60 s at R$36 an hour is then made by SQL (the smoke has no machine to rent) and the meter job bills it on the 10 s slice and
+## the 2 s pass that compose.yaml gives it: six slices of 100,000, one row each. The two check scripts run after it. The organization is closed at the end,
+## so the erasure below still names three. These sections sit before the erasure because they read with the first account's token, which the erasure ends.
+mh_debit() { internal -X POST http://billing:8080/billing/machine-hours -d "{\"organizationId\":\"$1\",\"amountMicroBrl\":$2,\"reference\":\"$3\",\"idempotencyKey\":\"$4\"}"; }
+# deployment-service's operator calls from the tools container with the shared secret; the status goes to $mhcode and the answer to $BODY
+# (the helpers of the deployments section are defined for ENGINE=sim only).
+mh_dep() {
+  local out
+  out=$(MSYS_NO_PATHCONV=1 "${DC[@]}" exec -T tools curl -s -w '\n%{http_code}' -H @/run/secrets/internal_token \
+    -H 'Content-Type: application/json' -X "$1" ${3:+-d "$3"} "http://deployment:8080$2")
+  mhcode=${out##*$'\n'}
+  printf '%s' "${out%$'\n'*}" > "$BODY"
+}
+# A balance or a count, as a number: the answer of one SQL read.
+mh_balance() { sql "SELECT amount FROM billing.balance WHERE organization_id = '$mh'" | tr -d '\r'; }
+mh_usage_rows() { sql "SELECT count(*) FROM billing.ledger_entry WHERE organization_id = '$mh' AND type = 'usage'" | tr -d '\r'; }
+expect 201 "${A[@]}" "${J[@]}" -X POST "$G/organizations" -d '{"name":"Hours Org"}'
+mh=$(json id)
+code=$(grant "$mh" 10000000 smoke-hours-start)
+[[ $code == 200 ]] && echo "ok   200  R\$10 of credit granted to the hours organization" || { echo "FAIL the hours grant got $code"; note_fail; }
+mh_dep POST "/organizations/$mh/deployments" '{"name":"hours","machines":[{"provider":"smoke","providerMachineId":"m1"}]}'
+[[ $mhcode == 201 ]] && echo "ok   201  the operator made the deployment the hours are billed under" \
+  || { echo "FAIL the operator's create got $mhcode"; head -c 300 "$BODY"; echo; note_fail; }
+mhdep=$(json id)
+code=$("${DC[@]}" exec -T tools curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST http://billing:8080/billing/machine-hours -d '{}')
+[[ $code == 401 ]] && echo "ok   401  a machine-hours debit without the internal secret is refused" || { echo "FAIL machine-hours without the secret got $code"; note_fail; }
+# The key is a line id and a slice start in epoch milliseconds, as the meter sends them; this one belongs to no line, so the standing check never reads it.
+hours_key="$mhdep:1000"
+code=$(mh_debit "$mh" 1000000 "deployment:$mhdep" "$hours_key")
+[[ $code == 200 ]] && echo "ok   200  a machine-hours debit with the secret" || { echo "FAIL machine-hours with the secret got $code"; note_fail; }
+[[ $(mh_balance) == 9000000 ]] && echo "ok   the balance fell by the amount: 9000000" || { echo "FAIL the balance after a debit of 1000000 is '$(mh_balance)'"; note_fail; }
+hours_row=$(sql "SELECT concat_ws('|', type, reference, amount, idempotency_key LIKE 'machine:%') FROM billing.ledger_entry WHERE organization_id = '$mh' AND type = 'usage'" | tr -d '\r')
+[[ $hours_row == "usage|deployment:$mhdep|-1000000|true" ]] && echo "ok   one ledger row: type usage, reference deployment:<id>, a key that starts machine:, amount -1000000" \
+  || { echo "FAIL the ledger row of the debit is '$hours_row'"; note_fail; }
+code=$(mh_debit "$mh" 1000000 "deployment:$mhdep" "$hours_key")
+[[ $code == 200 && $(mh_usage_rows) == 1 && $(mh_balance) == 9000000 ]] && echo "ok   200  the same debit again changed nothing: one row, the same balance" \
+  || { echo "FAIL a replay got $code, $(mh_usage_rows) rows, balance $(mh_balance)"; note_fail; }
+code=$(mh_debit "$mh" 2000000 "deployment:$mhdep" "$hours_key")
+[[ $code == 422 && $(mh_usage_rows) == 1 && $(mh_balance) == 9000000 ]] && echo "ok   422  the same key with another amount is refused and changed nothing" \
+  || { echo "FAIL the same key with another amount got $code, $(mh_usage_rows) rows, balance $(mh_balance)"; note_fail; }
+code=$(mh_debit "$mh" 0 "deployment:$mhdep" "$mhdep:2000")
+[[ $code == 200 && $(mh_usage_rows) == 1 && $(mh_balance) == 9000000 ]] && echo "ok   200  a debit of 0 added no row and changed no balance" \
+  || { echo "FAIL a debit of 0 got $code, $(mh_usage_rows) rows, balance $(mh_balance)"; note_fail; }
+# The metered line: connected 60 s ago, closed now, R$36 an hour (10,000 micro-BRL a second) on a 10 s slice, nothing billed yet. Whole milliseconds,
+# as the job writes them. The job finds it by its table, the deployment above gives it the organization, and bills six slices of 100,000.
+mhline=$(sql "SELECT gen_random_uuid()" | tr -d '\r')
+sql "INSERT INTO deployments.loaded_model (id, deployment_id, repository, revision, connected_at, stopped_at, price_per_hour_micro_brl, slice_ms, billed_until, billed_micro_brl)
+     SELECT '$mhline', '$mhdep', 'Smoke/Hours', repeat('0', 40), t, t + interval '60 seconds', 36000000, 10000, t, 0
+     FROM (SELECT date_trunc('milliseconds', now()) - interval '60 seconds' AS t) x" > /dev/null
+hours_billed=""
+for _ in $(seq 40); do
+  hours_billed=$(sql "SELECT billed_micro_brl FROM deployments.loaded_model WHERE id = '$mhline' AND billed_until = stopped_at" | tr -d '\r')
+  [[ $hours_billed == 600000 ]] && break
+  sleep 1
+done
+[[ $hours_billed == 600000 ]] && echo "ok   the meter billed the line to its close: billed_micro_brl 600000" \
+  || { echo "FAIL the meter did not bill the line to its close within 40 s (billed_micro_brl '$hours_billed')"; note_fail; }
+hours_posted=$(sql "SELECT count(*) || '|' || coalesce(-sum(amount), 0) FROM billing.ledger_entry WHERE idempotency_key LIKE 'machine:$mh:$mhline:%'" | tr -d '\r')
+[[ $hours_posted == "6|600000" ]] && echo "ok   the ledger holds the line as six slices, 600000 in all (6|600000)" || { echo "FAIL the ledger rows of the line are '$hours_posted'"; note_fail; }
+[[ $(mh_balance) == 8400000 ]] && echo "ok   the balance and the line agree: 9000000 less 600000 is 8400000" || { echo "FAIL the balance after the meter is '$(mh_balance)'"; note_fail; }
+if bash "$(dirname "$0")/machine-hours-check.sh"; then echo "ok   machine-hours-check.sh exits 0"; else echo "FAIL machine-hours-check.sh exits non-zero"; note_fail; fi
+if bash "$(dirname "$0")/revenue-check.sh"; then echo "ok   revenue-check.sh exits 0"; else echo "FAIL revenue-check.sh exits non-zero"; note_fail; fi
+expect 204 "${A[@]}" -X DELETE "$G/organizations/$mh"                # closed again: the erasure below counts three open organizations
+
+## The catalog through the gateway (W2-01c): the status codes only. No assert depends on an answer of Hugging Face or of a price site: deployment-service
+## decides the two 400s before any outside call, and the offers answer does not wait for a source (the own machines of this stack are none).
+expect 401 "$G/catalog/models"
+expect 401 "$G/catalog/models/lookup?id=not-an-id"
+expect 400 "${A[@]}" "$G/catalog/models/lookup?id=not-an-id"
+expect 400 "${A[@]}" "$G/catalog/models?task=not-a-task"
+expect 401 "$G/organizations/$org/catalog/offers"
+expect 200 "${A[@]}" "$G/organizations/$org/catalog/offers"
+expect 404 "${S[@]}" "$G/organizations/$org/catalog/offers"     # a stranger: organization-service's 404, relayed
+if grep -q '"code"' "$BODY"; then echo "FAIL the 404 a stranger got on the offers has a code"; note_fail; fi
+expect 404 "${A[@]}" -X POST "$G/catalog/models/lookup"        # no route for POST: the gateway's own 404
+grep -q '"code":"not_found"' "$BODY" && echo "ok   a POST on a catalog read has no route: the gateway's own 404" \
+  || { echo "FAIL the 404 of a POST on a catalog read is not the gateway's"; head -c 300 "$BODY"; echo; note_fail; }
+expect 404 "${A[@]}" "$G/catalog/gpus"                          # a fourth catalog path has no route
+expect 401 "${K2[@]}" "$G/catalog/models"                       # an API key is no account token on these routes
 
 ## Erasure waits until no open organization would be left without an owner
 expect 409 "${A[@]}" -X DELETE "$G/accounts/$id"
