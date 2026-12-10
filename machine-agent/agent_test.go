@@ -311,8 +311,8 @@ type fakeDocker struct {
 	ctr                                     *Container
 	spec                                    Spec
 	ensured, creates, starts, stops, rmed   int
-	lastGrace                               int // the grace of the last Stop
-	lastLogN                                int // the n of the last Logs call
+	lastGrace                               int           // the grace of the last Stop
+	lastLogN                                int           // the n of the last Logs call
 	entered                                 chan struct{} // one send per EnsureImage call
 	gate                                    chan struct{} // EnsureImage waits for it to close (nil: no wait)
 	ignoreCtx                               bool          // the wait goes on after the context ends, like a pull that finishes at the wrong moment
@@ -1270,6 +1270,10 @@ func TestGpuDecimalsAreRoundedToWholeNumbers(t *testing.T) {
 	wantCall(t, "measured lines", code, body, 200, `{"gpus":[`+
 		`{"index":0,"memoryUsedMib":5921,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":52,"powerWatts":51.99},`+
 		`{"index":1,"memoryUsedMib":5921,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":49,"powerWatts":23.61}]}`)
+	// a decimal in each of the other three whole-number fields, so that putting any one of them back to optInt fails
+	code, body = getGPU(gpuAgent(t, newFake(), "0, 5921.4, 8192.5, 0.6, 49.47, 23.61"))
+	wantCall(t, "decimals in memory and utilization", code, body, 200,
+		`{"gpus":[{"index":0,"memoryUsedMib":5921,"memoryTotalMib":8193,"utilizationPercent":1,"temperatureC":49,"powerWatts":23.61}]}`)
 	for in, want := range map[string]int{"49.5": 50, "49.499": 49, "0.4": 0, "0.5": 1, "5921.0": 5921} {
 		f := newFake()
 		code, body := getGPU(gpuAgent(t, f, "0, 1, 2, 3, "+in+", 5"))
