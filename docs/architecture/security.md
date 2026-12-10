@@ -188,6 +188,8 @@ deployment-service retire its models and its deployments by sweeps of their own.
 organization-service asks auth-service to evict them from the cache before and after the commit, and answers
 `503 cache_eviction_failed` if it cannot; the 60 s TTL only bounds a failed eviction.
 
+The new address of a pending e-mail change is held in the link table (`account_token.new_email`) only while the link lives (24 hours at most, or until it is used or a password reset deletes it); the address, the token and the password are never logged.
+
 Two rules follow from the same law. A sign-up must name the current versions of the terms and the privacy notice; they are kept on
 the account row, with the server's moment, until the email is verified (then they become acceptances) or the account is erased.
 An account whose email was never verified is erased after seven days

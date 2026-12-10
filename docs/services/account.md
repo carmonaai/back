@@ -146,7 +146,7 @@ Two details make the login path uninformative in the other direction too:
 The hash never leaves the service: `AccountOut` is `(id, name, email)`, and no `Out` record in the library has
 a field for it.
 
-## The two links
+## The three links
 
 `AccountTokens` issues 32 random bytes, base64url-encoded, and stores only the SHA-256:
 
@@ -154,8 +154,9 @@ a field for it.
 CREATE TABLE account_token (
     token_hash VARCHAR(64) PRIMARY KEY,
     account_id VARCHAR(36) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
-    purpose    VARCHAR(16) NOT NULL CHECK (purpose IN ('verify_email', 'reset_password')),
-    expires_at TIMESTAMPTZ NOT NULL
+    purpose    VARCHAR(16) NOT NULL CHECK (purpose IN ('verify_email', 'reset_password', 'change_email')),
+    expires_at TIMESTAMPTZ NOT NULL,
+    new_email  VARCHAR(256)   -- only for change_email (CHECK: set exactly then); created_at, added later, is not shown
 );
 ```
 
@@ -163,8 +164,9 @@ CREATE TABLE account_token (
 |---|---|---|---|
 | verify the email | `verify_email` | 24 h (`VERIFY_FOR`) | `POST /accounts/verify-email` |
 | reset the password | `reset_password` | 1 h (`RESET_FOR`) | `POST /accounts/password-reset/confirm` |
+| move the login to a new address | `change_email` | 24 h (`CHANGE_FOR`) | `POST /accounts/confirm-email` |
 
-Both lifetimes are constants in `AccountService`, not configuration keys. Single use is not a flag: spending
+The lifetimes are constants in `AccountService`, not configuration keys. Single use is not a flag: spending
 the token and reading it are the same statement.
 
 ```sql
@@ -194,6 +196,20 @@ server's speed or failure shows to nobody: a failed send takes the link back, th
 alone, and the answer was 202 already. The lookup and, for an unverified account, the lock, the count and the insert
 still come before the answer and are not padded. Links already mailed stay valid. The gateway closes only
 `POST /auth/register` with the sign-up, so the resend stays open.
+
+**Changing the e-mail uses the third link.** `POST /accounts/{id}/email-change` (signed in, own id, body
+`{email, password}`) takes a place of the same throttle first (3 per hour, `change_email` counted apart), whatever the
+address is, and the new address is stored with the link in `new_email`. No place left, or the account row held by another
+request: 429 `rate_limit_exceeded`, said to the signed-in caller only. Then the password is checked against the stored
+hash: a wrong or missing one is 403 `wrong_password` and its place stays used, so guesses are capped at 3 an hour per
+account. A right password answers 202 with an empty body in every case that follows, and only an address no account holds
+(verified or not) is mailed: after the answer, on a virtual thread, a notice to the old address (the new one masked,
+`a***@example.com`) and then the link to the new one (`{console}/confirm-email?token=`); a failed send takes the link back and
+logs the class only. The address, the token and the password are never logged. `POST /accounts/confirm-email` spends the link
+and runs `UPDATE account SET email = :new WHERE id = :id` in one transaction, deletes the account's other `change_email`
+links, and ends no session (owner decision 5): the old address stops working for login at that moment, not before. An
+address taken in the meantime meets the unique key and answers 400 `invalid_link`. A password reset also deletes the pending
+`change_email` links, so a thief's change dies with the reset.
 
 A successful reset does two extra things inside the same transaction: it marks the email as verified, since
 receiving the link proves the mailbox, and it calls `closeSessions` on auth-service, so every console session
@@ -260,10 +276,12 @@ gateway does not route them.
 |---|---|---|
 | `POST /accounts/verify-email` | public, no login | 204, or 400 `invalid_link` for an unknown, used or expired token |
 | `POST /accounts/verify-email/resend` | public, no login | 202 for every address |
+| `POST /accounts/confirm-email` | public, no login | 204, or 400 `invalid_link` for a bad, used or expired link or an address taken meanwhile |
 | `POST /accounts/password-reset` | public, no login | 202, or 503 when the mail cannot be sent |
 | `POST /accounts/password-reset/confirm` | public, no login | 204, or 400 `invalid_password` or `invalid_link` |
 | `GET /accounts/{id}` | public, console session, self only | 200, or 403 for another id |
 | `PUT /accounts/{id}` | public, console session, self only | 200 with the new name, 400 `invalid_name`, or 403 for another id |
+| `POST /accounts/{id}/email-change` | public, console session, self only | 202 (link mailed, address taken or own: same bytes), 400 `invalid_email`, 403 `wrong_password` or for another id, 429 `rate_limit_exceeded` |
 | `GET /accounts/{id}/export` | public, console session, self only | 200 with the export |
 | `DELETE /accounts/{id}` | public, console session, self only | 204, or the 409 of organization-service |
 | `POST /accounts/login` | internal token, auth-service | 200, 401 `invalid_credentials` for a wrong password or unknown email, 403 `email_not_verified` while unverified |
@@ -277,12 +295,12 @@ gateway is what keeps it from the public.
 
 ### Tables
 
-Schema `accounts`, migrations `V2026.10.02.001` to `V2026.12.09.001`.
+Schema `accounts`, migrations `V2026.10.02.001` to `V2026.12.09.002`.
 
 | Table | Holds | Notes |
 |---|---|---|
 | `account` | id, name, unique email, Argon2id hash, `email_verified_at`, `created_at`, and the pending sign-up record `terms_version`, `privacy_version`, `terms_accepted_at` (all three or none) | partial index `account_never_verified` on `created_at` where unverified |
-| `account_token` | SHA-256 of the link, account, purpose, `expires_at`, `created_at` | cascades with the account; index on `expires_at` |
+| `account_token` | SHA-256 of the link, account, purpose, `expires_at`, `created_at`, and for a `change_email` link the new address in `new_email` (personal data: gone with the link or the account) | cascades with the account; index on `expires_at` |
 | `terms_acceptance` | account id, document (`terms` or `privacy`), version, `accepted_at`, channel (`pilot_contract` or `self_signup`) | append-only by trigger; no foreign key, so erasure of the account leaves it |
 
 ### The retention sweep

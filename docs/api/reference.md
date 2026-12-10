@@ -33,10 +33,12 @@ organization in the path; anyone else gets 404.
 | `GET /auth/whoami` | Token | 200 | [console](reference-console.md) |
 | `POST /accounts/verify-email` | Nobody | 204 | [console](reference-console.md) |
 | `POST /accounts/verify-email/resend` | Nobody | 202 | [console](reference-console.md) |
+| `POST /accounts/confirm-email` | Nobody | 204 | [console](reference-console.md) |
 | `POST /accounts/password-reset` | Nobody | 202 | [console](reference-console.md) |
 | `POST /accounts/password-reset/confirm` | Nobody | 204 | [console](reference-console.md) |
 | `GET /accounts/{id}` | Token, own account | 200 | [console](reference-console.md) |
 | `PUT /accounts/{id}` | Token, own account | 200 | [console](reference-console.md) |
+| `POST /accounts/{id}/email-change` | Token, own account | 202 | [console](reference-console.md) |
 | `GET /accounts/{id}/export` | Token, own account | 200 | [console](reference-console.md) |
 | `DELETE /accounts/{id}` | Token, own account | 204 | [console](reference-console.md) |
 | `POST /organizations` | Token | 201 | [console](reference-console.md) |
