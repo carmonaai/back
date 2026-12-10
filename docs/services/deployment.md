@@ -183,7 +183,7 @@ Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `
 
 deployment-service calls organization-service (`member` on every read and action, `tenant` on create, launch, resume and in the sweep; 1 s connect and 3 s
 read), model-service (register and retire; 1 s connect and 5 s read) and billing-service (the debit of a slice and the read of the balance; 1 s connect and 5 s read). None of the calls is retried by the client: the caller, the next
-pass or the pipeline asks again. A launch adds three hops: Hugging Face for the model's facts, the machine's agent and the engine, each with a deadline of its own
+pass or the pipeline asks again. A launch reads Hugging Face and calls no machine; the pipeline then calls the machine's agent and the engine, each with its own deadline
 ([timeouts](../architecture/resilience.md)). The [catalog](catalog.md) reads public sites on threads of its own. The service counts seven series of its own, two of the pipeline, `carmona_deployment_pipeline_failures_total` and
 `carmona_deployment_pipeline_orphans_stopped_total`, and five of the meter ([metrics](../operations/metrics.md)); the standard JVM and HTTP series are on the management port 8081.
 

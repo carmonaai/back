@@ -4,6 +4,7 @@
 # balance differs from the sum of its ledger, so cron or CI can fail on drift. The answer carries ids and
 # amounts only: no organization name, no account.
 # Run after: docker compose up -d --build --wait
+# It talks to the compose project carmona (the name in compose.yaml). For a stack started under another project name, set COMPOSE_PROJECT_NAME to it first.
 set -euo pipefail
 DC=(docker compose -f "$(dirname "$0")/compose.yaml")
 

@@ -111,7 +111,7 @@ Step 5 is where it stops: a firing rule reaches no destination, because none has
 
 1. **Every service publishes on its management port**, `:8081/actuator/prometheus`, which is never published to the host
    and never routed. inference-service adds the `carmona_*` indicators ([Metrics reference](metrics.md)); usage-service, billing-service and
-   gateway-service add one or two meters each. No other service defines a meter of its own.
+   gateway-service add one or two meters each, and deployment-service seven. No other service defines a meter of its own.
 2. **Prometheus scrapes every 15 s**: thirteen jobs, one per service (ten), one per engine kind (`engine` is the simulator,
    `vllm` the real engine) and Prometheus itself. `inference`, `gateway` and the engines are found through DNS, one target per replica.
 3. **`rules.yml` is evaluated once a minute** (the file sets no interval, so Prometheus's default applies). It has eleven

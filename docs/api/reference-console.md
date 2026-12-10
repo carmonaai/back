@@ -35,8 +35,7 @@ instead, so the route does not say who has an account. 400 with `code` `invalid_
 400 `terms_required`, with the `detail` "accept the current terms of use and privacy notice", when either version is missing or is not
 the current one. It is checked before the email is looked up, so a known and an unknown address get the same answer, and nothing is
 saved and no email is sent. There is no route yet to read the current versions. The two versions are kept with the account until its
-email is verified, then they become two acceptances in its data export. 403 `registration_closed`. 503 when the verification email could not be sent: nothing was saved, repeat
-the call.
+email is verified, then they become two acceptances in its data export. 403 `registration_closed`. 503, a bare answer that does not tell the cause. Among others: the email could not be sent (the sign-up is rolled back, nothing is saved), or auth-service stopped waiting for account-service (3 seconds) while account-service went on to save the account. A 503 on this route may therefore hide a saved account. Repeat the call: it is safe and answers 202.
 
 ### POST /accounts/verify-email
 

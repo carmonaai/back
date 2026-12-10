@@ -83,6 +83,8 @@ GPU overlay reads, and `RESEND_API_KEY`. The file `.env` is ignored by git. [Scr
 says what each name is for. The `JWT_PRIVATE_KEY` must be the body of a PKCS#8 PEM on one line, which is what the
 `grep` and `tr` in the command leave.
 
+A stack with an own machine needs ten more keys, the `OWN_MACHINE_*` names. Only `compose.machine.yaml` reads them. The commented block at the end of `docker/.env.example` lists them, and [Point the stack at the machine](../operations/own-machine.md#point-the-stack-at-the-machine) says what they mean.
+
 ## 4. Make the secret files
 
 ```bash

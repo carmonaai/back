@@ -189,8 +189,8 @@ The thirteen recording rules and 24 alerts are 37 rules, and `docker/prometheus/
 
 **Means:** what Carmona assumes about the engine and what it reports disagree. Nothing is refused because of it. The `check` label says which: `models` (the served model id is not in `/v1/models`), `models_len` (the engine's `max_model_len` is below the context window), `metrics` (a required metric family is missing), `kv_tokens` (no KV-cache size reported), `capacity` (a full-context request takes more than the capacity ratio of the KV cache), `prefix_caching` (prefix caching is off).
 **First look:** inference-service logs one WARN with the numbers when a check starts to fail.
-**Usual cause:** engine flags that do not match the model's entry in the configuration.
-**Fix:** correct the flags. The check repeats every `recheck-every` (10 minutes), so the alert clears by itself some minutes later.
+**Usual cause:** for a launched deployment, `capacity` can read 0 when the context chosen at launch is above the capacity ratio (`contract.capacity-ratio`, 0.8 by default) of the engine's KV-cache tokens. The launch's fit rule refuses only what surely does not fit the card, so it accepts contexts that this check warns about. If the KV-cache tokens in the WARN line are far below what the card should hold, look at the machine. For any other model: engine flags that do not match the model's entry in the configuration.
+**Fix:** for a launched deployment, a lower context. Otherwise correct the flags. The check repeats every `recheck-every` (10 minutes), so the alert clears by itself some minutes later.
 
 ## The registered models
 

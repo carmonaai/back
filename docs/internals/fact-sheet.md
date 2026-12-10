@@ -44,6 +44,8 @@ who change the repository; see the Knowledge base page).
 
 ## Services, file by file
 
+Migration counts are the files in each service's `src/main/resources/db/migration`.
+
 ### gateway-service — the only public port
 `api/gateway-service/src/main/java/ai/carmona/gateway/`
 
@@ -65,7 +67,7 @@ Routes live in `src/main/resources/application.yaml`. Management port **8081**, 
 routed.
 
 ### auth-service — authentication and API keys
-`api/auth-service/src/main/java/ai/carmona/auth/` (schema `auth`, 4 migrations)
+`api/auth-service/src/main/java/ai/carmona/auth/` (schema `auth`, 5 migrations)
 
 - `AuthResource` implements `api/auth/.../AuthController`: `/auth/register`, `/auth/login`, `/auth/refresh`,
   `/auth/logout`, `/auth/logout-all`, `/auth/whoami`, `/auth/jwks`, the API-key endpoints, and the internal `GET /api-keys/{hash}`.
@@ -134,7 +136,7 @@ takes the better of two random replicas that have room, by the used fraction of 
 `lease-take.lua`). Pages: [Which replicas may take work](../inference/replicas.md).
 
 ### usage-service — what was consumed
-`api/usage-service/src/main/java/ai/carmona/usage/` (schema `usage`, 2 migrations)
+`api/usage-service/src/main/java/ai/carmona/usage/` (schema `usage`, 6 migrations)
 
 - `UsageResource`: internal `POST /usage/events` (idempotent on `(event_id, started_at)`), the internal
   `GET /usage/windows/next` and `GET /usage/totals`, and the customer-facing
@@ -146,7 +148,7 @@ takes the better of two random replicas that have room, by the used fraction of 
   output, status, start time, TTFT, duration. **Never a prompt or an answer.**
 
 ### billing-service — what it costs
-`api/billing-service/src/main/java/ai/carmona/billing/` (schema `billing`, 2 migrations)
+`api/billing-service/src/main/java/ai/carmona/billing/` (schema `billing`, 4 migrations)
 
 - `BillingService` pulls the next sealed window (cursor), prices it **at the window's start**, and in one
   transaction writes one ledger entry per (organization, model, mode) and updates the balance in the same
@@ -164,7 +166,7 @@ takes the better of two random replicas that have room, by the used fraction of 
 - `Price` (record + `cost`) lives in the **library**, so both services use one arithmetic.
 
 ### batch-service — Files and Batch API
-`api/batch-service/src/main/java/ai/carmona/batch/` (schema `batch`, 2 migrations)
+`api/batch-service/src/main/java/ai/carmona/batch/` (schema `batch`, 3 migrations)
 
 - `BatchResource`: `/v1/files`, `/v1/files/{id}/content`, `/v1/batches`, `/v1/batches/{id}`,
   `/v1/batches/{id}/cancel`.

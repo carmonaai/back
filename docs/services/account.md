@@ -79,7 +79,7 @@ When registration is open, `POST /auth/register` **answers 202 whether the email
 registered, or being registered twice at the same instant**. That is enumeration resistance: the endpoint cannot
 be used to ask whether an address has an account. It answers 400, with a `code` per rule (`invalid_name`, `invalid_email`, `invalid_password`), for an invalid name,
 email or password, 400 `terms_required` when the request does not name the current versions of the terms of use and
-the privacy notice (`termsVersion` and `privacyVersion`, see below), and 503 when the mail fails.
+the privacy notice (`termsVersion` and `privacyVersion`, see below), and a bare 503 when the mail fails (nothing is saved) or when auth-service gets no answer from this service in time (3 seconds), which does not undo a sign-up that is still running. A client repeats the call after a 503: it is safe and answers 202.
 
 Behind it, the two cases are genuinely different, and `POST /accounts` shows it:
 
