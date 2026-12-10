@@ -208,6 +208,8 @@ forgot to declare one.
 | `deployment-launch` | `POST` | `/organizations/{organization}/deployments/launch` | `deployment:8080` | 25 s | — |
 | `deployment-actions` | `POST` | `/organizations/{organization}/deployments/{name}/{action}`, where `action` is `cancel`, `stop`, `resume` or `end` | `deployment:8080` | 15 s | — |
 | `usage-deployment` | `GET` | `/usage/organizations/{organization}/deployments/{name}/requests`, `.../requests/{requestId}`, `.../window` | `usage:8080` | 30 s | — |
+| `catalog` | `GET` | `/catalog/models`, `/catalog/models/lookup` | `deployment:8080` | 20 s | — |
+| `catalog-offers` | `GET` | `/organizations/{organization}/catalog/offers` | `deployment:8080` | 20 s | — |
 | `usage-deployment-requests` | `GET` | `/usage/organizations/{organization}/deployment-requests` | `usage:8080` | 30 s | — |
 | `inference` | any | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` | `inference:8080` | 660 s | `max-concurrent` 64, `upload-share` 8, breaker `inference` |
 | `batch` | `GET`, `POST`, `DELETE` | `/v1/files`, `/v1/files/{id}`, `/v1/files/{id}/content`, `/v1/batches`, `/v1/batches/{id}`, `/v1/batches/{id}/cancel` | `batch:8080` | 60 s | `max-concurrent` 16, `upload-share` 4, breaker `batch` |
@@ -226,6 +228,8 @@ because deployment-service reads the model's facts from Hugging Face (two calls,
 anything. The gateway passes the `Idempotency-Key` header of a launch on untouched, and its flood brake counts these
 calls in the account's bucket as it counts any other. A word after the name that is none of the four verbs has no
 route and gets the gateway's own 404.
+
+The two `catalog` routes carry public information that deployment-service reads for the console: a page of models and the lookup of one model (`catalog`, any account) and the offers of one organization (`catalog-offers`, a member). Like `deployments`, they take an account's token and no API key. They are whole paths and `GET` only, and they wait 20 s because a lookup is two Hugging Face requests. A path beside them (`/catalog/gpus`, `/catalog/models/x`) has no route and gets the gateway's own 404. [Catalog](catalog.md) describes what they answer.
 
 The numbers on `inference` are chosen against the service behind it. 660 s covers inference's own 600 s
 non-streamed ceiling plus a margin for the response to start, and does not cut a streaming answer off.

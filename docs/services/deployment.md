@@ -71,7 +71,7 @@ The operator's path, as the figure draws it:
 
 ## A launch
 
-A launch is a row that a job drives. `POST .../deployments/launch` checks the caller, the offer and the model, then writes the deployment in the state `requested`, its machine row with `held` true and the first event in one transaction, and answers 202. The row is the queue. Every 5 seconds `DeploymentPipeline` claims up to four due rows (`next_run_at`, a lease, `FOR UPDATE SKIP LOCKED`), runs one step of each outside any transaction, and writes the next state and its event in one transaction, with a compare-and-set on the state, run, step and `wanted` it read. A write that finds the row changed writes nothing, so a step already running never overwrites a verb, a second instance or a restart. The reasons are in [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md). The machine and its agent are in [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) and the [runbook](../operations/own-machine.md).
+A launch is a row that a job drives. `POST .../deployments/launch` checks the caller, the offer, the balance and the model, then writes the deployment in the state `requested`, its machine row with `held` true and the first event in one transaction, and answers 202. The row is the queue. Every 5 seconds `DeploymentPipeline` claims up to four due rows (`next_run_at`, a lease, `FOR UPDATE SKIP LOCKED`), runs one step of each outside any transaction, and writes the next state and its event in one transaction, with a compare-and-set on the state, run, step and `wanted` it read. A write that finds the row changed writes nothing, so a step already running never overwrites a verb, a second instance or a restart. The reasons are in [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md). The machine and its agent are in [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) and the [runbook](../operations/own-machine.md).
 
 | State | The step does | Budget |
 |---|---|---|
@@ -136,6 +136,14 @@ The operator's connect is two calls, the registry and then the row, with the reg
 
 `DeploymentSweeper` asks organization-service, once for each organization that has a deployment not ended, every `carmona.deployment.sweep-every` (1 minute, 5 s in compose; under 1 s the service does not start). It acts only on an explicit `closed`: a 404, a timeout or an open circuit ends nothing, and the next pass does it. Each deployment is then ended the way the operator's call ends it, the registry's entry retired first. A launched one goes through `stopping` with the reason `organization_closed`, so its engine is stopped and its machine freed. A sweep and a connect on one row end in `ended`, because a connect checks the state again when it writes and answers 409; an entry that a late connect registered is retired by model-service's own sweep.
 
+## What a deployment costs
+
+Only a launched deployment is metered; the operator's connects are not. A run is billed from its `live` event to the moment it leaves `serving`, at the price its machine had when the run started (a `resume` takes the offer's price of that moment). `MeterJob` wakes every `carmona.deployment.meter.pass-every` (30 seconds) and debits each whole slice of `carmona.deployment.meter.slice` (5 minutes, 10 seconds to 1 hour) to billing-service, one call for a slice, and moves the run's line past it. A dead engine is billed until the watch gives up, about 5 to 6 minutes at the defaults. A price of 0 is metered and never debited: no call, no ledger row, and the deployment is never refused or stopped for credit.
+
+At zero credit a launch or a resume of a priced machine is refused with 402 `insufficient_balance`, or with 503 `billing_unavailable` when the balance cannot be read; a repeat of a launch under the same key answers before that check. A serving deployment is stopped at the debit that leaves 0 or less: the event `stopping` has the detail `no_credit`, `stateReason` is `no_credit` and the state lands in `stopped`. A top-up restarts nothing, a `resume` does.
+
+The balance has no floor, and the overdraft is wider than one slice: [Money](../data/money.md#no-floor-under-the-balance) states the whole bound. The fields a customer reads are in the [API reference](../api/reference-usage.md#deployments).
+
 ## Why it is like this
 
 **A service of its own, and a schema.** It was chosen over a second table in model-service. It costs two more repositories and every connect
@@ -158,13 +166,13 @@ record always finds its deployment. **Pulled, not pushed**, as model-service's s
 
 ### Tables, settings and calls out
 
-Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001` and `V2026.12.08.001`, `.002`:
+Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `V2026.12.08.001`, `.002` and `V2026.12.09.001`:
 
 | Table | Holds | Index |
 |---|---|---|
 | `deployment` | the name, the organization, the state and its start, the declared model, and for a launch where it goes (`wanted`), `reason`, `run`, `step`, `attempts`, `next_run_at`, `lease_until`, `spec`, `kv_tokens`, `idempotency_key` and `request_hash` | the name and the key are unique in the organization; `deployment_due` on `next_run_at` |
 | `machine` | the machines of a deployment, in order, with the price and `held` | `machine_one_hold`: one row holds one machine |
-| `loaded_model` | one line for each connect: repository, revision, `connected_at`, `stopped_at` | `(deployment_id, connected_at DESC)`, and a unique index that allows one open line for each deployment |
+| `loaded_model` | one line for each connect: repository, revision, `connected_at`, `stopped_at` and, for the meter, `price_per_hour_micro_brl`, `slice_ms` and `billed_until` (null with no meter) and `billed_micro_brl` (never null), under five checks named in the migration | `(deployment_id, connected_at DESC)`, and a unique index that allows one open line for each deployment; the meter's columns have no index of their own |
 | `deployment_event` | one row for each move and note: `seq`, `happened_at`, `run`, `state`, `code`, `detail` | `(deployment_id, seq)` |
 
 | Setting | Default | Meaning |
@@ -174,10 +182,10 @@ Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001` an
 | `carmona.internal.token-file` | `/run/secrets/internal_token` | the secret of the four operator calls |
 
 deployment-service calls organization-service (`member` on every read and action, `tenant` on create, launch, resume and in the sweep; 1 s connect and 3 s
-read) and model-service (register and retire; 1 s connect and 5 s read). Neither call is retried by the client: the caller, the next
+read), model-service (register and retire; 1 s connect and 5 s read) and billing-service (the debit of a slice and the read of the balance; 1 s connect and 5 s read). None of the calls is retried by the client: the caller, the next
 pass or the pipeline asks again. A launch adds three hops: Hugging Face for the model's facts, the machine's agent and the engine, each with a deadline of its own
-([timeouts](../architecture/resilience.md)). The service counts two series of its own, `carmona_deployment_pipeline_failures_total` and
-`carmona_deployment_pipeline_orphans_stopped_total` ([metrics](../operations/metrics.md)); the standard JVM and HTTP series are on the management port 8081.
+([timeouts](../architecture/resilience.md)). The [catalog](catalog.md) reads public sites on threads of its own. The service counts seven series of its own, two of the pipeline, `carmona_deployment_pipeline_failures_total` and
+`carmona_deployment_pipeline_orphans_stopped_total`, and five of the meter ([metrics](../operations/metrics.md)); the standard JVM and HTTP series are on the management port 8081.
 
 ## Where to look
 
@@ -186,6 +194,7 @@ pass or the pipeline asks again. A launch adds three hops: Hugging Face for the 
 - [DeploymentPipeline.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentPipeline.java): the steps, the watch and the audit.
 - [machine-agent](https://github.com/carmonaai/back/tree/main/machine-agent): the agent on the machine, and [OwnMachineProvider.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/OwnMachineProvider.java), the backend's side of it.
 - [DeploymentSweeper.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentSweeper.java) — ending the deployments of a closed organization.
+- [MeterJob.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/MeterJob.java): the slices, the debit and the stop at zero credit.
 - [DeploymentController.java](https://github.com/carmonaai/back/blob/main/api/deployment/src/main/java/ai/carmona/deployment/DeploymentController.java): the reads, the customer's calls and what each answers.
 - [API reference: deployments](../api/reference-usage.md#deployments): the calls a caller can make.
 - [create_tables.sql](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/resources/db/migration/V2026.11.15.001__create_tables.sql) — the three tables and their checks.

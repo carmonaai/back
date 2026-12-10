@@ -57,6 +57,9 @@ organization in the path; anyone else gets 404.
 | `GET /billing/organizations/{id}/balance` | Member | 200 | [usage](reference-usage.md) |
 | `GET /billing/organizations/{id}/ledger` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{id}/summary` | Member | 200 | [usage](reference-usage.md) |
+| `GET /catalog/models` | Token | 200 | [catalog](../services/catalog.md) |
+| `GET /catalog/models/lookup` | Token | 200 | [catalog](../services/catalog.md) |
+| `GET /organizations/{org}/catalog/offers` | Member | 200 | [catalog](../services/catalog.md) |
 | `GET /organizations/{org}/deployments` | Member | 200 | [usage](reference-usage.md) |
 | `GET /organizations/{org}/deployments/{name}` | Member | 200 | [usage](reference-usage.md) |
 | `GET /organizations/{org}/offers` | Member | 200 | [usage](reference-usage.md) |
@@ -71,7 +74,7 @@ organization in the path; anyone else gets 404.
 | `GET /usage/organizations/{org}/deployments/{name}/window` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployment-requests` | Member | 200 | [usage](reference-usage.md) |
 
-Fifty-two routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
+Fifty-eight routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
 batch, which is the case in production for now. A role is the one the organization gives the account: `owner`,
 `admin` or `member`. An API key reaches no console route, and a token reaches no `/v1` route.
 

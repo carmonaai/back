@@ -21,6 +21,7 @@ A decision is added here only when its date and its reason are on record. A deci
 | [0011](0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) | A machine is driven by an agent that starts one allowed engine and nothing else | 2026-12-08 | accepted |
 | [0012](0012-a-launch-is-a-row-that-a-pull-job-drives.md) | A launch is a row that a pull job inside deployment-service drives; it amends 0006 | 2026-12-08 | accepted |
 | [0013](0013-a-machine-hour-is-debited-by-one-guarded-call.md) | A machine hour is debited by one guarded call that the deployment's own meter makes | 2026-12-09 | accepted |
+| [0014](0014-the-catalog-is-a-package-of-deployment-service.md) | The catalog is a package of deployment-service, and the server's fit rule is the only one | 2026-12-10 | accepted |
 
 The numbers follow the order in which the records were written. The table is in date order.
 

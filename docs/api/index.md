@@ -72,7 +72,7 @@ console's list (403 `forbidden_origin`). A request with no `Origin` header, such
 | Console: the token's key set cannot be fetched, `Retry-After: 5` | 503 | `service_unavailable` |
 
 The balance check fails closed: if the gateway cannot read it, the answer is 503, not a free request. A 402 is
-not a 429 on purpose: SDKs retry a 429, and retrying cannot add credit.
+not a 429 on purpose: SDKs retry a 429, and retrying cannot add credit. deployment-service writes the same word in the console's problem shape: 402 `insufficient_balance` for a launch or a resume at zero credit, and 503 `billing_unavailable` when it cannot read the balance ([the errors of the deployment calls](reference-usage.md#errors-of-the-deployment-calls)).
 
 ## Rules for a `/v1` request
 
@@ -129,7 +129,7 @@ not exist, on purpose.
 | 400 | `unsupported_framing` | `/v1` request with `Transfer-Encoding` or HTTP/1.0 |
 | 400 | `credentials_in_url` | `/v1` query string with `cmn_`, `key` or `token` |
 | 401 | `invalid_api_key`, `invalid_token`, `unauthorized` | See the credential table; `unauthorized` is the generic 401 |
-| 402 | `insufficient_balance` | Type `insufficient_quota` |
+| 402 | `insufficient_balance` | Type `insufficient_quota`; deployment-service writes it too |
 | 403 | `organization_not_active` | Type `permission_error` |
 | 403 | `forbidden_origin` | A browser `Origin` that is not a console origin on a session route |
 | 403 | `registration_closed` | `POST /auth/register` while public sign-up is closed (the default) |

@@ -108,19 +108,19 @@ or a log, and the JDBC-only services add `currentSchema` and a 5 s `statement_ti
 | Service | Schema | Migrations | What it owns | Page |
 |---|---|---|---|---|
 | `gateway-service` | none | — | the only published port, authentication, rate limiting, the access log | [Gateway](gateway.md) |
-| `auth-service` | `auth` | 3 | login, JWTs, sessions, API keys | [Auth](auth.md) |
-| `account-service` | `accounts` | 5 | the person: password, email, export, erasure | [Account](account.md) |
+| `auth-service` | `auth` | 5 | login, JWTs, sessions, API keys | [Auth](auth.md) |
+| `account-service` | `accounts` | 7 | the person: password, email, export, erasure | [Account](account.md) |
 | `organization-service` | `organizations` | 1 | the tenant: status, tier, memberships | [Organization](organization.md) |
 | `model-service` | `models` | 1 | the models registered while the stack runs: entries and their sealed engine keys | [Model](model.md) |
-| `deployment-service` | `deployments` | 2 | an organization's serving units: name, state, machines, what was loaded | [Deployment](deployment.md) |
+| `deployment-service` | `deployments` | 6 | an organization's serving units: name, state, machines, what was loaded | [Deployment](deployment.md), [Catalog](catalog.md) |
 | `inference-service` | none | — | the OpenAI-compatible surface and the engines | [Inference](inference.md) |
-| `usage-service` | `usage` | 5 | what was consumed: events and the request record, refusal records, partitions, sealed windows, and a deployment's numbers | [Metering](metering.md) |
-| `billing-service` | `billing` | 3 | what it costs: prices, ledger, balance, credit flags | [Billing](billing.md) |
+| `usage-service` | `usage` | 6 | what was consumed: events and the request record, refusal records, partitions, sealed windows, and a deployment's numbers | [Metering](metering.md) |
+| `billing-service` | `billing` | 4 | what it costs: prices, ledger, balance, credit flags | [Billing](billing.md) |
 | `batch-service` | `batch` | 3 | Files and the Batch API | [Batch](batch.md) |
 
 A migration count is a fair proxy for how settled a service is: organization-service has one file because one
-table pair has been enough, while auth-service and billing-service each needed a second pass — to add key
-expiry, and to add batch prices.
+table pair has been enough, while auth-service and billing-service each needed more passes — among them one to add key
+expiry, and one to add batch prices.
 
 ## The seven libraries
 
@@ -227,6 +227,12 @@ first customer.
     ---
 
     `deployment-service`: an organization's serving units, the machines declared for them, and what each one loaded.
+
+-   **[Catalog](catalog.md)**
+
+    ---
+
+    `deployment-service`: the machines that can be offered and the models that exist, read from public sites and stored nowhere.
 
 -   **[Batch](batch.md)**
 
