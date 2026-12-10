@@ -63,7 +63,7 @@ A price is the site's own decimal times 10^6, half up, as micro-USD; micro-BRL i
 - `cannot_tell` carries the refusal word of the model (`model_gated`, `model_not_found`, `model_not_servable`, `model_needs_own_code` or `model_facts_incomplete`) and `budgetGib` only.
 - `fit` is null when no model was asked, or when Hugging Face did not answer.
 
-A refusal is sure, and a pass is not a proof. Only the top-level numbers of `config.json` are read, so a model that nests its configuration is `model_facts_incomplete`. Every layer counts as full attention, so a model with sliding-window or latent attention is counted larger than the engine holds: the launch refuses more models than it needs to. The overhead is the figure of a cold start ([recorded ceilings](../reference/gaps-ceilings.md)).
+A refusal is sure, and a pass is not a proof. A pass can still make the engine contract check `capacity` read 0 ([EngineContractMismatch](../operations/alerts.md#enginecontractmismatch)): that check warns above the capacity ratio (0.8 by default) of the engine's KV-cache tokens, and this rule refuses only what surely does not fit. Only the top-level numbers of `config.json` are read, so a model that nests its configuration is `model_facts_incomplete`. Every layer counts as full attention, so a model with sliding-window or latent attention is counted larger than the engine holds: the launch refuses more models than it needs to. The overhead is the figure of a cold start ([recorded ceilings](../reference/gaps-ceilings.md)).
 
 ## Models
 
@@ -73,7 +73,7 @@ A lookup is two requests: the API, then `config.json` at the pinned commit. Its 
 
 ## Freshness and limits
 
-- **Price lists** are kept 30 minutes and the rate 12 hours. A source whose read failed is tried again after 5 minutes, and keeps its last good records meanwhile. The refresh is lazy: a read starts the refresh of each source that is due, on two threads of the catalog's own, one refresh for a source at a time, and never waits for it. The first read after a start lists the own machines and says `loading`.
+- **Price lists** are kept 30 minutes and the rate 12 hours. A source whose read failed is tried again after 5 minutes, and keeps its last good records meanwhile. The refresh is lazy: a read starts the refresh of each source that is due, on two threads of the catalog's own, one refresh for a source at a time, and never waits for it. The first read after a start holds only the own offers, and each source that is on has `state` `loading`. A client reads `sources[].state`; while one is `loading`, it reads again in a few seconds.
 - **A price site** gets 15 seconds a request and may answer 8 MiB at most (`CatalogSources.Http`). No redirect is followed.
 - **Hugging Face** gets 6 seconds a request, 2 MiB for an API answer (`HuggingFaceReads.API_CAP`) and 1 MiB for `config.json` (`ModelFacts.CONFIG_CAP`), with no retry and no redirect. An instance starts one operation a second (a lookup is one, its two requests are not spaced) and runs two at a time; the next is told at once, with a 503.
 - **Caches** keep a lookup 6 hours, a refusal 5 minutes and a list page 10 minutes, 300 keys each. A failure is never kept.

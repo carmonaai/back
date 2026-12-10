@@ -47,6 +47,8 @@ ADR 0006 said that deployment-service passes the engine's address and key on and
 - **A stop can leave one entry behind.** If the registry cannot be reached during a stop, the pipeline gives up after three tries with the event `retire_failed` and goes on, so the machine side is cleaned. One entry may stay registered for an engine that is gone. The registry's replica health already drops it from routing, and the operator can retire it by its id.
 - The service has two metrics for this, `carmona_deployment_pipeline_failures_total` and `carmona_deployment_orphans_stopped_total`, and no alert rule yet. [Known gaps](../reference/gaps.md) says so.
 
+> **Correction, 2026-12-10.** The second metric is `carmona_deployment_pipeline_orphans_stopped_total`; the name above lacks `pipeline_`.
+
 ## More information
 
 - [Deployment](../services/deployment.md) describes the service. [Run the stack on an own machine](../operations/own-machine.md) is the runbook.

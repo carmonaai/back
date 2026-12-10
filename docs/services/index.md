@@ -79,7 +79,7 @@ placeholder the stack resolves.</figcaption>
 A **service** is a Spring Boot application with a port, a `spring.application.name`, its own datasource and
 its own Flyway schema history. It is the only thing that reads its tables.
 
-A **library** is a jar with no `@SpringBootApplication` in it: one `XController` Feign interface and the
+A **library** is a jar with no `@SpringBootApplication` in it: an `XController` Feign interface (`api/deployment` holds two) and the
 `In`/`Out` records it exchanges. It carries no behaviour, no entity and no repository. Its whole job is to be
 the one place where a contract is written down.
 

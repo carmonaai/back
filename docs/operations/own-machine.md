@@ -106,7 +106,7 @@ Run both from `docker/secrets/` on the computer that runs the stack, where `agen
 ## Point the stack at the machine
 
 1. Uncomment the block at the end of [`docker/.env.example`](https://github.com/carmonaai/back/blob/main/docker/.env.example) in your own `docker/.env` and put your values in it. Compose stops at the first `OWN_MACHINE_` name that is missing.
-2. `OWN_MACHINE_AGENT_URL` is `http://<address>:7870`, the host side of `-p`. `OWN_MACHINE_ENGINE_URL` is `http://<address>:8000`, the address of `AGENT_ENGINE_BIND`. `OWN_MACHINE_MEMORY_FRACTION` is the share of GPU memory the engine may take, from 0.10 to 0.98. `OWN_MACHINE_ID` is the name the SQL statement below uses.
+2. `OWN_MACHINE_AGENT_URL` is `http://<address>:7870`, the host side of `-p`. `OWN_MACHINE_ENGINE_URL` is `http://<address>:8000`, the address of `AGENT_ENGINE_BIND`. `OWN_MACHINE_MEMORY_FRACTION` is the share of GPU memory the engine may take, from 0.10 to 0.98. `OWN_MACHINE_ID` is the name the SQL statement below uses. `OWN_MACHINE_PRICE_PER_HOUR_MICRO_BRL` is the price of an hour in millionths of a real, 0 to 1,000,000,000. A machine priced 0 can be launched at any balance and writes no ledger row. Calls to `/v1` are still refused with 402 `insufficient_balance` while the balance is 0 or less ([Money](../data/money.md#a-machine-hour-is-a-second-chain)).
 3. Start the stack with the overlay [`compose.machine.yaml`](https://github.com/carmonaai/back/blob/main/docker/compose.machine.yaml):
 
 ```bash
@@ -114,7 +114,7 @@ cd docker
 docker compose -f compose.yaml -f compose.machine.yaml up -d --build --wait
 ```
 
-The overlay is not in CI's compose files, so CI and a plain `up` need no machine.
+The overlay is not in CI's compose files, so CI and a plain `up` need no machine. `compose.yaml` itself sets the meter's slice to 10 seconds and its pass to 2 seconds for every start of this stack; they are not `.env` keys. The service defaults are 5 minutes and 30 seconds.
 
 The registry of this stack accepts an engine at a private `http` address because `MODEL_ALLOW_HTTP` and `MODEL_ALLOW_INTERNAL_HOSTS` are `true` in `docker/compose.yaml`. Production leaves both `false`. There the registry refuses the engine's address, and a launch on an own machine ends `failed` with the reason `registry_refused` until TLS in front of engines exists.
 

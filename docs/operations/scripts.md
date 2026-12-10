@@ -7,7 +7,7 @@ time, follow [Run it on your machine](../start/run-locally.md). When something f
 ## Scripts
 
 Run them from any folder, as `bash docker/<name>.sh` from the repository root or `bash <name>.sh` from `docker/`. "Stack" means the
-compose stack is running. "CI" is the step of the [`ci` workflow](ci.md#the-ci-workflow) that runs it.
+compose stack is running. "CI" is the step of the [`ci` workflow](ci.md#the-ci-workflow) that runs it. `revenue-check.sh` and `machine-hours-check.sh` read the compose project `carmona`; for a stack started under another project name, set `COMPOSE_PROJECT_NAME` to it, as for `smoke.sh`.
 
 | Script | Needs | What it does | CI |
 |---|---|---|---|

@@ -10,6 +10,7 @@
 # shows as a difference for a moment, so it reads twice, 5 s apart (as long as the read timeout of the meter's call to billing, 5 s; the post and the move are normally a few ms apart), and fails only on a line that differs both times.
 # Exits non-zero when one does; stderr gets one line for each, with the line id and nothing else: no organization, no amount, no key.
 # Run after: docker compose up -d --build --wait (and after the meter has had a pass: the smoke runs it after its section "machine hours").
+# It talks to the compose project carmona (the name in compose.yaml). For a stack started under another project name, set COMPOSE_PROJECT_NAME to it first.
 set -euo pipefail
 DC=(docker compose -f "$(dirname "$0")/compose.yaml")
 
