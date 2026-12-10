@@ -101,7 +101,7 @@ Response 200:
 | `created` | Unix seconds: the model entry's creation time |
 | `owned_by` | `carmona` |
 | `context_window` | Most tokens a request may hold |
-| `max_output_tokens` | The cap on `max_tokens`, and what a request that names none gets |
+| `max_output_tokens` | The cap on `max_tokens`, and the most a request that names none gets (less when the prompt leaves less room in the window) |
 | `reasoning_efforts` | Only for a model that lists levels of reasoning: the levels `reasoning_effort` accepts, in order |
 
 Errors: the credential errors of the [overview](index.md). The ids and numbers above are the local stack's; a
@@ -137,7 +137,7 @@ curl -s "$G/v1/chat/completions" -H "Authorization: Bearer $KEY" \
 | `messages` | array | Required, not empty (400 `invalid_messages`). Each `content` is a string, null, or an array of parts that all have `"type":"text"` (400 `unsupported_content` otherwise: no images, audio or files) |
 | `stream` | boolean | Default `false`. `true` streams (see the [overview](index.md#streaming)) |
 | `stream_options.include_usage` | boolean | Default `false`. Streaming only: adds the usage chunk |
-| `max_tokens`, `max_completion_tokens` | integer | `max_completion_tokens` wins if both are sent. From 1 to the model's `max_output_tokens`, else 400 `invalid_max_tokens`. Absent means the model's cap |
+| `max_tokens`, `max_completion_tokens` | integer | `max_completion_tokens` wins if both are sent. From 1 to the model's `max_output_tokens`, else 400 `invalid_max_tokens`. Absent means the model's cap, or less when the prompt leaves less room in the window; a prompt near the window can get as little as 1 token, so set `max_tokens` yourself there |
 | `service_tier` | string | `auto` or `default` (the normal [lane](../reference/glossary-customers-and-capacity.md)) or `flex` (the batch lane: batch prices, lower priority, and only the model's spare capacity, so it is refused at once, 429 `resource_unavailable`, when there is none). Anything else, a non-string included, is 400 `unsupported_service_tier` |
 | `reasoning_effort` | string | For a model that lists levels: one of its `reasoning_efforts`, else 400 `invalid_reasoning_effort`. Absent means the model's default level. A model that lists none ignores the field |
 | `n` | integer | Only 1. Anything else is 400 `unsupported_n` |

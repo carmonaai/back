@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-10, a call without max_tokens is not refused for a number we added
+
+A chat call that names no `max_tokens` and no `max_completion_tokens` used to get a 400 from the engine on a model whose `max-output` equals its `context-window` (every deployment with a context of 8192 or less), because the service sent a number that could not fit beside the prompt. That model now gets no `max_tokens` upstream and the engine uses the room that is left; a model whose cap is below its window gets the cap, or the room the estimated prompt leaves when that is less (at least 1). A named value is unchanged. See [the inference service](services/inference.md#the-allowlist) and [the API reference](api/reference.md).
+
 ## 2026-12-10, a deployment that never reached the registry stops in 10 seconds
 
 A deployment that never reached the registry has no request to drain, so its engine is now stopped with a grace of 10 seconds and no longer waits out the 660 seconds a served engine gets. The agent's `DELETE /v1/engine/{id}` takes an optional `graceSeconds` from 1 to 660 (absent means 660); an agent image built before this ignores it. The fit rule counts the cold-container overhead of 1.40 GiB, so a launch refuses more models than before. The event of a failed engine keeps the engine's own exception line (500 characters at most), and the agent returns the last 200 lines of the engine's log (`logTail`). See [Deployment](services/deployment.md) and [if the machine goes off](operations/own-machine.md#if-the-machine-goes-off).
