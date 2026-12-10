@@ -60,7 +60,7 @@ once the request has ended.</figcaption>
    already resolved.
 2. **`ChatRequest.parse` narrows it to an allowlist** and rejects anything else, so ten client fields reach the
    engine and no more.
-3. **The service fills in what it decides**: the model, `n = 1`, `max_tokens`, the stream options, the
+3. **The service fills in what it decides**: the model, `n = 1`, `max_tokens` (in most cases, see [the allowlist](#the-allowlist)), the stream options, the
    scheduling `priority` and the cache salt (sent on every request; vLLM is the engine that acts on them).
 4. **The engine's tokens travel back as they are generated**, on a path of their own, because a streaming
    answer is not a reply that arrives at the end.
