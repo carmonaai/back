@@ -311,6 +311,7 @@ type fakeDocker struct {
 	spec                                    Spec
 	ensured, creates, starts, stops, rmed   int
 	lastGrace                               int // the grace of the last Stop
+	lastLogN                                int // the n of the last Logs call
 	entered                                 chan struct{} // one send per EnsureImage call
 	gate                                    chan struct{} // EnsureImage waits for it to close (nil: no wait)
 	ignoreCtx                               bool          // the wait goes on after the context ends, like a pull that finishes at the wrong moment
@@ -385,6 +386,7 @@ func (f *fakeDocker) Find(ctx context.Context) (*Container, error) {
 func (f *fakeDocker) Logs(ctx context.Context, name string, n int) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.lastLogN = n
 	return slices.Clone(f.logs), nil
 }
 
@@ -747,7 +749,7 @@ func TestCreatedContainerNoOneDrivesIsFailedEngineStartFailed(t *testing.T) {
 
 func TestEnginePhasesFollowTheContainer(t *testing.T) {
 	f := newFake()
-	f.logs = make([]string, 50)
+	f.logs = make([]string, 250)
 	for i := range f.logs {
 		f.logs[i] = "line " + strconv.Itoa(i)
 	}
@@ -777,9 +779,15 @@ func TestEnginePhasesFollowTheContainer(t *testing.T) {
 		if got.ID != "e1" || got.Phase != c.phase || (got.ExitCode != nil) != wantExit || (wantExit && *got.ExitCode != c.exit) {
 			t.Errorf("%s: got %s", c.state, body)
 		}
-		if len(got.Log) != 40 || got.Log[0] != "line 10" || got.Log[39] != "line 49" {
-			t.Errorf("%s: the log must be the last 40 lines, got %d from %q", c.state, len(got.Log), got.Log[:1])
+		if len(got.Log) != 200 || got.Log[0] != "line 50" || got.Log[199] != "line 249" {
+			t.Errorf("%s: the log must be the last 200 lines, got %d from %q", c.state, len(got.Log), got.Log[:1])
 		}
+	}
+	f.mu.Lock()
+	asked := f.lastLogN
+	f.mu.Unlock()
+	if asked != 200 {
+		t.Errorf("the agent asked Docker for %d lines, want 200", asked)
 	}
 }
 

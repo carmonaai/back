@@ -93,7 +93,7 @@ A budget counts from the start of the state. Past one of the first five the depl
 
 ### Events
 
-Each move of state and a few notes write a row of `deployment_event`, which `GET .../events` lists in order. The codes are `requested`, `renting`, `engine_starting`, `model_loading`, `checking`, `live`, `stopping`, `resumed`, `stopped`, `ended`, `failed`, `end_requested`, `engine_log`, `retire_failed`, `release_pending`, `released` and `orphan_stopped`. The one free text is `engine_log`: the masked end of the log of an engine that failed before it served, 500 characters at most.
+Each move of state and a few notes write a row of `deployment_event`, which `GET .../events` lists in order. The codes are `requested`, `renting`, `engine_starting`, `model_loading`, `checking`, `live`, `stopping`, `resumed`, `stopped`, `ended`, `failed`, `end_requested`, `engine_log`, `retire_failed`, `release_pending`, `released` and `orphan_stopped`. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, masked, 500 characters at most.
 
 ## The calls
 

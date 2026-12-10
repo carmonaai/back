@@ -359,6 +359,10 @@ func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, out)
 }
 
+// logTail is how many lines of the engine's log a GET returns. The cause of a failed start sat 65 lines from the end of a 159 line log, so 40 showed
+// only the wrapper's traceback. Docker's own read is capped at 1 MiB (docker.go), and 200 lines of the 4 KB the real log has are 800 KB.
+const logTail = 200
+
 func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 	a.mu.Lock()
 	e, err := a.engine(r.Context())
@@ -373,11 +377,11 @@ func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	lines := []string{}
 	if e.container {
-		if lines, err = a.docker.Logs(r.Context(), containerName(id), 40); err != nil {
+		if lines, err = a.docker.Logs(r.Context(), containerName(id), logTail); err != nil {
 			a.unavailable(w, "GET /v1/engine", err)
 			return
 		}
-		lines = append([]string{}, lines[max(0, len(lines)-40):]...)
+		lines = append([]string{}, lines[max(0, len(lines)-logTail):]...)
 	}
 	out := struct {
 		ID       string   `json:"id"`

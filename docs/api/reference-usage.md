@@ -171,7 +171,7 @@ The checks run in this order, and a refusal leaves nothing behind: role, organiz
 
 The steps of a deployment, oldest first. `after` is the last `seq` the client has (default 0, below 0 is a 400); `size` is the most to return (default 50, a larger one is taken as 100, below 1 is a 400).
 
-200: an array of `seq`, `happenedAt`, `run` (1 for the launch, plus one for each resume), `state`, `code` and `detail`. `code` is one of the [event codes](../services/deployment.md#events). `detail` is null, an id, a reason word or a flag name. The one free text is `engine_log`: the end of the log of an engine that failed before it served, 500 characters at most, with the key masked. 404 `deployment_not_found` for an unknown name.
+200: an array of `seq`, `happenedAt`, `run` (1 for the launch, plus one for each resume), `state`, `code` and `detail`. `code` is one of the [event codes](../services/deployment.md#events). `detail` is null, an id, a reason word or a flag name. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, 500 characters at most, with the key masked. 404 `deployment_not_found` for an unknown name.
 
 ### POST /organizations/{org}/deployments/{name}/cancel, stop, resume and end
 
