@@ -20,7 +20,7 @@ Chosen: no shared module, and the check. The class had not been edited since the
 
 ### Consequences
 
-- The check reads source files only: no stack, no Docker, no build. CI runs it before the build.
+- The check reads source files only: no stack, no Docker, no build. CI runs it in its own job, `checks`, which does not wait for the build.
 - It has two named ceilings: it does not see a rename inside a file that keeps another occurrence of the literal, and in the copies the range of the callees may differ in anything.
 - The same review decided to leave other points alone, and they stay recorded in [Decisions](../reference/decisions.md): a null tier still throws in three places ([known gaps](../reference/gaps.md)), and `AuthService` keeps its shape.
 
