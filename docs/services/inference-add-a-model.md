@@ -25,11 +25,13 @@ carmona:
         created: 2026-11-01T00:00:00Z      # an ISO instant, not in the future
         url: http://engine:8000            # or replicas: [...], see below
         api-key: ${ENGINE_API_KEY}         # the key the engine was started with
-        context-window: 4096               # at least 1; the engine's --max-model-len must be at least this
-        max-output: 1024                   # 1 to the window
+        context-window: 4096               # at least 1; the engine's --max-model-len must be at least this, and exactly this when max-output equals it
+        max-output: 1024                   # 1 to the window; equal to the window sends no max_tokens (see context-window)
         slots: 1                           # requests the engine runs at once, per replica
         queue: 0                           # places that may wait at the engine, per replica
 ```
+
+When `max-output` equals `context-window`, a request that names no `max_tokens` is sent without one and the engine uses the room that is left. Start that engine with `--max-model-len` exactly equal to `context-window`: a larger value lets it answer with more than `max-output`, which admission did not set aside.
 
 `id`, `created`, one of `url` or `replicas`, `context-window`, `max-output`, `slots` and `queue` are required. A model
 that leaves one out does not start: the service stops, and the message names the model and the rule, never an

@@ -60,7 +60,7 @@ once the request has ended.</figcaption>
    already resolved.
 2. **`ChatRequest.parse` narrows it to an allowlist** and rejects anything else, so ten client fields reach the
    engine and no more.
-3. **The service fills in what it decides**: the model, `n = 1`, `max_tokens`, the stream options, the
+3. **The service fills in what it decides**: the model, `n = 1`, `max_tokens` (in most cases, see [the allowlist](#the-allowlist)), the stream options, the
    scheduling `priority` and the cache salt (sent on every request; vLLM is the engine that acts on them).
 4. **The engine's tokens travel back as they are generated**, on a path of their own, because a streaming
    answer is not a reply that arrives at the end.
@@ -108,15 +108,17 @@ Exactly these fields are copied through: `messages`, `temperature`, `top_p`, `st
 A field that is not on the list is dropped, with four exceptions that are refused instead with
 400 `unsupported_parameter`: a `response_format` whose `type` is not `text`, a `logprobs` that is not `false`,
 `top_logprobs` and `logit_bias`. `user`, `metadata`, `top_k` and `min_p` are ignored without an error. The service
-sets `model`, `n = 1`, `max_tokens`, `stream`, `stream_options` when streaming, and on every request `priority` and
+sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in one case, below), and on every request `priority` and
 `cache_salt`. That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
 completions, cannot claim a larger output budget than the model allows, and cannot pass a vLLM extension, a
 `chat_template_kwargs` or a user id through to the engine. The one engine setting a client does steer is the
 reasoning level, and only among the levels the model's entry lists ([Reasoning level](#reasoning-level)).
 
 Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
-request's behalf. `max_completion_tokens` wins over the older `max_tokens`, and neither present means the
-model's own output cap.
+request's behalf. `max_completion_tokens` wins over the older `max_tokens`. With neither, a model whose output cap is its
+whole window gets no `max_tokens` upstream and the engine uses the room that is left; any other model gets its
+cap, or the estimated room (input estimate plus 25%, minus a margin of up to 256 tokens, at least 1) when the
+prompt is long. Admission sets aside the number sent, or the cap when none is sent.
 
 Two settings are always the platform's, whatever the client asked:
 

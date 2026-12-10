@@ -23,8 +23,8 @@ The first group is required and has no default, because each value depends on th
 | `created` | required, not in the future | When the model became available, an ISO instant; `GET /v1/models` shows it as Unix seconds. |
 | `url` or `replicas` | one of the two | The engine's address, or a list of engine replicas, each with its own `slots`, `queue` and `kv-tokens` if it differs. |
 | `api-key` | needed in practice | The key the engine was started with (`--api-key`). The service does not check it at start. |
-| `context-window` | required, at least 1 | Tokens per request. The engine's `--max-model-len` must be at least this: the contract check warns when it is below. |
-| `max-output` | required, 1 to the window | The cap on `max_tokens`, and what a request that names none is given. Your choice, not a measurement. |
+| `context-window` | required, at least 1 | Tokens per request. The engine's `--max-model-len` must be at least this: the contract check warns when it is below. When `max-output` equals this value, no `max_tokens` is sent for a request that names none, so the engine's `--max-model-len` must be exactly this value: a larger one lets the engine answer with more than `max-output`, which admission did not set aside. |
+| `max-output` | required, 1 to the window | The cap on `max_tokens`, and the most a request that names none is given: a long prompt gets less, and when `max-output` equals the window a request that names none sends no `max_tokens` and the engine uses the room that is left. Your choice, not a measurement. |
 | `slots` | required, at least 1 | Requests the engine runs at once, per replica: on the model, or on every replica. |
 | `queue` | required, 0 or more | Places that may wait at the engine, per replica: on the model, or on every replica. 0 is legal: a request then needs a free slot. |
 | `kv-tokens` | optional | The engine's KV cache in tokens, for an engine that exposes none. The engine's own reading, taken at start, wins. |

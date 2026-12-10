@@ -118,7 +118,7 @@ whole non-streamed answer.</figcaption>
 </div>
 
 1. **inference-service rebuilds the request.** Nothing the client sent is forwarded: `model`, `n = 1`,
-   `max_tokens` and `stream_options` are set here, `priority` comes from the tier and `cache_salt` from the
+   `stream_options` and, in most cases, `max_tokens` are set here, `priority` comes from the tier and `cache_salt` from the
    organization, and only ten allowlisted fields survive from the client's body.
 2. **It goes out through a pool of 64 connections.** The pool is inference-service's own, not the default
    one: a request that cannot get a connection within one second is a 503 rather than a 45-second queue.

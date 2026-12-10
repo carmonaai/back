@@ -137,7 +137,7 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    cannot disagree about the same arrival.
 2. **Input is charged on an estimate**: the request body's UTF-8 length ÷ 4. Counting real tokens would mean
    a GPU round trip to `/tokenize`, and that endpoint is not covered by the engine's API key.
-3. **Output is charged at the full `max_tokens`** the request is allowed to generate, and the unused part is
+3. **Output is charged at the full `max_tokens`** the request is allowed to generate (for a request that names none, the number the service sends, or the model's cap when it sends none), and the unused part is
    given back when the request ends. OpenAI counts `max_tokens` toward its limits for the same reason: the
    budget has to be reserved before it is spent.
 4. **A bucket below 1 refuses the request at once** with 429 `rate_limit_exceeded` and the exact wait for the
