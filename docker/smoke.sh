@@ -22,7 +22,7 @@
 # cleans a killed run, as for the next section.
 # Just before the erasure it also checks the machine hours (round IM, no engine needed): the guarded debit of billing, then the meter job of deployment-service
 # billing a closed line made by SQL on the 10 s slice and the 2 s pass of compose.yaml, then docker/machine-hours-check.sh and docker/revenue-check.sh (it
-# opens a fourth organization and closes it again), and the catalog routes through the gateway (status codes only: no Hugging Face or price site is read).
+# opens an organization of the second account and closes it again), and the catalog routes through the gateway (status codes only: no Hugging Face or price site is read).
 # Run it against another compose project with COMPOSE_PROJECT_NAME=... (compose reads it; the stack must run under it).
 # On the two-simulator stack (compose.fleet.yaml) run it with FLEET=1, which adds that file to every compose call and asserts that two replicas are listed.
 # Continue-on-fail: a failed assertion is counted (note_fail) and the run goes on, so one run lists every failure; the
@@ -1261,10 +1261,12 @@ expect 200 "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"$email\",\"passwor
 token=$first_token
 
 ## Machine hours (W2-10): the real guarded debit of billing-service and the real meter job of deployment-service, with no machine and no engine. A new
-## organization gets R$10; the operator makes a deployment in it (stopped, no line); the guarded call posts one debit under it, and the same call again.
+## organization of the second account (the stranger above: the first account's three open organizations fill the cap of 3) gets R$10; the operator makes
+## a deployment in it (stopped, no line); the guarded call posts one debit under it, and the same call again.
 ## A closed line that served 60 s at R$36 an hour is then made by SQL (the smoke has no machine to rent) and the meter job bills it on the 10 s slice and
-## the 2 s pass that compose.yaml gives it: six slices of 100,000, one row each. The two check scripts run after it. The organization is closed at the end,
-## so the erasure below still names three. These sections sit before the erasure because they read with the first account's token, which the erasure ends.
+## the 2 s pass that compose.yaml gives it: six slices of 100,000, one row each. The two check scripts run after it. The organization is closed at the end
+## by its owner, the second account, so the erasure below still names the first account's three. The catalog section sits before the erasure because it reads
+## with the first account's token, which the erasure ends.
 mh_debit() { internal -X POST http://billing:8080/billing/machine-hours -d "{\"organizationId\":\"$1\",\"amountMicroBrl\":$2,\"reference\":\"$3\",\"idempotencyKey\":\"$4\"}"; }
 # deployment-service's operator calls from the tools container with the shared secret; the status goes to $mhcode and the answer to $BODY
 # (the helpers of the deployments section are defined for ENGINE=sim only).
@@ -1278,7 +1280,7 @@ mh_dep() {
 # A balance or a count, as a number: the answer of one SQL read.
 mh_balance() { sql "SELECT amount FROM billing.balance WHERE organization_id = '$mh'" | tr -d '\r'; }
 mh_usage_rows() { sql "SELECT count(*) FROM billing.ledger_entry WHERE organization_id = '$mh' AND type = 'usage'" | tr -d '\r'; }
-expect 201 "${A[@]}" "${J[@]}" -X POST "$G/organizations" -d '{"name":"Hours Org"}'
+expect 201 "${S[@]}" "${J[@]}" -X POST "$G/organizations" -d '{"name":"Hours Org"}'   # the stranger's: the first account's three fill its cap of 3 (organization_limit)
 mh=$(json id)
 code=$(grant "$mh" 10000000 smoke-hours-start)
 [[ $code == 200 ]] && echo "ok   200  R\$10 of credit granted to the hours organization" || { echo "FAIL the hours grant got $code"; note_fail; }
@@ -1293,7 +1295,7 @@ hours_key="$mhdep:1000"
 code=$(mh_debit "$mh" 1000000 "deployment:$mhdep" "$hours_key")
 [[ $code == 200 ]] && echo "ok   200  a machine-hours debit with the secret" || { echo "FAIL machine-hours with the secret got $code"; note_fail; }
 [[ $(mh_balance) == 9000000 ]] && echo "ok   the balance fell by the amount: 9000000" || { echo "FAIL the balance after a debit of 1000000 is '$(mh_balance)'"; note_fail; }
-hours_row=$(sql "SELECT concat_ws('|', type, reference, amount, idempotency_key LIKE 'machine:%') FROM billing.ledger_entry WHERE organization_id = '$mh' AND type = 'usage'" | tr -d '\r')
+hours_row=$(sql "SELECT concat_ws('|', type, reference, amount, (idempotency_key LIKE 'machine:%')::text) FROM billing.ledger_entry WHERE organization_id = '$mh' AND type = 'usage'" | tr -d '\r')
 [[ $hours_row == "usage|deployment:$mhdep|-1000000|true" ]] && echo "ok   one ledger row: type usage, reference deployment:<id>, a key that starts machine:, amount -1000000" \
   || { echo "FAIL the ledger row of the debit is '$hours_row'"; note_fail; }
 code=$(mh_debit "$mh" 1000000 "deployment:$mhdep" "$hours_key")
@@ -1324,7 +1326,7 @@ hours_posted=$(sql "SELECT count(*) || '|' || coalesce(-sum(amount), 0) FROM bil
 [[ $(mh_balance) == 8400000 ]] && echo "ok   the balance and the line agree: 9000000 less 600000 is 8400000" || { echo "FAIL the balance after the meter is '$(mh_balance)'"; note_fail; }
 if bash "$(dirname "$0")/machine-hours-check.sh"; then echo "ok   machine-hours-check.sh exits 0"; else echo "FAIL machine-hours-check.sh exits non-zero"; note_fail; fi
 if bash "$(dirname "$0")/revenue-check.sh"; then echo "ok   revenue-check.sh exits 0"; else echo "FAIL revenue-check.sh exits non-zero"; note_fail; fi
-expect 204 "${A[@]}" -X DELETE "$G/organizations/$mh"                # closed again: the erasure below counts three open organizations
+expect 204 "${S[@]}" -X DELETE "$G/organizations/$mh"                # closed again by its owner: the first account still owns exactly the three the erasure below names
 
 ## The catalog through the gateway (W2-01c): the status codes only. No assert depends on an answer of Hugging Face or of a price site: deployment-service
 ## decides the two 400s before any outside call, and the offers answer does not wait for a source (the own machines of this stack are none).
