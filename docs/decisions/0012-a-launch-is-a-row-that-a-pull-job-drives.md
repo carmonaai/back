@@ -29,7 +29,7 @@ Chosen: the pipeline is part of deployment-service, and the deployment row is it
 - **The engine's key is derived.** It is an HMAC-SHA256 of the deployment id and the run, keyed by the secret file `engine_key_seed`, and it is stored nowhere. A new run is a new key. Because the key is the same on every repeat, a registration that is sent twice is identical, and the registry answers it as a repeat.
 - **A launch is repeatable and refuses early.** `Idempotency-Key` is required: the same key and body answer 200 with the same row, another body is a 422. The model's facts are read from Hugging Face and a spec that cannot fit is refused before anything is written.
 - **No schedule and no idle time.** The request does not carry them, and a body that does is a 400. A stored stop that never runs would cost the customer money once hours are debited, for a promise the platform does not keep.
-- **A failed engine says why in one place.** There is no classifier of the engine's log. The last lines of it, masked and cut to 500 characters, are the event `engine_log`.
+- **A failed engine says why in one place.** The service keeps one piece of the engine's log and does not classify failures: the engine's own exception line when the log has one (the last line of a process other than the API server that names an error or an exception), otherwise the last lines. Masked and cut to 500 characters, it is the event `engine_log`.
 
 The record builds no billing. The machine row keeps the price of the offer, and a line opens when a deployment goes `serving` and closes in the transaction that leaves it. A later debit of machine hours reads those two.
 

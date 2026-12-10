@@ -429,7 +429,7 @@ func TestStopThenRemove(t *testing.T) {
 		d := newDaemon(t)
 		d.add(&daemonCtr{name: engineName, id: "id-1", state: "running"})
 		c, ctx := daemonClient(d), context.Background()
-		if err := c.Stop(ctx, engineName); err != nil {
+		if err := c.Stop(ctx, engineName, 660); err != nil {
 			t.Fatal(err)
 		}
 		if err := c.Remove(ctx, engineName); err != nil {
@@ -438,20 +438,28 @@ func TestStopThenRemove(t *testing.T) {
 		sameLines(t, "calls", d.seen("POST /containers/"+engineName+"/stop", "DELETE"),
 			[]string{"POST /containers/" + engineName + "/stop?t=660", "DELETE /containers/" + engineName + "?force=1"})
 		// the goal state is "not running" and "gone": a container that already is, is not an error
-		if err := c.Stop(ctx, engineName); err != nil {
+		if err := c.Stop(ctx, engineName, 660); err != nil {
 			t.Errorf("stop of an absent container: %v", err)
 		}
 		if err := c.Remove(ctx, engineName); err != nil {
 			t.Errorf("remove of an absent container: %v", err)
 		}
 		d.add(&daemonCtr{name: engineName, id: "id-2", state: "exited"})
-		if err := c.Stop(ctx, engineName); err != nil {
+		if err := c.Stop(ctx, engineName, 660); err != nil {
 			t.Errorf("stop of a stopped container: %v", err)
 		}
 		d.with(func() { d.fail = 500 })
-		if c.Stop(ctx, engineName) == nil || c.Remove(ctx, engineName) == nil {
+		if c.Stop(ctx, engineName, 660) == nil || c.Remove(ctx, engineName) == nil {
 			t.Error("a daemon error was taken for a success")
 		}
+	})
+	t.Run("a short grace", func(t *testing.T) {
+		d := newDaemon(t)
+		d.add(&daemonCtr{name: engineName, id: "id-1", state: "running"})
+		if err := daemonClient(d).Stop(context.Background(), engineName, 10); err != nil {
+			t.Fatal(err)
+		}
+		sameLines(t, "calls", d.seen("POST /containers/"+engineName+"/stop"), []string{"POST /containers/" + engineName + "/stop?t=10"})
 	})
 	t.Run("delete over the agent", func(t *testing.T) {
 		d := newDaemon(t)
@@ -462,6 +470,16 @@ func TestStopThenRemove(t *testing.T) {
 		waitGone(t, a, "e1")
 		sameLines(t, "calls", d.seen("POST /containers/"+engineName+"/stop", "DELETE"),
 			[]string{"POST /containers/" + engineName + "/stop?t=660", "DELETE /containers/" + engineName + "?force=1"})
+	})
+	t.Run("delete over the agent with a short grace", func(t *testing.T) {
+		d := newDaemon(t)
+		a := runEngine(t, d)
+		if code, body := callAgent(a, "DELETE", "/v1/engine/e1?graceSeconds=10", "", agentKey); code != 202 {
+			t.Fatalf("DELETE: got %d %s, want 202", code, body)
+		}
+		waitGone(t, a, "e1")
+		sameLines(t, "calls", d.seen("POST /containers/"+engineName+"/stop", "DELETE"),
+			[]string{"POST /containers/" + engineName + "/stop?t=10", "DELETE /containers/" + engineName + "?force=1"})
 	})
 }
 

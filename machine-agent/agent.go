@@ -206,8 +206,8 @@ type Docker interface {
 	Find(ctx context.Context) (*Container, error)
 	// Logs returns the last n lines of the container's log, demultiplexed, with the engine key replaced by ***.
 	Logs(ctx context.Context, name string, n int) ([]string, error)
-	// Stop stops the container with the engine's grace period; a container that is not running is not an error.
-	Stop(ctx context.Context, name string) error
+	// Stop stops the container with a grace period of graceSeconds; a container that is not running is not an error.
+	Stop(ctx context.Context, name string, graceSeconds int) error
 	// Remove removes the container, forced.
 	Remove(ctx context.Context, name string) error
 }
@@ -359,6 +359,10 @@ func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, out)
 }
 
+// logTail is how many lines of the engine's log a GET returns. The cause of a failed start sat 65 lines from the end of a 159 line log, so 40 showed
+// only the wrapper's traceback. Docker's own read is capped at 1 MiB (docker.go), and 200 lines of the 4 KB the real log has are 800 KB.
+const logTail = 200
+
 func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 	a.mu.Lock()
 	e, err := a.engine(r.Context())
@@ -373,11 +377,11 @@ func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	lines := []string{}
 	if e.container {
-		if lines, err = a.docker.Logs(r.Context(), containerName(id), 40); err != nil {
+		if lines, err = a.docker.Logs(r.Context(), containerName(id), logTail); err != nil {
 			a.unavailable(w, "GET /v1/engine", err)
 			return
 		}
-		lines = append([]string{}, lines[max(0, len(lines)-40):]...)
+		lines = append([]string{}, lines[max(0, len(lines)-logTail):]...)
 	}
 	out := struct {
 		ID       string   `json:"id"`
@@ -439,7 +443,18 @@ func (r request) hash() string {
 	return hex.EncodeToString(s[:])
 }
 
+// del stops the engine. The optional query graceSeconds (1 to stopGrace) is the grace the stop gives the engine before
+// the kill; absent, it is stopGrace. A bad value is refused before the lookup, so an unknown engine answers 400 too.
 func (a *Agent) del(w http.ResponseWriter, r *http.Request, id string) {
+	grace := stopGrace
+	if q := r.URL.Query(); q.Has("graceSeconds") {
+		n, err := strconv.Atoi(q.Get("graceSeconds"))
+		if err != nil || n < 1 || n > stopGrace {
+			reply(w, 400, refusal{code: "invalid_request"})
+			return
+		}
+		grace = n
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	e, err := a.engine(r.Context())
@@ -459,7 +474,7 @@ func (a *Agent) del(w http.ResponseWriter, r *http.Request, id string) {
 	if rec := a.rec; !rec.stopping {
 		rec.stopping = true
 		rec.cancel()
-		go a.stop(rec)
+		go a.stop(rec, grace)
 	}
 	reply(w, 202, engineRef{id, phaseStopping})
 }
@@ -510,9 +525,9 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 
 // stop waits for the goroutine of run, then stops and removes whatever container exists; the record goes either way
 // (a container that could not be removed is reported by its own state and the backend asks again).
-func (a *Agent) stop(r *record) {
+func (a *Agent) stop(r *record, grace int) {
 	<-r.done
-	if err := a.remove(context.Background(), r.id); err != nil {
+	if err := a.remove(context.Background(), r.id, grace); err != nil {
 		a.log.Printf("engine %s: stop: %s", r.id, a.redact(err))
 	}
 	a.mu.Lock()
@@ -522,13 +537,13 @@ func (a *Agent) stop(r *record) {
 	a.mu.Unlock()
 }
 
-func (a *Agent) remove(ctx context.Context, id string) error {
+func (a *Agent) remove(ctx context.Context, id string, grace int) error {
 	c, err := a.docker.Find(ctx)
 	if err != nil || c == nil || c.ID != id {
 		return err
 	}
 	name := containerName(id)
-	if err := a.docker.Stop(ctx, name); err != nil {
+	if err := a.docker.Stop(ctx, name, grace); err != nil {
 		return err
 	}
 	return a.docker.Remove(ctx, name)

@@ -1,5 +1,9 @@
-# Builds every module, runs unit + Testcontainers tests, then the stack and smoke.sh.
-# A broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it.
+# Three jobs start together and none waits for another; the run is green when all three are green.
+#   checks  the cheap checks (copies, docs, rules, dashboards): about two minutes, so a drift is told at once and a red check
+#           says nothing about the build
+#   build   builds every module, runs unit + Testcontainers tests, then the stack and smoke.sh.
+#           A broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it.
+#   agent   the machine agent's Go tests (no module, no Maven)
 #
 # The documentation site is excluded: it has its own workflow (docs.yaml), and a prose-only change should
 # not spend seven minutes of Testcontainers to prove that no Java changed.
@@ -22,13 +26,11 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest   # Docker preinstalled; Testcontainers needs a Linux runner
-    timeout-minutes: 60
-    env:
-      # smoke.sh needs the object-storage overlay (batch-service keeps its files in S3), so the stack starts, logs and
-      # stops with both files. Paths are relative to the docker/ working directory of those steps.
-      COMPOSE_FILE: compose.yaml:compose.minio.yaml
+  # The checks that read files and run one pinned container: no Maven, no stack, no .env. The modules are needed (the copies, the Java
+  # metric names of the dashboards, the pages that quote module code), so the fetch step is the same as in build: change both together.
+  checks:
+    runs-on: ubuntu-latest   # Docker (promtool runs in a container) and jq are preinstalled
+    timeout-minutes: 10
     steps:
       # back itself, with the default GITHUB_TOKEN.
       - uses: actions/checkout@v7
@@ -73,6 +75,36 @@ jobs:
         run: |
           bash docker/check-prometheus.sh
           bash docker/check-dashboards.sh
+
+  build:
+    runs-on: ubuntu-latest   # Docker preinstalled; Testcontainers needs a Linux runner
+    timeout-minutes: 60
+    env:
+      # smoke.sh needs the object-storage overlay (batch-service keeps its files in S3), so the stack starts, logs and
+      # stops with both files. Paths are relative to the docker/ working directory of those steps.
+      COMPOSE_FILE: compose.yaml:compose.minio.yaml
+    steps:
+      # back itself, with the default GITHUB_TOKEN.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The modules are private sibling repos GITHUB_TOKEN can't read. CARMONAI_TOKEN is a
+      # fine-grained token, Contents: read-only on the module repos and on bench (not back).
+      - name: Fetch the modules
+        env:
+          TOKEN: ${{ secrets.CARMONAI_TOKEN }}
+        run: |
+          # Fail fast, naming the repo the token can't read (prints status codes only).
+          for repo in $(git config -f .gitmodules --get-regexp '\.url$' | sed -E 's#.*github\.com/(.*)\.git$#\1#'); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$repo")
+            echo "$repo: $code"
+            [ "$code" = 200 ] || { echo "::error::CARMONAI_TOKEN cannot read $repo (HTTP $code)"; exit 1; }
+          done
+          # Global config reaches the submodule clones (git -c settings may not); removed right after.
+          git config --global url."https://x-access-token:${TOKEN}@github.com/carmonaai/".insteadOf "https://github.com/carmonaai/"
+          git submodule update --init --recursive
+          git config --global --remove-section url."https://x-access-token:${TOKEN}@github.com/carmonaai/"
 
       - uses: actions/setup-java@v6
         with:
@@ -144,6 +176,15 @@ jobs:
         working-directory: docker
         run: docker compose down -v
 
-      # The machine agent is Go and has no Maven module: its Dockerfile's test stage runs go vet and the Go tests with the race detector. Last, so no step number above moves.
+  # The machine agent is Go and has no Maven module: its Dockerfile's test stage runs go vet and the Go tests with the race detector. It
+  # is not a submodule and needs nothing that build makes, so it has a job of its own.
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Test the machine agent
         run: docker build --target test machine-agent
