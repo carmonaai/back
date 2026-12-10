@@ -156,6 +156,8 @@ services:
     environment:
       <<: *database
       DEPLOYMENT_SWEEP_EVERY: 5s   # a closed organization's deployments end within seconds (default 1 m)
+      CARMONA_DEPLOYMENT_METER_SLICE: 10s       # one machine-time debit covers 10 s, so the smoke and the live check see slices post within seconds (default 5 m)
+      CARMONA_DEPLOYMENT_METER_PASS_EVERY: 2s   # the meter looks for due slices every 2 s, like the debit pull of billing below (default 30 s)
     depends_on:
       db: { condition: service_healthy }
       organization: { condition: service_healthy }
