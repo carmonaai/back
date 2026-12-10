@@ -2,7 +2,8 @@
 
 ## What it is
 
-`billing-service` owns the `billing` schema and turns a sealed usage window into money. It holds the price
+`billing-service` owns the `billing` schema and turns a sealed usage window into money, and debits the machine hours
+deployment-service meters. It holds the price
 list, an append-only ledger, a running balance per organization, and the one flag the gateway reads before it
 lets an organization spend anything.
 
@@ -125,7 +126,8 @@ ON CONFLICT (idempotency_key) DO NOTHING RETURNING id
 
 An empty result means the key was already used, so nothing was written and the caller must not move the
 balance. The keys make replays harmless: usage entries use
-`usage:{organizationId}:{model}:{mode}:{windowStart}`, and grants use `grant:{organizationId}:{idempotencyKey}`.
+`usage:{organizationId}:{model}:{mode}:{windowStart}`, grants use `grant:{organizationId}:{idempotencyKey}`, adjustments use
+`adjust:{organizationId}:{idempotencyKey}` and machine hours use `machine:{organizationId}:{idempotencyKey}`.
 `amount <> 0` is a constraint because a zero entry is a bug, not a fact — and `costs(...)` skips a zero cost
 before it gets that far.
 
@@ -169,11 +171,12 @@ code `insufficient_balance`: deliberate rather than a retryable 429, because ret
 flag and the balance can disagree until the reconciliation re-syncs it, and `BalanceOut.noCredit` reports what
 the gateway will do, not what the arithmetic says. Where two writers of one organization race, `CreditFlags.converge`
 re-reads the balance after each write and writes again if the balance no longer says what it wrote, up to five rounds,
-so the flag ends up saying what the balance says; the reconciliation re-syncs anything past that.
+so the flag ends up saying what the balance says; the reconciliation re-syncs anything past that. The machine-hours debit
+re-syncs the flag too, and its answer carries `noCredit`, which stops a deployment ([Money](../data/money.md#stop-at-zero-credit)).
 
 ## Grants, adjustments and opening a balance
 
-None of these is routed by the gateway, and all but one need the internal token.
+None of these is routed by the gateway, and each needs the internal token.
 
 `POST /billing/grants` takes `GrantIn(organizationId, amountMicroBrl, reason, idempotencyKey, type, reference)`
 with the amount between 1 and 1,000,000,000,000 micro-BRL. The `type` is `grant` (free credit, the default) or
@@ -195,6 +198,13 @@ balance keeps it and only has its flag re-synced. organization-service calls it 
 and the reconciliation pass calls it for every organization that has none. There is no payment rail behind any
 of this.
 
+`POST /billing/machine-hours` takes `MachineHourIn(organizationId, amountMicroBrl, reference, idempotencyKey)` and debits
+the balance for machine time; deployment-service calls it, one slice at a time. The amount is 0 to 1,000,000,000,000 (a
+negative amount is a 400; 0 writes nothing), the reference 1 to 256 characters and the key 1 to 200. It writes one entry
+of type `usage`, negative, under the key `machine:{organizationId}:{idempotencyKey}`. A replay is a 200; the same key with
+other content is a 422 `idempotency_conflict`. It is never refused for lack of credit, so the balance may end below zero.
+See [Money](../data/money.md#a-machine-hour-is-a-second-chain).
+
 ## Reconciliation
 
 ```sql
@@ -215,6 +225,8 @@ bug that caused the drift. It runs every `carmona.billing.reconcile-every` (10 m
 `GET /actuator/reconcile`, on the management port (8081) only and never routed: it returns the counts plus up
 to `MAX_CHECKS = 100` rows, drifted first. `docker/revenue-check.sh` runs the same comparison and exits
 non-zero when the books disagree, which is what makes this a check rather than a dashboard.
+`docker/machine-hours-check.sh` compares each machine-hour line of deployment-service with its ledger rows
+([Money](../data/money.md#a-machine-hour-line-that-will-not-advance)).
 
 ## Metrics
 
@@ -269,6 +281,7 @@ token generated.
 | `POST /billing/grants` | internal token | the balance; 400, 422 `idempotency_conflict` |
 | `POST /billing/adjustments` | internal token | the balance; 400, 409 `balance_would_be_negative`, 422 |
 | `POST /billing/organizations/{id}/open` | internal token | the balance |
+| `POST /billing/machine-hours` | internal token | the balance; 400, 422 `idempotency_conflict` |
 | `GET /actuator/reconcile` | management port 8081 only | counts and up to 100 rows, drifted first |
 
 ### Tables
@@ -293,7 +306,8 @@ Schema `billing`, migrations `V2026.10.03.001`, `.002`, `V2026.10.08.001` and `V
 | `carmona.internal.token-file` | `/run/secrets/internal_token` | the secret of the internal endpoints; no start without it |
 
 billing-service calls usage-service (`nextWindow` for the sealed windows, `nextWindowEnd` for the lag gauge) and organization-service (`member` for the
-balance read, `ids` for the reconciliation), and writes the `no_credit:{organization}` flag in Valkey. Its
+balance read, `ids` for the reconciliation), and writes the `no_credit:{organization}` flag in Valkey. deployment-service
+calls billing-service. Its
 clients have a circuit breaker and a bulkhead of 25, and a 4xx from them is an answer, not a failure.
 
 ## Where to look

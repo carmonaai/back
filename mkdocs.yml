@@ -235,4 +235,5 @@ nav:
       - 0010 · Copied secret guard: decisions/0010-no-shared-module-for-the-internal-secret.md
       - 0011 · Machine agent: decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md
       - 0012 · Launch pipeline: decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md
+      - 0013 · Machine-hour debit: decisions/0013-a-machine-hour-is-debited-by-one-guarded-call.md
   - What changed: changelog.md

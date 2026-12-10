@@ -124,8 +124,8 @@ appears to pass behind a service rather than through it. The edge to deployment-
    calls organization-service rather than reading its tables.
 4. **Organization is the tenant**: status, tier, memberships, and the internal `tenant(id)` lookup.
 5. **Usage** stores what was consumed: `POST /usage/events` from inference-service, plus sealed windows.
-6. **Billing** prices a sealed window and writes a ledger entry; its `no_credit:{org}` flag in Valkey turns
-   the next `/v1` call into a 402.
+6. **Billing** prices a sealed window and writes a ledger entry, and posts the machine hours that deployment-service
+   debits one slice at a time; its `no_credit:{org}` flag in Valkey turns the next `/v1` call into a 402.
 7. **Inference** is the only caller of the engines and the only writer of usage events. It has no database.
 8. **Batch** runs Files and Batch API lines *through* inference-service over HTTP with a `batch-line` header.
 9. **One or more engine replicas per model**: the simulator by default, vLLM on a GPU with `compose.gpu.yaml`.
@@ -206,6 +206,7 @@ containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/
 | `usage-service`, `billing-service` | each other | Feign | sealed windows one way, the price history the other |
 | `billing-service`, `batch-service` | `organization-service` | Feign | the balance endpoint's membership check, and the erasure sweep |
 | `deployment-service` | `organization-service`, `model-service` | Feign | tenant and membership checks; registering and retiring the model a deployment serves |
+| `deployment-service` | `billing-service` | Feign `BillingController` | the machine-hour debit and the balance read of launch and resume |
 | `batch-service` | `inference-service` | HTTP | runs each batch line through `/v1/chat/completions` |
 | `model-service` | `organization-service` | Feign `OrganizationController` | `tenant(id)`, to retire the models of a closed organization |
 | `inference-service` | `model-service` | WebClient | `GET /models/active` on a timer, with the shared secret; never on a request's path |
