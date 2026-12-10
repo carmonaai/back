@@ -311,8 +311,8 @@ type fakeDocker struct {
 	ctr                                     *Container
 	spec                                    Spec
 	ensured, creates, starts, stops, rmed   int
-	lastGrace                               int // the grace of the last Stop
-	lastLogN                                int // the n of the last Logs call
+	lastGrace                               int           // the grace of the last Stop
+	lastLogN                                int           // the n of the last Logs call
 	entered                                 chan struct{} // one send per EnsureImage call
 	gate                                    chan struct{} // EnsureImage waits for it to close (nil: no wait)
 	ignoreCtx                               bool          // the wait goes on after the context ends, like a pull that finishes at the wrong moment
@@ -1260,4 +1260,45 @@ func TestGpuReadDoesNotDelayAStop(t *testing.T) {
 	wantCall(t, "delete", code, "", 202, "")
 	waitGone(t, a, "e1")
 	close(f.execGate)
+}
+
+// W2-16: a real machine prints decimals in the four whole-number fields.
+func TestGpuDecimalsAreRoundedToWholeNumbers(t *testing.T) {
+	f := newFake()
+	a := gpuAgent(t, f, "0, 5921, 8192, 0, 51.94, 51.99", "1, 5921, 8192, 0, 49.47, 23.61")
+	code, body := getGPU(a)
+	wantCall(t, "measured lines", code, body, 200, `{"gpus":[`+
+		`{"index":0,"memoryUsedMib":5921,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":52,"powerWatts":51.99},`+
+		`{"index":1,"memoryUsedMib":5921,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":49,"powerWatts":23.61}]}`)
+	// a decimal in each of the other three whole-number fields, so that putting any one of them back to optInt fails
+	code, body = getGPU(gpuAgent(t, newFake(), "0, 5921.4, 8192.5, 0.6, 49.47, 23.61"))
+	wantCall(t, "decimals in memory and utilization", code, body, 200,
+		`{"gpus":[{"index":0,"memoryUsedMib":5921,"memoryTotalMib":8193,"utilizationPercent":1,"temperatureC":49,"powerWatts":23.61}]}`)
+	for in, want := range map[string]int{"49.5": 50, "49.499": 49, "0.4": 0, "0.5": 1, "5921.0": 5921} {
+		f := newFake()
+		code, body := getGPU(gpuAgent(t, f, "0, 1, 2, 3, "+in+", 5"))
+		wantCall(t, "rounding "+in, code, body, 200, `{"gpus":[{"index":0,"memoryUsedMib":1,"memoryTotalMib":2,"utilizationPercent":3,"temperatureC":`+strconv.Itoa(want)+`,"powerWatts":5}]}`)
+	}
+}
+
+func TestGpuDecimalFormsThatStayRefused(t *testing.T) {
+	for name, line := range map[string]string{
+		"NaN":                "0, 1, 2, 3, NaN, 5",
+		"Inf":                "0, 1, 2, 3, Inf, 5",
+		"exponent":           "0, 1, 2, 3, 1e3, 5",
+		"plus sign":          "0, 1, 2, 3, +5.5, 5",
+		"minus sign":         "0, 1, 2, 3, -4.5, 5",
+		"leading dot":        "0, .5, 2, 3, 4, 5",
+		"trailing dot":       "0, 1, 2, 3, 5., 5",
+		"4 decimals":         "0, 1, 2, 3, 49.4999, 5",
+		"ten digits":         "0, 1234567890.5, 2, 3, 4, 5",
+		"index with decimal": "0.0, 1, 2, 3, 4, 5",
+		"two dots":           "0, 1, 2, 3, 4.5.6, 5",
+		"letter for the dot": "0, 1, 2, 3, 49x5, 5",
+		"comma decimal":      "0, 1, 2, 3, 49,5, 5",
+	} {
+		f := newFake()
+		code, body := getGPU(gpuAgent(t, f, line))
+		wantCall(t, name, code, body, 503, noReading)
+	}
 }
