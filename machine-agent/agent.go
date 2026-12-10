@@ -13,6 +13,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -419,6 +420,7 @@ func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 
 var (
 	gpuIntRe   = regexp.MustCompile(`^[0-9]{1,9}$`)
+	gpuDecRe   = regexp.MustCompile(`^[0-9]{1,9}(\.[0-9]{1,3})?$`)
 	gpuPowerRe = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,3})?$`)
 )
 
@@ -444,6 +446,16 @@ func optInt(s string) (v *int, ok bool) {
 	}
 	n, err := strconv.Atoi(s)
 	return &n, gpuIntRe.MatchString(s) && err == nil
+}
+
+// optRound reads the fields nvidia-smi may print with decimals (a real machine prints a temperature of 49.47) and rounds them half up to a whole number.
+func optRound(s string) (v *int, ok bool) {
+	if unreported(s) {
+		return nil, true
+	}
+	x, err := strconv.ParseFloat(s, 64)
+	n := int(math.Round(x))
+	return &n, gpuDecRe.MatchString(s) && err == nil
 }
 
 func optPower(s string) (v *float64, ok bool) {
@@ -475,10 +487,10 @@ func parseGPUs(lines []string) ([]gpuCard, bool) {
 		}
 		c := gpuCard{Index: *index}
 		var oks [5]bool
-		c.MemoryUsedMib, oks[0] = optInt(f[1])
-		c.MemoryTotalMib, oks[1] = optInt(f[2])
-		c.UtilizationPercent, oks[2] = optInt(f[3])
-		c.TemperatureC, oks[3] = optInt(f[4])
+		c.MemoryUsedMib, oks[0] = optRound(f[1])
+		c.MemoryTotalMib, oks[1] = optRound(f[2])
+		c.UtilizationPercent, oks[2] = optRound(f[3])
+		c.TemperatureC, oks[3] = optRound(f[4])
 		c.PowerWatts, oks[4] = optPower(f[5])
 		if slices.Contains(oks[:], false) {
 			return nil, false
