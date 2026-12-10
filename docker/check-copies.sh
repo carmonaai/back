@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # check-copies.sh: what two Carmona modules must spell alike is copied, not shared (a library holds a contract and no behaviour), so this check is what keeps
-# the copies equal. It reads source files only: no stack, no Docker, no build. CI runs it before the build (ci.yaml); run it from anywhere.
+# the copies equal. It reads source files only: no stack, no Docker, no build. CI runs it in the job `checks` of ci.yaml, which does not wait for the build; run it from anywhere.
 #   bash docker/check-copies.sh [root]      root = a checkout, or a scratch copy of api/*/src (check-copies-guards.sh), default the superproject
 set -euo pipefail
 cd "${1:-$(dirname "$0")/..}"
