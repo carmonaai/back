@@ -310,6 +310,7 @@ type fakeDocker struct {
 	ctr                                     *Container
 	spec                                    Spec
 	ensured, creates, starts, stops, rmed   int
+	lastGrace                               int // the grace of the last Stop
 	entered                                 chan struct{} // one send per EnsureImage call
 	gate                                    chan struct{} // EnsureImage waits for it to close (nil: no wait)
 	ignoreCtx                               bool          // the wait goes on after the context ends, like a pull that finishes at the wrong moment
@@ -387,10 +388,11 @@ func (f *fakeDocker) Logs(ctx context.Context, name string, n int) ([]string, er
 	return slices.Clone(f.logs), nil
 }
 
-func (f *fakeDocker) Stop(ctx context.Context, name string) error {
+func (f *fakeDocker) Stop(ctx context.Context, name string, graceSeconds int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stops++
+	f.lastGrace = graceSeconds
 	if f.ctr != nil {
 		f.ctr.State = "exited"
 	}
@@ -671,6 +673,41 @@ func TestDeleteBetweenCreateAndStartLeavesNoContainer(t *testing.T) {
 	waitGone(t, a, "e1")
 	if f.count(&f.starts) != 0 || f.container() != nil || f.count(&f.rmed) != 1 {
 		t.Errorf("the container was started or kept: starts %d, removed %d", f.starts, f.rmed)
+	}
+}
+
+func TestDeleteStopsWithTheGraceOfTheQuery(t *testing.T) {
+	for _, c := range []struct {
+		query string
+		grace int
+	}{{"", 660}, {"?graceSeconds=10", 10}, {"?graceSeconds=1", 1}, {"?graceSeconds=660", 660}} {
+		f := newFake()
+		a := newTestAgent(f)
+		putEngine(a, "e1", goodArgs())
+		waitPhase(t, a, "e1", "RUNNING")
+		code, body := callAgent(a, "DELETE", "/v1/engine/e1"+c.query, "", agentKey)
+		wantCall(t, "delete"+c.query, code, body, 202, `{"id":"e1","phase":"STOPPING"}`)
+		waitGone(t, a, "e1")
+		if f.count(&f.stops) != 1 || f.count(&f.lastGrace) != c.grace {
+			t.Errorf("delete%s: stops %d with grace %d, want 1 with %d", c.query, f.stops, f.lastGrace, c.grace)
+		}
+	}
+}
+
+func TestDeleteWithABadGraceIs400AndStopsNothing(t *testing.T) {
+	f := newFake()
+	a := newTestAgent(f)
+	putEngine(a, "e1", goodArgs())
+	waitPhase(t, a, "e1", "RUNNING")
+	for _, q := range []string{"?graceSeconds=", "?graceSeconds", "?graceSeconds=0", "?graceSeconds=661", "?graceSeconds=-1", "?graceSeconds=abc", "?graceSeconds=10.5"} {
+		for _, id := range []string{"e1", "e2"} { // the check comes before the lookup, so an unknown engine is 400 too
+			code, body := callAgent(a, "DELETE", "/v1/engine/"+id+q, "", agentKey)
+			wantCall(t, "delete "+id+q, code, body, 400, `{"code":"invalid_request"}`)
+		}
+	}
+	waitPhase(t, a, "e1", "RUNNING")
+	if f.count(&f.stops) != 0 || f.container() == nil {
+		t.Errorf("a refused delete stopped the engine: stops %d", f.stops)
 	}
 }
 
