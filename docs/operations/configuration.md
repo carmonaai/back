@@ -28,12 +28,12 @@ Three rules catch most mistakes:
 | database URL (every service except the gateway and inference) | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_DB`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | no default | Postgres. The password is a secret, set in the environment. Every URL sets `statement_timeout=5000`, so the database cancels a statement or a lock wait after 5 s. |
 | Valkey | `VALKEY_HOST`, `VALKEY_PORT`, `VALKEY_PASSWORD` | no default | Used by the gateway, auth, billing and inference only. The password is a secret, set in the environment. |
 | `carmona.internal.token-file` | `INTERNAL_TOKEN_FILE` | `/run/secrets/internal_token` | The file that holds the shared secret of the internal endpoints. account, auth, billing, deployment, model and organization do not start without a valid file. inference reads the same file to ask model-service for the registered models, only when `carmona.inference.registry.url` is set. |
-| `spring.cloud.openfeign.client.config.<client>` (every service except the gateway and inference) | | `connect-timeout` 1000 ms, `read-timeout` 3000 ms | The timeouts of each service-to-service call. One exception is below. |
+| `spring.cloud.openfeign.client.config.<client>` (every service except the gateway and inference) | | `connect-timeout` 1000 ms, `read-timeout` 3000 ms | The timeouts of each service-to-service call. Two exceptions are below. |
 | `resilience4j.circuitbreaker.configs.default` (same services) | | window 20, minimum 10 calls, 50 % failures, 30 s open, 3 probes | One breaker setting for every Feign client. A 4xx answer does not count as a failure. |
 | `resilience4j.bulkhead.configs.default` (same services) | | 25 concurrent calls, no wait | One bulkhead setting for every Feign client. |
 | `logging.structured.format.console` | | `ecs` | JSON lines on stdout. Ids and counts only, never bodies. |
 
-The one exception is deployment-service's `model` client: connect 1000 ms, read 5000 ms.
+The two exceptions are deployment-service's `model` and `billing` clients: connect 1000 ms, read 5000 ms.
 
 ## gateway-service
 
@@ -72,8 +72,9 @@ Each route carries its own timeouts in its `metadata`. All routes connect in 100
 | `inference` | 660 s | 64 | 8 |
 | `batch` | 60 s | 16 | 4 |
 | `deployment-launch` | 25 s | none | none |
-| `usage-deployment` | 30 s | none | none |
-| `auth`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-actions` | 15 s | none | none |
+| `catalog`, `catalog-offers` | 20 s | none | none |
+| `usage-deployment`, `usage-deployment-requests` | 30 s | none | none |
+| `auth`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `account-rename`, `account-email-change`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-actions` | 15 s | none | none |
 
 A call over `max-concurrent` is a 429 `gateway_busy` and never reaches the circuit breaker. `upload-share` is how many of those permits one organization may hold while its request body is still arriving.
 
@@ -201,6 +202,8 @@ Read [Deployment](../services/deployment.md).
 | `carmona.deployment.pipeline.timeouts.checking` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_CHECKING` | `3m` | The same for `checking`. At least 10 s. |
 | `carmona.deployment.pipeline.timeouts.stopping` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_STOPPING` | `12m` | How long a stop may take before the deployment lands with its release still pending. At least 10 s. |
 | `carmona.deployment.launch.max-context` | `CARMONA_DEPLOYMENT_LAUNCH_MAX_CONTEXT` | `131072` | The largest context window, in tokens, a launch may ask for. At least 256; keep it at or under the registry's ceiling. |
+| `carmona.deployment.meter.slice` | `CARMONA_DEPLOYMENT_METER_SLICE` | `5m`; compose `10s` | The length of one machine-time debit, 10 s to 1 h. A run keeps the length it started with. A shorter slice writes more ledger rows (12 an hour at 5 m). |
+| `carmona.deployment.meter.pass-every` | `CARMONA_DEPLOYMENT_METER_PASS_EVERY` | `30s`; compose `2s` | How often the meter looks for due slices. At least 1 s. |
 | `carmona.deployment.engine.image` | `CARMONA_DEPLOYMENT_ENGINE_IMAGE` | the pinned vLLM image of `docker/compose.gpu.yaml` | The engine image a launch runs, with its digest. Must end in `@sha256:` and 64 lower-case hex digits. |
 | `carmona.deployment.engine.seed-file` | `CARMONA_DEPLOYMENT_ENGINE_SEED_FILE` | `/run/secrets/engine_key_seed` | The secret file that engine keys are derived from. Not empty. |
 | `carmona.deployment.machines[n].id` | `CARMONA_DEPLOYMENT_MACHINES_0_ID` |  | The machine's name; its offer id is `own:<id>`. 1 to 32 characters of `a-z`, `0-9` and `-`, unique. No machines are configured by default, and at most 8. |
@@ -211,9 +214,11 @@ Read [Deployment](../services/deployment.md).
 | `carmona.deployment.machines[n].gpu-memory-gb` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_MEMORY_GB` |  | The card's nominal memory in GB. At least 1. |
 | `carmona.deployment.machines[n].gpu-count` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_COUNT` |  | The number of cards. At least 1. |
 | `carmona.deployment.machines[n].memory-fraction` | `CARMONA_DEPLOYMENT_MACHINES_0_MEMORY_FRACTION` |  | The share of the card's memory the engine may use. From 0.10 to 0.98. |
-| `carmona.deployment.machines[n].price-per-hour-micro-brl` | `CARMONA_DEPLOYMENT_MACHINES_0_PRICE_PER_HOUR_MICRO_BRL` |  | The hourly price in millionths of a real. 0 or more. |
+| `carmona.deployment.machines[n].price-per-hour-micro-brl` | `CARMONA_DEPLOYMENT_MACHINES_0_PRICE_PER_HOUR_MICRO_BRL` |  | The hourly price in millionths of a real: 0 to 1,000,000,000 (R$1,000 an hour; above that the service does not start). It is debited in slices for the time the engine serves, priced to the millisecond (`MeterMath.slice`). A price of 0 is never debited, never refused and never stopped for credit. |
 | `carmona.deployment.machines[n].country` | `CARMONA_DEPLOYMENT_MACHINES_0_COUNTRY` |  | Shown in the offer. At most 128 characters. |
 | `carmona.deployment.machines[n].place` | `CARMONA_DEPLOYMENT_MACHINES_0_PLACE` |  | Shown in the offer. At most 128 characters. |
+
+The [catalog](../services/catalog.md) has no setting: its sources, caches and the spacing of its reads are constants.
 
 ## Variables of the compose stack
 

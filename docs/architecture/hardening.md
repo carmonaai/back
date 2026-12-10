@@ -142,8 +142,10 @@ Feign clients carry explicit timeouts, per dependency, in the service that owns 
 | Service | Client | connect | read |
 |---|---|---|---|
 | every service with a Feign client: `account`, `auth`, `usage`, `billing`, `batch`, `model`, `organization` (three clients), `deployment` (to `organization`) | each of its dependencies | 1000 ms | 3000 ms |
-| `deployment-service` | `model-service` | 1000 ms | 5000 ms |
+| `deployment-service` | `model-service` and `billing-service` (client `billing` in `application.yaml`) | 1000 ms | 5000 ms |
 | `deployment-service` | Hugging Face (JDK client, a model's facts) | 3000 ms | 6 s for the whole exchange, no redirect, no retry; four checks at once; bodies cut at 2 MiB and 1 MiB |
+| `deployment-service` | Hugging Face for the catalog's list and lookup (own JDK client) | 3000 ms | 6 s for the whole exchange, no redirect, no retry; two at a time (a third is a bare 503), the operations 1 s apart; an API answer cut at 2 MiB and `config.json` at 1 MiB (`HuggingFaceReads.API_CAP`, `ModelFacts.CONFIG_CAP`) |
+| `deployment-service` | the two public price lists and the central bank's rate (JDK client) | 3000 ms | 15 s for the whole exchange, no redirect, bodies cut at 8 MiB; no retry within a read (a failed source waits 5 minutes); the catalog's own two threads, never in a customer's request (`CatalogSources`) |
 | `deployment-service` | the machine agent (JDK client) | 1000 ms | 3 s for the whole exchange, 1 s to ask whether it answers; no retry, no redirect |
 | `deployment-service` | an engine (JDK client; the watch and the checks before going live) | 3000 ms | health 3 s, the three reads of the check 5 s each, the first completion 60 s, each for the whole exchange; no retry; bodies cut at 64 KiB, the metrics at 2 MiB |
 | `gateway-service` | `auth` (WebClient, 32 connections; the JWKS fetch has 2) | 1000 ms | 2000 ms |
@@ -203,7 +205,7 @@ network (finding every replica of the gateway and inference by DNS), plus the en
 
 ## 7 · Internal endpoints carry a shared secret (override 7)
 
-The calls that mint credit, change a tier or a status, create verified accounts, end sessions, evict key caches or register a model
+The calls that mint or move credit (the machine-hour debit among them), change a tier or a status, create verified accounts, end sessions, evict key caches or register a model
 are internal: no gateway route reaches them, and each is also marked `@InternalToken.Required`. It answers
 401, before the body is read, unless the request carries exactly one `X-Internal-Token` header equal to the secret in the file named
 by `carmona.internal.token-file` (`/run/secrets/internal_token`, one line `X-Internal-Token: <64 hex>`, read at start; the service

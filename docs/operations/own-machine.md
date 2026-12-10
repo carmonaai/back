@@ -159,7 +159,7 @@ It frees the hold of a deployment that has already landed in `stopped`, `failed`
 - A launch that races a machine going off fails after 2 minutes with the reason `machine_unreachable`.
 - A deployment that is `serving` stays `serving` while the engine answers `/health`, even if the agent does not. It becomes `failed` after ten misses in a row, five minutes.
 - A stop that cannot be confirmed lands after 12 minutes with the hold still set, and the platform keeps asking every minute. When the machine comes back, the hold is freed within a minute.
-- The 10 second stop of a deployment that never reached the registry (see [deployment](../services/deployment.md)) needs an agent image published after this change. An older agent ignores it and takes the full 660 seconds.
+- The 10 second stop of a deployment that never reached the registry (see [deployment](../services/deployment.md)) is skipped by an agent image built before the short stop: it ignores the grace and takes the full 660 seconds; [update the agent](#install-the-agent-on-the-machine).
 
 ## Close the network of the engine
 
