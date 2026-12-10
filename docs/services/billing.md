@@ -200,7 +200,8 @@ of this.
 
 `POST /billing/machine-hours` takes `MachineHourIn(organizationId, amountMicroBrl, reference, idempotencyKey)` and debits
 the balance for machine time; deployment-service calls it, one slice at a time. The amount is 0 to 1,000,000,000,000 (a
-negative amount is a 400; 0 writes nothing), the reference 1 to 256 characters and the key 1 to 200. It writes one entry
+negative amount is a 400; 0 writes no ledger entry, it opens a zero balance if there is none and re-syncs the flag), the
+reference 1 to 256 characters and the key 1 to 200. Any other amount writes one entry
 of type `usage`, negative, under the key `machine:{organizationId}:{idempotencyKey}`. A replay is a 200; the same key with
 other content is a 422 `idempotency_conflict`. It is never refused for lack of credit, so the balance may end below zero.
 See [Money](../data/money.md#a-machine-hour-is-a-second-chain).
@@ -306,9 +307,9 @@ Schema `billing`, migrations `V2026.10.03.001`, `.002`, `V2026.10.08.001` and `V
 | `carmona.internal.token-file` | `/run/secrets/internal_token` | the secret of the internal endpoints; no start without it |
 
 billing-service calls usage-service (`nextWindow` for the sealed windows, `nextWindowEnd` for the lag gauge) and organization-service (`member` for the
-balance read, `ids` for the reconciliation), and writes the `no_credit:{organization}` flag in Valkey. deployment-service
-calls billing-service. Its
-clients have a circuit breaker and a bulkhead of 25, and a 4xx from them is an answer, not a failure.
+balance read, `ids` for the reconciliation), and writes the `no_credit:{organization}` flag in Valkey. Its
+clients have a circuit breaker and a bulkhead of 25, and a 4xx from them is an answer, not a failure. deployment-service
+calls billing-service.
 
 ## Where to look
 
