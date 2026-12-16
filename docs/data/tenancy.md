@@ -11,7 +11,7 @@ keeps one organization out of another's data — and where that separation stops
   <title id="dten-title">Two organizations through one request path, and where they are separated</title>
   <desc id="dten-desc">Two organizations each send a request with their own API key to the gateway, which
   strips any identity header the client sent and sets its own before forwarding to the inference service.
-  Inference takes a token from that organization's own rate buckets and calls the engine with cache_salt set
+  Inference takes a token from that organization's own rate buckets and calls a vLLM engine with cache_salt set
   to the organization's id, so each tenant has its own prefix cache. The engine and its KV cache are shared
   by both.</desc>
 

@@ -107,7 +107,7 @@ tokens were read back.</figcaption>
 
 1. **The client sends the whole prompt every time**: system prompt, knowledge, tools, history, new turn, in
    that order. The platform stores no conversation, so the cache is the only memory of the earlier part.
-2. **inference-service passes `messages` and `tools` on as they are** and sets `cache_salt` to the organization
+2. **inference-service passes `messages` and `tools` on as they are** and, for a vLLM engine only, sets `cache_salt` to the organization
    id. A client cannot set it.
 3. **The engine cuts the prompt into blocks and hashes each one together with the hash of the block before
    it.** A block can only match if every block before it matched ([vLLM design page][vllm]).
