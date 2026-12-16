@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, a model search waits for a free place
+
+A catalog read that finds both places of the Hugging Face bulkhead taken now waits for one for up to 5 seconds, where it was refused at once with a 503, so a customer who pauses twice while typing is served when the cold list before them ends. The hub still sees at most two requests at a time and the operations stay a second apart. At most eight reads wait at once (the service does not run on virtual threads), and a read that gets no place in time is the bare 503 as before, with one WARN line that names only the operation. The 12 seconds of a list now count from the moment it was entered, so the wait is part of them. The pages are [the catalog](services/catalog.md), [hardening](architecture/hardening.md) and [resilience](architecture/resilience.md).
+
 ## 2026-12-16, a customer can switch thinking off
 
 A request can now turn a model's thinking off, with `reasoning_effort: "none"` or `chat_template_kwargs: {"enable_thinking": false}`, which are one ask. The engine receives exactly the boolean `enable_thinking`, and the answer is expected to hold no thinking; `reasoning_tokens` is 0 when the engine reports it. A model says it has the switch with `reasoning.enable-thinking` (in a registration, `reasoning.enableThinking`), which needs no levels; without it the request is `400 unsupported_parameter` (`This model has no thinking switch.`). `chat_template_kwargs` is no longer dropped without a word: a member other than `enable_thinking`, or a value that is not a boolean, is a 400 too. A limit reached while the model is thinking, `finish_reason` `length` with `content` null, and `content` that starts with line breaks are now said in the reference. See [the request fields](api/reference.md#request-fields) and [Reasoning level](services/inference.md#reasoning-level).
