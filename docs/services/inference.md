@@ -105,9 +105,9 @@ rotation and writes state, so the port must stay unpublished ([Which replicas ma
 Exactly these fields are copied through: `messages`, `temperature`, `top_p`, `stop`, `presence_penalty`,
 `frequency_penalty`, `seed`, `tools`, `tool_choice`, `parallel_tool_calls`.
 
-A field that is not on the list is dropped, with four exceptions that are refused instead with
+A field that is not on the list is dropped, with exceptions that are refused instead with
 400 `unsupported_parameter`: a `response_format` whose `type` is not `text`, a `logprobs` that is not `false`,
-`top_logprobs` and `logit_bias`. `user`, `metadata`, `top_k` and `min_p` are ignored without an error. The service
+`top_logprobs`, `logit_bias`, and the refused cases of `chat_template_kwargs` (a member other than `enable_thinking`, a value that is not a boolean, or thinking switched off on a model with no switch; see [Reasoning level](#reasoning-level)). `user`, `metadata`, `top_k` and `min_p` are ignored without an error. The service
 sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in one case, below), and on every request `priority` and
 `cache_salt`. That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
 completions, cannot claim a larger output budget than the model allows, and cannot pass a vLLM extension, a
@@ -155,7 +155,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 400 | `unsupported_content` | a content part that is not text |
 | 400 | `invalid_max_tokens` | `max_tokens` (or `max_completion_tokens`) outside 1 to the model's `max-output` |
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
-| 400 | `invalid_reasoning_effort` | `reasoning_effort` is not one of the levels the model lists (only a model that lists some) |
+| 400 | `invalid_reasoning_effort` | `reasoning_effort` is not one of the levels the model lists, except the word `none` (only a model that lists some) |
 | 400 | `invalid_role`, `nesting_too_deep` | a message role outside the allowed set, or a body nested deeper than 128 levels (the control-token guard) |
 | 400 | `control_token_in_content` | only when the guard is set to `reject` instead of the default `neutralize` |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | [admission](../requests/admission.md): a bucket, a cap, or no spare capacity for flex |
@@ -178,7 +178,7 @@ the model's entry, never by the client:
 - **A model whose entry lists no `reasoning.efforts` takes no level.** The field is ignored, except the word `none`
   (the switch, below), and no level reaches the engine, exactly as before the levels were configurable: the upstream body of such a model is
   byte-identical to what it was (`GoldenUpstreamBodyTest` pins it).
-- **A model that lists levels takes one of them.** A listed string is the level. An unlisted one, or a value that is
+- **A model that lists levels takes one of them.** A listed string is the level. An unlisted one, except the word `none`, or a value that is
   not a string, is `400 invalid_reasoning_effort` with the text `reasoning_effort must be one of low, high, max.`
   (the levels of the entry; the text is built from configuration and never from what the client sent). A JSON
   `null` is no level.

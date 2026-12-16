@@ -163,7 +163,7 @@ engine is called; nothing was generated.
 | 400 | `unsupported_n` | `n` is present and not 1 |
 | 400 | `unsupported_parameter` | `response_format` other than text, `logprobs`, `top_logprobs`, `logit_bias`, or a bad `chat_template_kwargs` or thinking switch (see [the request fields](reference.md#request-fields)) |
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
-| 400 | `invalid_reasoning_effort` | A level the model does not list |
+| 400 | `invalid_reasoning_effort` | A level the model does not list (the word `none` is never one: it is the thinking switch) |
 | 400 | `invalid_max_tokens` | Not an integer from 1 to the model's output cap |
 | 400 | `control_token_in_content`, `invalid_role`, `nesting_too_deep` | The request guard refused the content, a message role, or the nesting |
 | 404 | `model_not_found` | The model does not exist, or belongs to another organization (the same answer) |
