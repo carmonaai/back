@@ -88,6 +88,8 @@ sed -i 's/burst 6,000/burst 6000/; s/`4 MB` | Largest/`4MB` | Largest/' "$work/d
 breaks 'Retry-After: 6' 's/DEFAULT_RETRY_SECONDS = 5;/DEFAULT_RETRY_SECONDS = 6;/' api/gateway-service/src/main/java/ai/carmona/gateway/OpenAiErrors.java
 breaks 'Retry-After: 31' 's/UPSTREAM_RETRY_SECONDS = 30;/UPSTREAM_RETRY_SECONDS = 31;/' api/gateway-service/src/main/java/ai/carmona/gateway/OpenAiErrors.java
 breaks 'Retry-After: 2' 's/CAPACITY_RETRY_SECONDS = 1;/CAPACITY_RETRY_SECONDS = 2;/' api/gateway-service/src/main/java/ai/carmona/gateway/OpenAiErrors.java
+breaks 'does not say that continuous_usage_stats goes to a vLLM engine only' 's/to a vLLM engine only, `continuous_usage_stats`/to every engine, `continuous_usage_stats`/' docs/inference/index.md
+breaks 'no longer sets continuous_usage_stats only inside' 's/if (vllmFields) {/if (true) {/' api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java
 breaks 'rate-limit.key' 's/burst: 6000/burst: 7000/' $G/application.yaml
 breaks 'rate-limit.anonymous' 's/per-second: 1$/per-second: 2/' $G/application.yaml
 

@@ -210,7 +210,7 @@ and `cache_salt` — and the GPU engine is where the numbers come from.
 - [`Engine.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Engine.java)
   — one API call, one SSE stream: no grouping anywhere.
 - [`ChatRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java)
-  — `priority` from the tier and `cache_salt` from the organization: the two scheduling and caching hints set on every request (a reasoning level, when the model lists levels, and, when a client turns thinking off, the one boolean `enable_thinking` are the only other things the service adds).
+  — `priority` from the tier and `cache_salt` from the organization: the two scheduling and caching hints set on every request to a vLLM engine, and to no other engine (a reasoning level, when the model lists levels, and, when a client turns thinking off, the one boolean `enable_thinking` are the only other things the service adds).
 - [`application-gpu.yaml`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/resources/application-gpu.yaml)
   — `slots: 4` and `queue: 2`, and the bench comment behind them.
 - [`compose.gpu.yaml`](https://github.com/carmonaai/back/blob/main/docker/compose.gpu.yaml)

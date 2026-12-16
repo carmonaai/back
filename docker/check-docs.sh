@@ -161,6 +161,12 @@ check_values() {
   row $err '^\| [0-9]+ \| .*`service_unavailable`' "Retry-After: $d\` for the lookup, $u for a route"
   row $err '^\| [0-9]+ \| .*`inference_unavailable`' "Retry-After: $u\`"
   row $err '^\| [0-9]+ \| .*`gateway_busy`' "Retry-After: $c\`" "Retry-After-Ms: $((c * 1000))\`"
+  # the usage option only a vLLM engine knows: the code sets it inside the vllmFields branch, and the pages that name it say vLLM only
+  c=$(grep -B1 -F "\"continuous_usage_stats\"" $API_DIR/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java | tr -d "\r" | tr -s "[:space:]" " ")
+  [[ $c == *"if (vllmFields)"* ]] || fail "ChatRequest.java no longer sets continuous_usage_stats only inside if (vllmFields): the pages say it is vLLM only"
+  for p in docs/inference/index.md docs/services/inference.md; do
+    tr -s "[:space:]" " " < $p | grep -qE "vLLM engine( only)?,? \`continuous_usage_stats\`|\`continuous_usage_stats\` is vLLM" || fail "$p does not say that continuous_usage_stats goes to a vLLM engine only"
+  done
   ok "values: key prefixes, batch retention, body caps, rate limits, tiers and Retry-After read from the code and found on their pages"
 }
 

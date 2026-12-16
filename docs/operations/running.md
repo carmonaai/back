@@ -137,7 +137,7 @@ and the families it names in the WARN are those counters, go on to step 2 and lo
 **2. Warm the shared prefix, once, before opening traffic.** The first request of the day pays the full cold prefill of the
 customer's long prefix (about 30 s is the most the default first-token timeout allows). Send one request
 with the customer's own shared prefix and `max_tokens: 1`, through the gateway, with **a key of the customer's organization**:
-inference-service sets `cache_salt` to the organization id, so the prefix cache is per organization, and a warm-up from another
+inference-service sets `cache_salt` to the organization id on a vLLM engine, so the prefix cache is per organization, and a warm-up from another
 organization warms nothing the customer can hit. It is a real request: it is billed and counted like any other. Until
 `prefill.ms-per-token` is set from a cold-prefill curve you measured, the first-token timeout is the plain 30 s (`ttft-timeout`), and a longer
 prefill is cut and answers 503 `engine_timeout`: do not retry it, set the allowance first. Both are settings of a model's own entry
