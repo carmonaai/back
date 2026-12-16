@@ -1,0 +1,24 @@
+name: Fetch the modules
+description: Clones the private module repositories (the git submodules), after checking that the token can read each one.
+inputs:
+  token:
+    description: CARMONAI_TOKEN, a fine-grained token with Contents read-only on the module repositories and on bench (not on back).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Fetch the modules
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: |
+        # Fail fast, naming the repo the token can't read (prints status codes only).
+        for repo in $(git config -f .gitmodules --get-regexp '\.url$' | sed -E 's#.*github\.com/(.*)\.git$#\1#'); do
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$repo")
+          echo "$repo: $code"
+          [ "$code" = 200 ] || { echo "::error::CARMONAI_TOKEN cannot read $repo (HTTP $code)"; exit 1; }
+        done
+        # Global config reaches the submodule clones (git -c settings may not); removed right after.
+        git config --global url."https://x-access-token:${TOKEN}@github.com/carmonaai/".insteadOf "https://github.com/carmonaai/"
+        git submodule update --init --recursive
+        git config --global --remove-section url."https://x-access-token:${TOKEN}@github.com/carmonaai/"
