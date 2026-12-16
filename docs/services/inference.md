@@ -115,7 +115,8 @@ completions, cannot claim a larger output budget than the model allows, and cann
 reasoning level, and only among the levels the model's entry lists ([Reasoning level](#reasoning-level)).
 
 Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
-request's behalf. `max_completion_tokens` wins over the older `max_tokens`. With neither, a model whose output cap is its
+request's behalf. A model that also reads images is served as a text chat: its engine starts with
+`--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed. `max_completion_tokens` wins over the older `max_tokens`. With neither, a model whose output cap is its
 whole window gets no `max_tokens` upstream and the engine uses the room that is left; any other model gets its
 cap, or the estimated room (input estimate plus 25%, minus a margin of up to 256 tokens, at least 1) when the
 prompt is long. Admission sets aside the number sent, or the cap when none is sent.

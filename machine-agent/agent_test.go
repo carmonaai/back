@@ -58,8 +58,8 @@ func loadGolden(t *testing.T) golden {
 
 func TestGoldenRecipesAreAccepted(t *testing.T) {
 	g := loadGolden(t)
-	if len(g.Recipes) < 3 {
-		t.Fatalf("the golden file must hold recipes A, R and T, it holds %d", len(g.Recipes))
+	if len(g.Recipes) < 4 {
+		t.Fatalf("the golden file must hold recipes A, R, T and V, it holds %d", len(g.Recipes))
 	}
 	for _, r := range g.Recipes {
 		got := validate([]string{g.Image}, request{Image: g.Image, Args: r.Args, Env: map[string]string{"VLLM_API_KEY": g.EngineKey}})
@@ -205,6 +205,28 @@ func TestValidateEveryFlagRule(t *testing.T) {
 		case r.flag != "" && (got.status != 422 || got.code != "argument_not_allowed" || got.flag != r.flag):
 			t.Errorf("%s: got %d %s %q, want 422 argument_not_allowed %q", r.name, got.status, got.code, got.flag, r.flag)
 		}
+	}
+}
+
+// --language-model-only is a switch like --enable-auto-tool-choice: no value after it, or the value is a stray one.
+func TestLanguageModelOnlyIsAllowedWithoutAValue(t *testing.T) {
+	if got := goodValidate(goodWith("--language-model-only")); got != nil {
+		t.Errorf("refused: %+v", *got)
+	}
+	if got := goodValidate(goodWith("--enable-auto-tool-choice", "--tool-call-parser", "hermes", "--language-model-only")); got != nil {
+		t.Errorf("refused beside the tool flags: %+v", *got)
+	}
+}
+
+func TestLanguageModelOnlyWithAValueIsRefused(t *testing.T) {
+	for _, value := range []string{"true", "1"} {
+		got := goodValidate(goodWith("--language-model-only", value))
+		if got == nil || got.status != 422 || got.code != "argument_not_allowed" || got.flag != "--language-model-only" {
+			t.Errorf("value %q: got %+v, want 422 argument_not_allowed --language-model-only", value, got)
+		}
+	}
+	if got := goodValidate(goodWith("--language-model-only", "--language-model-only")); got == nil || got.flag != "--language-model-only" {
+		t.Errorf("a repeated flag: got %+v", got)
 	}
 }
 

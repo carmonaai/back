@@ -94,6 +94,7 @@ var flags = map[string]rule{
 	"--enable-prompt-tokens-details": {},
 	"--enable-per-request-metrics":   {},
 	"--enable-auto-tool-choice":      {},
+	"--language-model-only":          {}, // a model that also reads images is served as a text chat: no image tower is built
 }
 
 var required = []string{"--revision", "--served-model-name", "--host", "--port"}
