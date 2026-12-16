@@ -92,6 +92,16 @@ What each line does:
 - `AGENT_ALLOWED_IMAGES` is the one engine image the agent will start, written with its digest. It must be the same image as the setting `carmona.deployment.engine.image` of the stack, which defaults to the line of `docker/compose.gpu.yaml`.
 - The Docker socket is root on this machine. [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) says what limits the agent and what whoever holds `agent_key` can still do. Keep `--cap-drop ALL`, `--read-only` and `--security-opt no-new-privileges` where your machine allows them. They have not been tried on every kind of machine.
 
+**An engine image of basalt.** Besides vLLM, the platform builds its own public image of the basalt engine, `ghcr.io/carmonaai/engine-basalt`, with the workflow [`engine-image-basalt`](ci.md#the-engine-image-basalt-workflow). It is named like the agent's: by its digest from the summary of the latest run, never by a tag, and an entry that names it takes the form `basalt=<reference>`. Verify it the same way, from any computer with `gh`, before it is allowed on a machine:
+
+```bash
+gh attestation verify oci://ghcr.io/carmonaai/engine-basalt@sha256:<digest> \
+  --repo carmonaai/back \
+  --signer-workflow carmonaai/back/.github/workflows/engine-image-basalt.yaml
+```
+
+The package is public once an owner of the organization has made it so, and a pull that answers `denied` means it is not yet. The image holds no model and no secret.
+
 **6. Check it** from the computer that runs the stack, so that you test the link too. The first call sends the key through a file on standard input, so that it never appears on a command line:
 
 ```bash

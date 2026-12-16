@@ -1,0 +1,19 @@
+Carmona basalt engine image
+
+What is in this image
+  - basalt v0.8.0, installed in /opt/basalt from the upstream release archive
+    basalt-v0.8.0-linux-x64.tar.gz (sha256 f398fc998b1d54136c400684607c6e0ee2bb2c4169f179c700976c7da0da85bd).
+    basalt is released under the MIT licence. The copyright line and the licence text are in /opt/basalt/LICENSE, and the
+    licences of what basalt bundles are in /opt/basalt/THIRD_PARTY_LICENSES. Source: github.com/jesdga95/basalt, tag v0.8.0.
+  - The Python packages that /opt/basalt/uv.lock pins, installed from PyPI into /opt/basalt/.venv. Each keeps its own licence
+    in its dist-info folder.
+  - /opt/carmona/entrypoint.py, which checks the arguments, writes the key file and the config, and starts basalt.
+  - The NVIDIA CUDA 13.0.2 runtime image on Ubuntu 24.04 (nvidia/cuda), by its digest, as the base. It keeps its own
+    notices and the licences of the Ubuntu packages under /usr/share/doc, and the NVIDIA CUDA EULA applies to the CUDA
+    libraries it carries.
+  - The Ubuntu packages python3, python3-venv, ca-certificates and the ffmpeg libraries libavcodec, libavformat, libavutil
+    and libswscale, each with its licence under /usr/share/doc.
+
+What is not in this image
+  - No model. The model pack (Qwen4-35B-A3B and the DFlash 2 drafter, Apache-2.0) is fetched at launch into a volume.
+  - No key, token or address. The key comes in the environment at start.
