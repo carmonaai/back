@@ -170,7 +170,7 @@ OpenAI's chat completion shape:
 | `usage.prompt_tokens_details.cached_tokens` | Input tokens served from the prompt cache, when the engine reports it |
 | `usage.completion_tokens_details.reasoning_tokens` | The part of `completion_tokens` that was thinking, when the engine reports it |
 
-The service removes the engine's internal timing report from the body and passes the rest as it came.
+The service removes two kinds of engine-internal members from the body and passes the rest as it came. One is the engine's timing report (`metrics`). The other is what the engine says about itself, whatever it holds, null or not: at the top level `system_fingerprint` (the engine's name, version and build), `prompt_token_ids`, `prompt_text`, `prompt_logprobs` and `kv_transfer_params`, and in each choice `token_ids` and `routed_experts`. A streamed chunk loses the same members. You cannot ask for any of them: the request fields that switch them on are not passed to the engine.
 
 ### Streamed response
 

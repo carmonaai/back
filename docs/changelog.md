@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, what the engine says about itself never reaches a customer
+
+inference-service now takes `system_fingerprint` (the engine's name, version and build, which vLLM sends set), `prompt_token_ids`, `prompt_text`, `prompt_logprobs` and `kv_transfer_params` out of every answer, and `token_ids` and `routed_experts` out of each choice, in a whole answer and in every stream chunk, whatever they hold. A batch result stores what inference returns, so it is clean too. Everything else passes as the engine sent it, and an answer with none of these members goes out as the same text, not re-serialized. The request side did not change: no client field switches any of them on. See [the chat reference](api/reference.md#response).
+
 ## 2026-12-16, a model that thinks answers in `reasoning` and not in `content`
 
 A launch of a model whose chat template makes it think now starts the engine with `--reasoning-parser qwen3`, so the thinking text no longer arrives as the answer: `content` holds the answer, `reasoning` (and `reasoning_content`) the thinking, and `reasoning_tokens` is filled. The same `completion_tokens` are counted and billed. The parser is chosen by the template (an `enable_thinking` switch, or a generation prompt that opens the think block) and only for `qwen3` and `qwen3_moe`; any other model, and any model whose template the hub does not show, is served as before. The deployment's spec keeps it, the agent's flag table has one more row (`--reasoning-parser`, value `qwen3`), and an agent built before it is not refused: the engine is started without the flag. See [what a launch runs](services/catalog.md#what-a-launch-runs), [add a model](services/inference-add-a-model.md) and [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
