@@ -1,0 +1,192 @@
+# Publishes the basalt engine image (engine-images/basalt/) to GitHub's container registry and attests where it came from.
+#
+# Why: a GPU machine never gets this repository or builds anything. The machine agent starts this one public image, named by
+# its digest, and gives it the key in the environment. It holds no model and no secret: the agent downloads the model, and
+# entrypoint.py writes the key file and the config and starts basalt. Tags (the commit and `main`) are for people to read.
+# No `latest` tag is made on purpose. The image is for linux/amd64 only, because the GPU machines are amd64.
+#
+# Who may change it: whoever can merge to `main`. A change here, or in engine-images/basalt/, publishes a new image that runs
+# on someone's GPU machine, so review it like code that runs there. A pull request never runs this workflow, so a fork cannot
+# publish. A manual run is refused unless it is on `main`.
+#
+# One repository setting is needed, and nothing in this file can set it: the package `engine-basalt` must be Public (the
+# package's own settings page, an organization owner), so that a machine pulls it with no login and no stored token. The first
+# push creates it private. `docs/operations/ci.md` says where.
+#
+# The smoke test below runs the image on the CPU in its test mode (basalt's scripted engine) before anything is pushed. It
+# proves the entry point and the HTTP surface the platform's probe reads. It cannot prove `bin/basalt` or a GPU.
+#
+# The first-party actions below are pinned by full commit SHA, because this workflow can write packages. The version is in the
+# comment; look a new SHA up with `gh api repos/actions/<name>/git/ref/tags/<version>`, never from memory. Everything else is
+# plain `docker`.
+
+name: engine-image-basalt
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - engine-images/basalt/**
+      - .github/workflows/engine-image-basalt.yaml
+  workflow_dispatch:
+
+# Least privilege. Anything not listed is `none`, which is why `contents: read` is written out.
+#   contents: read       checkout
+#   packages: write      push the image to ghcr.io
+#   id-token: write      the OIDC token the attestation is signed with
+#   attestations: write  store the attestation
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+# Two pushes never publish at once, and one in flight is never cancelled: a half-pushed image is worse than a late one.
+concurrency:
+  group: engine-image-basalt
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash   # -eo pipefail, so a failed command in a pipe stops the step
+    steps:
+      # The image has no submodule, so none is fetched.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The entry point's tests, on Linux, before anything is built. No image is published from code whose tests fail.
+      - name: Test the entry point
+        run: python3 -m unittest discover -s engine-images/basalt -v
+
+      # The workflow's own token, through standard input: no personal token and no stored secret.
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # The owner part of a registry name must be lower case. The `source` label links the package to this repository.
+      - name: Build the image
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/engine-basalt"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.title=Carmona basalt engine" \
+            --label "org.opencontainers.image.description=Starts the basalt inference server for one model on a GPU machine. Holds no model and no secret." \
+            -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:main" engine-images/basalt
+
+      # The image, on the CPU, in its test mode (the scripted engine of basalt, no model file, no GPU), with a key of its own that
+      # only this step knows. Nothing has been pushed yet, so a red step leaves the registry as it was.
+      # What it checks is what EngineProbe and the gateway need of an engine: /health answers 200, /v1/models needs the key and
+      # lists one model, a chat answers with and without a stream (the stream ends with a usage chunk and [DONE]), /metrics in
+      # text form carries the six families that `EngineProbe.families("basalt")` requires, and the log never holds the key.
+      # It does not check "503 while loading" (a mock is ready at once), the context (the mock reports its own, not the
+      # configured one), or anything that needs `bin/basalt` and a GPU.
+      - name: Smoke test (CPU, test mode)
+        run: |
+          key=$(head -c 96 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9' | cut -c1-32)
+          if [[ ${#key} -ne 32 ]]; then echo "::error::could not make a key"; exit 1; fi
+          echo "::add-mask::$key"
+          export VLLM_API_KEY=$key
+          auth="$RUNNER_TEMP/smoke-auth.curl"
+          (umask 077; printf 'header = "Authorization: Bearer %s"\n' "$key" > "$auth")
+          base=http://127.0.0.1:18000
+          api() { curl -fsS -K "$auth" "$@"; }
+          fail() { echo "::error::smoke test: $1"; exit 1; }
+
+          docker run -d --name smoke -p 127.0.0.1:18000:8000 -e VLLM_API_KEY \
+            "$IMAGE:$GITHUB_SHA" --mock --alias smoke/model --context 4096 --slots 2 > /dev/null
+
+          code=000
+          for _ in $(seq 60); do
+            [[ $(docker inspect -f '{{.State.Running}}' smoke) == true ]] || fail "the container stopped"
+            code=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "$base/health" || true)
+            [[ $code == 200 ]] && break
+            sleep 1
+          done
+          [[ $code == 200 ]] || fail "/health answered $code after 60 s"
+
+          [[ $(curl -s -o /dev/null -w '%{http_code}' "$base/v1/models") == 401 ]] || fail "/v1/models without the key is not 401"
+          api "$base/v1/models" \
+            | jq -e '(.data | length) == 1 and .data[0].id == "smoke/model" and (.data[0].context_length | type == "number" and . >= 4096)' \
+            > /dev/null || fail "/v1/models does not list exactly smoke/model with a context"
+
+          chat='{"model":"smoke/model","messages":[{"role":"user","content":"Say hello."}],"max_tokens":64'
+          api -H 'Content-Type: application/json' -d "$chat}" "$base/v1/chat/completions" \
+            | jq -e '(.choices | length) == 1 and .usage.completion_tokens > 0' > /dev/null || fail "the chat completion has no answer or no usage"
+
+          stream=$(api -N -H 'Content-Type: application/json' \
+            -d "$chat,\"stream\":true,\"stream_options\":{\"include_usage\":true}}" "$base/v1/chat/completions")
+          last=$(printf '%s\n' "$stream" | tr -d '\r' | grep '^data: ' | tail -n 2)
+          [[ $(sed -n 2p <<< "$last") == 'data: [DONE]' ]] || fail "the stream does not end with [DONE]"
+          sed -n 1p <<< "$last" | cut -c7- | jq -e '.usage.completion_tokens > 0' > /dev/null || fail "the chunk before [DONE] is not a usage chunk"
+
+          api -H 'Accept: text/plain' "$base/metrics" > "$RUNNER_TEMP/smoke-metrics.txt"
+          for family in basalt_requests_running basalt_requests_waiting basalt_prompt_tokens_total \
+                        basalt_generation_tokens_total basalt_prefix_cache_query_tokens_total basalt_prefix_cache_hit_tokens_total; do
+            grep -Eq "^$family[{ ]" "$RUNNER_TEMP/smoke-metrics.txt" || fail "/metrics has no $family"
+          done
+
+          logs=$(docker logs smoke 2>&1)
+          case $logs in *"$key"*) fail "the container log holds the key" ;; esac
+          echo "Smoke test passed: health, models, chat, stream, metrics."
+
+      # Always, and after the step above whether it passed or not. The log tail is shown only on a failure; the key is masked.
+      - name: Remove the smoke container
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          if [[ $RESULT != success ]]; then docker logs smoke 2>&1 | tail -n 40 || true; fi
+          docker rm -f smoke > /dev/null 2>&1 || true
+
+      - name: Push the image
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:main"
+
+      # What the registry holds now, not what was built: the digest the attestation and the machines name.
+      - name: Read the pushed digest
+        id: digest
+        run: |
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA" 2>/dev/null || true)
+          digest=${ref#*@}
+          if [[ $ref != "$IMAGE@sha256:"* || ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::no registry digest for $IMAGE:$GITHUB_SHA after the push (RepoDigests gave '$ref')"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # subject-name is the image name with no tag. The storage record is a metadata feature that needs `artifact-metadata: write`,
+      # a permission this workflow does not ask for, so it is off.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Write the reference and the verify command
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          {
+            echo '### Basalt engine image'
+            echo
+            echo "Reference: \`$IMAGE@$DIGEST\`"
+            echo
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo
+            echo 'Verify it from any computer with `gh`, then name it in the agent'"'"'s allowed images as `basalt=<reference>`:'
+            echo
+            echo "    gh attestation verify oci://$IMAGE@$DIGEST --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/engine-image-basalt.yaml"
+          } >> "$GITHUB_STEP_SUMMARY"
