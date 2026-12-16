@@ -22,8 +22,8 @@ import (
 )
 
 type config struct {
-	listen, key, bind, volume, socket string
-	images                            []string
+	listen, key, bind, volume, socket, cacheDir string
+	images                                      []string
 }
 
 var (
@@ -71,6 +71,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if !strings.HasPrefix(c.socket, "/") {
 		return fail("AGENT_DOCKER_SOCKET", "must be an absolute path")
 	}
+
+	c.cacheDir = cmp.Or(getenv("AGENT_CACHE_DIR"), "/cache")
+	if !strings.HasPrefix(c.cacheDir, "/") {
+		return fail("AGENT_CACHE_DIR", "must be an absolute path")
+	}
 	return c, nil
 }
 
@@ -80,9 +85,11 @@ func main() {
 	if err != nil {
 		l.Fatal(err)
 	}
+	a := newAgent(c.key, c.images, newDocker(c.socket, c.bind, c.volume), l)
+	a.cacheDir = c.cacheDir
 	srv := &http.Server{
 		Addr:              c.listen,
-		Handler:           newAgent(c.key, c.images, newDocker(c.socket, c.bind, c.volume), l),
+		Handler:           a,
 		ReadHeaderTimeout: 5 * time.Second,
 		ErrorLog:          l,
 	}

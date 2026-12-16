@@ -218,6 +218,8 @@ Read [Deployment](../services/deployment.md).
 | `carmona.deployment.machines[n].country` | `CARMONA_DEPLOYMENT_MACHINES_0_COUNTRY` |  | Shown in the offer. At most 128 characters. |
 | `carmona.deployment.machines[n].place` | `CARMONA_DEPLOYMENT_MACHINES_0_PLACE` |  | Shown in the offer. At most 128 characters. |
 
+The agent on the machine reads its own environment, not this table: `AGENT_LISTEN`, `AGENT_KEY_FILE`, `AGENT_ALLOWED_IMAGES`, `AGENT_ENGINE_BIND`, `AGENT_CACHE_VOLUME`, `AGENT_DOCKER_SOCKET` and `AGENT_CACHE_DIR`. The last is the absolute path where the agent sees the model cache inside its container, `/cache` unless set. The [runbook](own-machine.md) says what each does, and its status answer is `{"version":"2",...,"download":true}`.
+
 The [catalog](../services/catalog.md) has no setting: its sources, caches and the spacing of its reads are constants.
 
 ## Variables of the compose stack
