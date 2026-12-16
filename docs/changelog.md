@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, a registered model carries the engine word, and the request fields follow it
+
+A registered model, its entry in the registry and a deployment's spec now carry an engine word, `vllm` or `basalt`, set by the platform and never by a customer; absent means `vllm`, and any other word is refused at registration and keeps a configured model from starting. `priority`, `cache_salt` and `continuous_usage_stats` go to a vLLM engine only; a basalt engine gets `stream_options` of `{"include_usage": true}` and nothing else of the three, while the thinking switch is sent to every engine. The engine's `timings` object is taken out of an answer like vLLM's `metrics`. See [model-service](services/model.md), [deployment-service](services/deployment.md), [inference-service](services/inference.md) and [tenancy](data/tenancy.md).
+
 ## 2026-12-16, the list of engine members that never reach a customer is complete
 
 The list was checked against the response classes of the pinned vLLM release and the newer one, and two members were missing: `ec_transfer_params`, which a plain answer of the pinned release carries as a top-level null, and `weight_versions`, which the newer release puts on a choice and on the last choice of a stream. Both are now taken out like the others, whatever they hold. `usage` and its details, `reasoning`, `tool_calls`, `refusal`, `stop_reason` and `logprobs` stay, and a member nobody has named still passes. A `chat_template_kwargs` that is not an object now answers `chat_template_kwargs must be an object.` and no longer the text about `enable_thinking`, and the 400 for `reasoning_effort` `none` with `enable_thinking` `true` has its text on the pages. See the [API reference](api/reference.md) and [Inference](services/inference.md).

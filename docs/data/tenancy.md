@@ -117,7 +117,7 @@ engine, its KV cache and the single database behind it.</figcaption>
    script refills and takes from all three atomically, with Valkey's own clock, so two organizations never
    share a budget and two replicas never multiply one.
 6. **`cache_salt` is set to the organization id** on the way to vLLM, so each tenant gets its own prefix cache
-   and cannot infer another's prompt by timing a request that shares its prefix.
+   and cannot infer another's prompt by timing a request that shares its prefix. A basalt engine serves one deployment for one organization and gets no salt.
 7. **What is shared stays shared**: one PostgreSQL database with eight schemas, one Valkey, and one engine replica whose
    KV cache holds both tenants' conversations at once (a model may have several replicas; each has its own cache).
 
@@ -184,8 +184,8 @@ That is a large win for a customer sending the same system prompt repeatedly —
 request that hits the cache returns its first token measurably sooner. Without a salt, tenant B could learn
 whether tenant A had recently sent a given prefix, one request at a time.
 
-`ChatRequest.upstream()` sets `cache_salt` to `caller.organizationId()` for every model, next to the
-tier's `priority`. Neither field is in the request's field allowlist, so a client cannot set either; both are
+`ChatRequest.upstream()` sets `cache_salt` to `caller.organizationId()` for every model on a vLLM engine, next to the
+tier's `priority`. A model on a basalt engine gets neither: one deployment serves one organization, so its prefix cache has nothing to partition. Neither field is in the request's field allowlist, so a client cannot set either; both are
 written into a fresh upstream object built from the allowlisted fields. The salt is the organization id, not a
 secret — it does not need to be one, because its job is to partition the cache, and the organization id is
 already the partition key the rest of the platform uses. What a customer does to hit its own cache is on

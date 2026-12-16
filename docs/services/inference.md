@@ -108,8 +108,8 @@ Exactly these fields are copied through: `messages`, `temperature`, `top_p`, `st
 A field that is not on the list is dropped, with exceptions that are refused instead with
 400 `unsupported_parameter`: a `response_format` whose `type` is not `text`, a `logprobs` that is not `false`,
 `top_logprobs`, `logit_bias`, and the refused cases of `chat_template_kwargs` (a member other than `enable_thinking`, a value that is not a boolean, or thinking switched off on a model with no switch; see [Reasoning level](#reasoning-level)). `user`, `metadata`, `top_k` and `min_p` are ignored without an error. The service
-sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in one case, below), and on every request `priority` and
-`cache_salt`. That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
+sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in one case, below), and, on every request to a vLLM engine, `priority` and
+`cache_salt` (an engine of another kind, basalt, gets neither). That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
 completions, cannot claim a larger output budget than the model allows, and cannot pass a vLLM extension, a
 `chat_template_kwargs` of its own or a user id through to the engine. The engine settings a client does steer are the
 reasoning level, only among the levels the model's entry lists, and the one boolean `enable_thinking`
@@ -125,9 +125,10 @@ prompt is long. Admission sets aside the number sent, or the cap when none is se
 Two settings are always the platform's, whatever the client asked:
 
 - **Usage is always requested from the engine.** `stream_options` is set to
-  `{"include_usage": true, "continuous_usage_stats": true}` on every streaming request. The client's own
+  `{"include_usage": true, "continuous_usage_stats": true}` on every streaming request to a vLLM engine, and to `{"include_usage": true}` for any
+  other engine (`continuous_usage_stats` is vLLM's own). The client's own
   `include_usage` flag decides only whether *the client* sees the usage block; billing's copy is not optional.
-- **`cache_salt` is the organization id.** Each tenant gets its own prefix cache, so one organization cannot
+- **`cache_salt` is the organization id** (vLLM only). Each tenant gets its own prefix cache, so one organization cannot
   time another's cached prompts — and since the field is not in the allowlist, a client cannot set it either.
   How a customer lays out a prompt to hit its own cache is on [Prompt caching](../inference/prompt-caching.md).
 
