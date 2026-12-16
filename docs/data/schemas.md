@@ -199,7 +199,7 @@ run, for one that no engine has connected to yet (no default, and no existing ro
 columns that are the operator's own references (`registry_id`, `provider_machine_id`) are kept and never answered.
 
 A deployment that a customer launched goes through more states than the operator's calls do,
-and `V2026.12.08.001__rental_pipeline.sql` makes room for it without changing a row that exists. The state `CHECK` (still `deployment_state_known`) now holds ten words: `requested`, `renting`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`,
+and `V2026.12.08.001__rental_pipeline.sql` makes room for it without changing a row that exists. The state `CHECK` (still `deployment_state_known`) now holds eleven words (`downloading` came with `V2026.12.16.001__downloading_state.sql`): `requested`, `renting`, `downloading`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`,
 `stopped` and `ended`. `wanted` (`live`, `stopped`, `ended` or `failed`) is what the job that drives a launched deployment is taking it
 to, and it is null for a deployment of the operator's calls, which that job never touches: the check `deployment_pipeline_state_is_managed`
 makes that a rule of the table, since the new states need a `wanted`. Next to it the row keeps `reason` (why it is not live, a fixed word of the

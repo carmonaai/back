@@ -105,7 +105,7 @@ A deployment is a model that an organization runs on a machine. Members read it.
 |---|---|
 | `id`, `organizationId`, `name` | `name` is what the paths use |
 | `modelId` | What callers send as `model`: `org-<organization id>/<name>`, and it never changes |
-| `state` | `requested`, `renting`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`, `stopped` or `ended`, since `stateSince`. A launch goes through the first five to `serving`. The operator's deployments are `serving`, `stopped` or `ended` |
+| `state` | `requested`, `renting`, `downloading`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`, `stopped` or `ended`, since `stateSince`. A launch goes through the first six to `serving`. The operator's deployments are `serving`, `stopped` or `ended` |
 | `stateReason`, `stateReasonText` | Why the deployment failed, was cancelled, ran out of credit, or was stopped or ended by the platform: a word and its fixed text, from the [table of reasons](#reasons). It stays after the landing. Null when there is none, and after a stop or end the customer asked for |
 | `createdAt` | When it was made |
 | `machines[]` | The machine of a launch, or the computers the operator declared, in that order: `provider`, `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `place`, `pricePerHourMicroBrl`. Any field but `provider` may be null. The price is 0 while the machine has none, null on the operator's |
@@ -261,6 +261,12 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | `operator_ended` | the platform ended this deployment |
 | `operator_stopped` | the platform stopped this deployment |
 | `no_credit` | the prepaid balance ran out |
+| `download_failed` | the model could not be downloaded |
+| `download_timeout` | the model took too long to download |
+| `model_access_denied` | the model needs access that the token does not give |
+| `machine_disk_full` | the machine has no room for the model |
+| `machine_memory_short` | the machine has too little memory for the model |
+| `machine_outdated` | the agent on the machine is too old for this launch |
 
 ## Requests of a deployment
 

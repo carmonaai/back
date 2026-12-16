@@ -78,14 +78,15 @@ A launch is a row that a job drives. `POST .../deployments/launch` checks the ca
 | State | The step does | Budget |
 |---|---|---|
 | `requested` | asks the machine's agent whether it answers, is free and allows the image | 2 min |
-| `renting` | sends the engine's recipe to the agent: image by digest, model, revision, context, slots, queue and key | 5 min |
-| `starting_engine` | waits while the agent pulls the image and starts the container | 10 min |
-| `loading_model` | waits for the engine's `/health`; the weights download here on a first run | 15 min |
+| `renting` | sends the download of the model's files to the agent | 5 min |
+| `downloading` | fetches the model's files onto the machine, with progress | 10 min plus the size at 10 MiB/s, at most 4 h |
+| `starting_engine` | sends the engine's recipe to the agent (image by digest, model, revision, context, slots, queue and key) and waits while the agent pulls the image and starts the container | 10 min |
+| `loading_model` | waits for the engine's `/health`; the engine starts from the files already on the machine | 15 min |
 | `checking` | four checks (health, models, one completion, metrics), three tries at most, then registers the engine with model-service | 3 min |
 | `serving` | reads the engine's `/health` every 30 seconds | none |
 | `stopping` | retires the registry entry, stops the engine, frees the machine | 12 min |
 
-A budget counts from the start of the state. Past one of the first five the deployment fails with the reason of that state (`machine_unreachable`, `renting_timeout`, `starting_timeout`, `loading_timeout` or `checking_timeout`). The budgets are settings of [configuration](../operations/configuration.md).
+A budget counts from the start of the state. Past one of the first six the deployment fails with the reason of that state (`machine_unreachable`, `renting_timeout`, `download_timeout`, `starting_timeout`, `loading_timeout` or `checking_timeout`). The budgets are settings of [configuration](../operations/configuration.md).
 
 **One way out.** Every exit goes through `stopping`, which lands in the state `wanted` names: `stopped` after a stop, `ended` after a cancel, an end or a closed organization, `failed` after a failure, with the reason kept on the row. The registry entry is retired first, so no request is routed to the engine. Then the engine is stopped and seen absent twice, and the machine is freed. The agent gives the engine its full 660 seconds to stop, except for a deployment that stopped before its checks passed: it never reached the registry, no request was routed to it, and its engine is stopped with a 10 second grace. A stop that cannot confirm the release, because the machine is off, lands after 12 minutes with the event `release_pending` and the hold still set. The releaser asks again every minute, and `resume` answers 409 `release_pending` meanwhile. A machine that never answers again is freed by one statement of the runbook.
 
@@ -95,7 +96,7 @@ A budget counts from the start of the state. Past one of the first five the depl
 
 ### Events
 
-Each move of state and a few notes write a row of `deployment_event`, which `GET .../events` lists in order. The codes are `requested`, `renting`, `engine_starting`, `model_loading`, `checking`, `live`, `stopping`, `resumed`, `stopped`, `ended`, `failed`, `end_requested`, `engine_log`, `retire_failed`, `release_pending`, `released` and `orphan_stopped`. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, masked, 500 characters at most.
+Each move of state and a few notes write a row of `deployment_event`, which `GET .../events` lists in order. The codes are `requested`, `renting`, `model_downloading`, `engine_starting`, `model_loading`, `checking`, `live`, `stopping`, `resumed`, `stopped`, `ended`, `failed`, `end_requested`, `engine_log`, `retire_failed`, `release_pending`, `released` and `orphan_stopped`. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, masked, 500 characters at most.
 
 ## The calls
 
@@ -119,7 +120,7 @@ which `Role.managesDeployments()` says (else 403 `manager_required`), and a laun
 `code`: no handler reads a message from an exception, so nothing from the database, the JSON mapper, a provider or the registry's address can reach a
 response. A field the records do not have is a 400, not read with a default.
 
-A deployment answers the fields of the [API reference](../api/reference-usage.md#deployments): the ten states, the reason a deployment is not live, the machines with their price, what its engines
+A deployment answers the fields of the [API reference](../api/reference-usage.md#deployments): the eleven states, the reason a deployment is not live, the machines with their price, what its engines
 loaded, `declaredModel` and, for a launch, its `spec`. `declaredModel` is the Hugging Face repository the operator stated when it made the deployment, or null: a connect that loads another
 repository leaves the two different, the loaded line being what runs. The create refuses a `declaredModel` that is not an `owner/name` of 200 characters at most, with the same
 `400 invalid_request` as a bad name. Never in it: the engine's address or key, the provider's own id of a machine, the registry's id of the entry.
