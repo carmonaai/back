@@ -111,8 +111,9 @@ A field that is not on the list is dropped, with four exceptions that are refuse
 sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in one case, below), and on every request `priority` and
 `cache_salt`. That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
 completions, cannot claim a larger output budget than the model allows, and cannot pass a vLLM extension, a
-`chat_template_kwargs` or a user id through to the engine. The one engine setting a client does steer is the
-reasoning level, and only among the levels the model's entry lists ([Reasoning level](#reasoning-level)).
+`chat_template_kwargs` of its own or a user id through to the engine. The engine settings a client does steer are the
+reasoning level, only among the levels the model's entry lists, and the one boolean `enable_thinking`
+([Reasoning level](#reasoning-level)).
 
 Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
 request's behalf. A model that also reads images is served as a text chat: its engine starts with
@@ -149,7 +150,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
 | 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes |
 | 400 | `unsupported_n` | `n` is present and not 1 |
-| 400 | `unsupported_parameter` | `response_format` other than text, `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` ([Reasoning level](#reasoning-level)) |
+| 400 | `unsupported_parameter` | `response_format` other than text, `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |
 | 400 | `invalid_messages` | `messages` missing, not an array, or empty |
 | 400 | `unsupported_content` | a content part that is not text |
 | 400 | `invalid_max_tokens` | `max_tokens` (or `max_completion_tokens`) outside 1 to the model's `max-output` |
@@ -174,8 +175,8 @@ wait is only in `retry-after-ms`. `engine_error` and `engine_rejected` carry non
 `reasoning_effort` is OpenAI's field for how long a model that thinks may think. What becomes of it is decided by
 the model's entry, never by the client:
 
-- **A model whose entry lists no `reasoning.efforts` takes no level.** The field is ignored and nothing of it
-  reaches the engine, exactly as before the levels were configurable: the upstream body of such a model is
+- **A model whose entry lists no `reasoning.efforts` takes no level.** The field is ignored, except the word `none`
+  (the switch, below), and no level reaches the engine, exactly as before the levels were configurable: the upstream body of such a model is
   byte-identical to what it was (`GoldenUpstreamBodyTest` pins it).
 - **A model that lists levels takes one of them.** A listed string is the level. An unlisted one, or a value that is
   not a string, is `400 invalid_reasoning_effort` with the text `reasoning_effort must be one of low, high, max.`
@@ -190,8 +191,9 @@ the model's entry, never by the client:
 - **A client can switch thinking off,** in either of two spellings that are one ask: `reasoning_effort: "none"` (OpenAI's
   word) and `chat_template_kwargs: {"enable_thinking": false}` (what a Qwen3 client sends). The engine receives exactly
   `chat_template_kwargs: {"enable_thinking": false}`, merged with the level's keyword when the entry has one, and never
-  the field `reasoning_effort` for it: the boolean is the one spelling every template that has a switch reads, whatever the
-  engine's version. A model that lists `none` as a level keeps it as a level. `enable_thinking: true` is accepted and
+  the field `reasoning_effort` for the word `none`: the boolean is the one spelling every template that has a switch reads,
+  whatever the engine's version. A model that lists levels, has no `template-kwarg` and has the switch still gets its
+  default level as `reasoning_effort`, beside `enable_thinking` false. A model that lists `none` as a level keeps it as a level. `enable_thinking: true` is accepted and
   sent when the model has the switch, and accepted and not sent when it has none, since it asks for what the model does
   anyway.
 - **The entry says whether the model has the switch**, with `reasoning.enable-thinking: true` (it needs no `efforts`).
