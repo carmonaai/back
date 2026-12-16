@@ -83,7 +83,9 @@ started with (`--served-model-name`). `ownerOrganizationId` is the organization 
 an owned model's namespace is exactly `org-<owner uuid>` and a public one never starts with `org-`, so the two cannot meet. `apiKey`
 is the bearer token the engine expects: 16 to 256 printable ASCII characters, no space. `spec` carries `contextWindow` and `maxOutput`
 (at most `carmona.model.max-context-window`), 1 to 16 `replicas` (`url`, `slots`, `queue`, `kvTokens`) and, all optional, `reasoning`,
-`tiers`, the three timeouts and `prefill`, with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). A
+`tiers`, the three timeouts and `prefill`, with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). `reasoning`
+holds `efforts`, `defaultEffort`, `templateKwarg` and `enableThinking`, the last a boolean that says the model has a thinking switch
+([Reasoning level](inference.md#reasoning-level)); it stands without `efforts`. A
 registered model has no roles and no control-token patterns: it runs on the global ones.
 
 A replica that names no `slots` or `queue` is stored with 1 and 0, and the answer shows it. These are placeholders so that an

@@ -51,6 +51,7 @@ The most a body may be is not a setting. It is the larger of two numbers, times 
 | `queue` | none | Places that may wait at one replica. `0` is allowed. Required. |
 | `kv-tokens` | none | The replica's KV cache in tokens. The engine's own `vllm:cache_config_info` wins when it exposes one. |
 | `reasoning.efforts`, `.default`, `.template-kwarg` | none | The levels a client may ask for with `reasoning_effort`. |
+| `reasoning.enable-thinking` | unset (false) | `true` when the model has a thinking switch: a client may then turn thinking off. Needs no `efforts`. |
 | `tiers` | none | This model's own limits per tier, replacing the global ones for this model. An entry states all four limits. |
 | `ttft-timeout`, `idle-timeout`, `response-timeout` | the global ones | The model's own timeouts. `response-timeout` may not exceed the global one. |
 | `prefill.ms-per-token`, `prefill.ceiling` | the global ones | The model's own prefill allowance. |

@@ -149,7 +149,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
 | 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes |
 | 400 | `unsupported_n` | `n` is present and not 1 |
-| 400 | `unsupported_parameter` | `response_format` other than text, `logprobs`, `top_logprobs` or `logit_bias` |
+| 400 | `unsupported_parameter` | `response_format` other than text, `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` ([Reasoning level](#reasoning-level)) |
 | 400 | `invalid_messages` | `messages` missing, not an array, or empty |
 | 400 | `unsupported_content` | a content part that is not text |
 | 400 | `invalid_max_tokens` | `max_tokens` (or `max_completion_tokens`) outside 1 to the model's `max-output` |
@@ -183,9 +183,26 @@ the model's entry, never by the client:
   `null` is no level.
 - **The level reaches the engine as the field `reasoning_effort`**, or, when the entry sets `reasoning.template-kwarg`,
   as `chat_template_kwargs.<that name>`, for a chat template that reads its level from a keyword argument. A client's
-  own `chat_template_kwargs` never gets through, either way.
+  own `chat_template_kwargs` never gets through, either way, except the one boolean described next.
 - **A client that names no level gets the entry's `reasoning.default`,** if it has one. None is shipped: the right
   default is found by measuring the model. Without a default nothing is sent and the engine's own default applies.
+
+- **A client can switch thinking off,** in either of two spellings that are one ask: `reasoning_effort: "none"` (OpenAI's
+  word) and `chat_template_kwargs: {"enable_thinking": false}` (what a Qwen3 client sends). The engine receives exactly
+  `chat_template_kwargs: {"enable_thinking": false}`, merged with the level's keyword when the entry has one, and never
+  the field `reasoning_effort` for it: the boolean is the one spelling every template that has a switch reads, whatever the
+  engine's version. A model that lists `none` as a level keeps it as a level. `enable_thinking: true` is accepted and
+  sent when the model has the switch, and accepted and not sent when it has none, since it asks for what the model does
+  anyway.
+- **The entry says whether the model has the switch**, with `reasoning.enable-thinking: true` (it needs no `efforts`).
+  Set it for a model whose chat template reads `enable_thinking`, or whose engine runs no reasoning parser. Unset is
+  false: asking such a model for no thinking is `400 unsupported_parameter` with `This model has no thinking switch.`,
+  because a switch the template ignores would leave the model thinking. Any other
+  member of `chat_template_kwargs` is `400 unsupported_parameter` (`chat_template_kwargs accepts only enable_thinking.`),
+  as is a value that is not a JSON boolean (`chat_template_kwargs.enable_thinking must be true or false.`): a template
+  member changes the prompt, so it is refused and not dropped. A JSON `null` or an empty object is not sent. With thinking
+  off the model answers with no reasoning tokens, so `completion_tokens` is smaller; `max_tokens` and admission are
+  unchanged.
 
 The levels are words, so each is 1 to 32 characters of `a-z`, `0-9` and `_`, none twice, because they reach an error
 text and the engine's body. `GET /v1/models` shows a model's levels as `reasoning_efforts`, in the order its entry
