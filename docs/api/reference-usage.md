@@ -160,8 +160,11 @@ Owner or admin. The header `Idempotency-Key` is required: 1 to 64 printable char
 | `contextTokens` | 256 up to the ceiling of the stack (131072 unless the operator changed it). Left out, the service calculates the context the machine can hold for the model |
 | `slots` | Requests run at once, 1 to 64. Left out, the service calculates it, from 1 to 4 |
 | `queue` | Requests held waiting, 0 to 64, 2 when left out. `slots` plus `queue` is at most 64 |
+| `huggingFaceToken` | The Hugging Face token of the owner, for a model that is gated: `hf_` and 20 to 200 letters or digits. A blank string is no token. The service reads the model with it, and it is never in an answer, a log line or the idempotency hash |
+| `file` | One `.gguf` file of the repository: a name or a path of 204 characters or less that ends in `.gguf`, with no `..` segment and no `//`. Kept in `spec.file`, and part of the idempotency hash when sent |
+| `preset` | The name of a preset: lower-case letters, digits and hyphens, 1 to 64 characters, from a letter or a digit. Kept in `spec.preset`, and part of the idempotency hash when sent |
 
-A field the table does not name, such as a schedule, an idle time, a replica count or a precision, is a 400.
+A field the table does not name, such as a schedule, an idle time, a replica count, a precision, an engine or an image, is a 400. A token, a file or a preset that does not have the shape above is a 400 `invalid_request`, and the answer never repeats it.
 
 ```bash
 curl -s -X POST "$G/organizations/$ORG/deployments/launch" \
@@ -172,7 +175,7 @@ curl -s -X POST "$G/organizations/$ORG/deployments/launch" \
 
 202: the deployment in the state `requested`, with `spec` filled and the header `Location: /organizations/{org}/deployments/{name}`. The same request again under the same key answers 200 with that header and the deployment as it is by then. Poll the deployment or its events until it is `serving` or `failed`.
 
-The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds) and refuses one that does not fit the machine. The rule counts 1.40 GiB for the engine itself, and reads the numbers of the model from the top of its `config.json` or from its `text_config` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
+The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds, with the token when one was sent) and refuses one that does not fit the machine. A launch the facts check refuses (422, `model_gated` or `model_access_denied`) leaves no row, so its key stays free and the same key can be sent again with a token. The token is not part of what a key stands for: the same key with another token, or none, answers the first row, so a changed token needs a new key. The rule counts 1.40 GiB for the engine itself, and reads the numbers of the model from the top of its `config.json` or from its `text_config` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
 
 ### GET /organizations/{org}/deployments/{name}/events
 
