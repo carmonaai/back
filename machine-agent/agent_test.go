@@ -58,8 +58,8 @@ func loadGolden(t *testing.T) golden {
 
 func TestGoldenRecipesAreAccepted(t *testing.T) {
 	g := loadGolden(t)
-	if len(g.Recipes) < 4 {
-		t.Fatalf("the golden file must hold recipes A, R, T and V, it holds %d", len(g.Recipes))
+	if len(g.Recipes) < 5 {
+		t.Fatalf("the golden file must hold recipes A, R, T, V and Q, it holds %d", len(g.Recipes))
 	}
 	for _, r := range g.Recipes {
 		got := validate([]string{g.Image}, request{Image: g.Image, Args: r.Args, Env: map[string]string{"VLLM_API_KEY": g.EngineKey}})
@@ -227,6 +227,29 @@ func TestLanguageModelOnlyWithAValueIsRefused(t *testing.T) {
 	}
 	if got := goodValidate(goodWith("--language-model-only", "--language-model-only")); got == nil || got.flag != "--language-model-only" {
 		t.Errorf("a repeated flag: got %+v", got)
+	}
+}
+
+// --reasoning-parser takes one value and only one is known: qwen3. A new parser is a new word here and in the recipe's map.
+func TestReasoningParserTakesOnlyQwen3(t *testing.T) {
+	if got := goodValidate(goodWith("--reasoning-parser", "qwen3")); got != nil {
+		t.Errorf("refused: %+v", *got)
+	}
+	if got := goodValidate(goodWith("--enable-auto-tool-choice", "--tool-call-parser", "hermes", "--reasoning-parser", "qwen3", "--tensor-parallel-size", "2")); got != nil {
+		t.Errorf("refused beside the tool and tensor flags: %+v", *got)
+	}
+	for _, args := range [][]string{
+		goodWith("--reasoning-parser", "deepseek_r1"),
+		goodWith("--reasoning-parser", "QWEN3"),
+		goodWith("--reasoning-parser"),                                         // no value
+		goodWith("--reasoning-parser", "--language-model-only"),                // the next token is a flag
+		goodWith("--reasoning-parser", "qwen3", "--reasoning-parser", "qwen3"), // repeated
+		goodWith("--reasoning-parser=qwen3"),                                   // the --flag=value form is named by the flag alone
+	} {
+		got := goodValidate(args)
+		if got == nil || got.status != 422 || got.code != "argument_not_allowed" || got.flag != "--reasoning-parser" {
+			t.Errorf("%v: got %+v, want 422 argument_not_allowed --reasoning-parser", args[len(goodArgs()):], got)
+		}
 	}
 }
 

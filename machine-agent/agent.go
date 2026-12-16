@@ -90,6 +90,7 @@ var flags = map[string]rule{
 	"--gpu-memory-utilization":       {memory},
 	"--scheduling-policy":            {exactly("priority")},
 	"--tool-call-parser":             {exactly("hermes")}, // a new parser is a new row here and in the recipe's map
+	"--reasoning-parser":             {oneOf("qwen3")},    // only for a model whose template thinks; a new parser is a new word here and in the recipe's map
 	"--tensor-parallel-size":         {between(2, 8)},
 	"--enable-prompt-tokens-details": {},
 	"--enable-per-request-metrics":   {},
