@@ -256,6 +256,41 @@ func TestACancelDuringTheDeletionStopsAfterTheCurrentFolder(t *testing.T) {
 	}
 }
 
+func TestAFailingFreeReadingIsAnIoError(t *testing.T) {
+	boom := errors.New("no reading")
+	t.Run("before any deletion", func(t *testing.T) {
+		s := newSpace(t)
+		old := s.model("aa/old", 1000, time.Now().Add(-72*time.Hour))
+		s.a.free = func(string) (uint64, error) { return 0, boom }
+		if e := s.room(context.Background(), 0, 1000); codeIs(e) != "io_error" {
+			t.Fatalf("room: %s, want io_error", codeIs(e))
+		}
+		if !exists(old) || s.rec.needBytes != 0 || s.rec.freeBytes != 0 {
+			t.Errorf("old model present %v, needBytes %d, freeBytes %d; want present, 0, 0", exists(old), s.rec.needBytes, s.rec.freeBytes)
+		}
+	})
+	t.Run("after a deletion", func(t *testing.T) {
+		s := newSpace(t)
+		now := time.Now()
+		first := s.model("aa/first", 1000, now.Add(-72*time.Hour))
+		second := s.model("bb/second", 1000, now.Add(-48*time.Hour))
+		s.base = want(1000) - 1500 // together they fit, one is not enough
+		reads, inner := 0, s.a.free
+		s.a.free = func(dir string) (uint64, error) { // the second reading is the one after the first deletion
+			if reads++; reads == 2 {
+				return 0, boom
+			}
+			return inner(dir)
+		}
+		if e := s.room(context.Background(), 0, 1000); codeIs(e) != "io_error" {
+			t.Fatalf("room: %s, want io_error", codeIs(e))
+		}
+		if exists(first) || !exists(second) || s.rec.needBytes != 0 || s.rec.freeBytes != 0 {
+			t.Errorf("first present %v, second present %v, needBytes %d, freeBytes %d; want gone, present, 0, 0", exists(first), exists(second), s.rec.needBytes, s.rec.freeBytes)
+		}
+	})
+}
+
 func TestMemoryShortFailsBeforeAnyRequest(t *testing.T) {
 	d := newDL(t, threeFiles(), "model.safetensors")
 	d.a.mem = func() (uint64, error) { return 1 << 30, nil }
