@@ -67,6 +67,7 @@ KEY_FILE=$HOME/.carmona/agent_key
 
 ```bash
 ENGINE_IMAGE=<the image: line of docker/compose.gpu.yaml, with its @sha256 digest>
+BASALT_IMAGE=<the basalt image with its @sha256 digest, see "An engine image of basalt" below>
 
 docker run -d --name carmona-machine-agent --restart unless-stopped \
   -p 192.0.2.10:7870:7870 \
@@ -75,7 +76,7 @@ docker run -d --name carmona-machine-agent --restart unless-stopped \
   -v carmona-hf-cache:/cache \
   -e AGENT_LISTEN=0.0.0.0:7870 \
   -e AGENT_ENGINE_BIND=192.0.2.10 \
-  -e AGENT_ALLOWED_IMAGES="$ENGINE_IMAGE" \
+  -e AGENT_ALLOWED_IMAGES="$ENGINE_IMAGE,basalt=$BASALT_IMAGE" \
   --group-add "$(getent group docker | cut -d: -f3)" \
   --cap-drop ALL --cap-add DAC_READ_SEARCH --user 0:0 --read-only --security-opt no-new-privileges \
   "$AGENT_IMAGE"
@@ -89,10 +90,10 @@ What each line does:
 - `-v carmona-hf-cache:/cache` is the cache that the agent downloads models into and that the engines read from. The name must equal `AGENT_CACHE_VOLUME` if you change that setting.
 - `AGENT_CACHE_DIR` is where the agent sees that volume inside its own container. It is `/cache` unless you set it, and must be an absolute path, so the run line does not set it.
 - `--user 0:0` with `--cap-add DAC_READ_SEARCH`: the volume belongs to root, and root without that capability cannot read a key file of mode `0400` that belongs to another user. No chown and no `sudo`. `--cap-drop ALL` stays, so this is the one capability the agent holds.
-- `AGENT_ALLOWED_IMAGES` is the one engine image the agent will start, written with its digest. It must be the same image as the setting `carmona.deployment.engine.image` of the stack, which defaults to the line of `docker/compose.gpu.yaml`.
+- `AGENT_ALLOWED_IMAGES` is the list of engine images the agent will start, separated by commas, each written with its digest and each at most once. An entry is `kind=reference`, where the kind is `vllm` or `basalt`; a bare entry is vLLM. The agent reads the kind from the image, never from a request: it picks the flags the agent accepts for that engine and the command it gives the container. A machine that serves only vLLM leaves the basalt entry out. The image of a kind must be the same image as the stack's setting for it: `carmona.deployment.engine.image` for vLLM, which defaults to the line of `docker/compose.gpu.yaml`, and `carmona.deployment.engine.images.basalt` for basalt. An entry with another kind, a reference twice, or no digest stops the agent at start, and the message names the variable and never its value. **Update the agent before the backend**: an agent built before the kinds does not know the prefix.
 - The Docker socket is root on this machine. [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) says what limits the agent and what whoever holds `agent_key` can still do. Keep `--cap-drop ALL`, `--read-only` and `--security-opt no-new-privileges` where your machine allows them. They have not been tried on every kind of machine.
 
-**An engine image of basalt.** Besides vLLM, the platform builds its own public image of the basalt engine, `ghcr.io/carmonaai/engine-basalt`, with the workflow [`engine-image-basalt`](ci.md#the-engine-image-basalt-workflow). It is named like the agent's: by its digest from the summary of the latest run, never by a tag, and an entry that names it takes the form `basalt=<reference>`. Verify it the same way, from any computer with `gh`, before it is allowed on a machine:
+**An engine image of basalt.** Besides vLLM, the platform builds its own public image of the basalt engine, `ghcr.io/carmonaai/engine-basalt`, with the workflow [`engine-image-basalt`](ci.md#the-engine-image-basalt-workflow). It is named like the agent's: by its digest from the summary of the latest run, never by a tag, and an entry that names it takes the form `basalt=<reference>`; write the prefix every time, because a bare entry is vLLM. Verify it the same way, from any computer with `gh`, before it is allowed on a machine:
 
 ```bash
 gh attestation verify oci://ghcr.io/carmonaai/engine-basalt@sha256:<digest> \
@@ -100,7 +101,7 @@ gh attestation verify oci://ghcr.io/carmonaai/engine-basalt@sha256:<digest> \
   --signer-workflow carmonaai/back/.github/workflows/engine-image-basalt.yaml
 ```
 
-The package is public once an owner of the organization has made it so, and a pull that answers `denied` means it is not yet. The image holds no model and no secret.
+The package is public once an owner of the organization has made it so, and a pull that answers `denied` means it is not yet. The image holds no model and no secret. The agent downloads the model files with the download routes below, then starts the image with a command it builds itself: the path of the model file inside the cache is made from the repository, the revision and a file name of the request, never a path from the request, and the container gets the engine key and no Hugging Face token.
 
 **6. Check it** from the computer that runs the stack, so that you test the link too. The first call sends the key through a file on standard input, so that it never appears on a command line:
 
