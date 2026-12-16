@@ -234,7 +234,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `model_facts_incomplete` | the configuration of the model does not say enough to size it |
 | 422 | `context_too_large` | the context is larger than the model supports |
 | 422 | `model_does_not_fit` | the model does not fit the machine at this context |
-| 422 | `model_not_runnable` | the model is not one the engine can run, for example a format made for another runtime or a draft model |
+| 422 | `model_not_runnable` | the model is not one the engine can run, for example a format made for another runtime, a draft model, a task that is not chat, or a model that reads images and has no chat template |
 | 422 | `model_architecture_unsupported` | the architecture of the model is not supported by the engine versions the platform runs |
 | 422 | `model_access_denied` | the model needs access that the token does not give |
 | 503 | `model_facts_unavailable` | the model information could not be read now, try again later |

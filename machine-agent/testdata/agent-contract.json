@@ -16,6 +16,11 @@
       "name": "golden-t-two-gpus",
       "input": {"repository":"example-org/example-model","revision":"0123456789abcdef0123456789abcdef01234567","servedName":"org-00000000-0000-4000-8000-000000000000/example-two","contextTokens":8192,"slots":8,"queue":4,"memoryFraction":0.9,"kvCacheDtype":"fp8","gpuCount":2,"toolParser":null},
       "args": ["example-org/example-model","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-two","--host","0.0.0.0","--port","8000","--max-model-len","8192","--max-num-seqs","8","--max-num-queued-reqs","12","--shutdown-timeout","600","--kv-cache-dtype","fp8","--gpu-memory-utilization","0.90","--scheduling-policy","priority","--enable-prompt-tokens-details","--enable-per-request-metrics","--tensor-parallel-size","2"]
+    },
+    {
+      "name": "golden-v-vision",
+      "input": {"repository":"Qwen/Qwen3-VL-2B-Instruct","revision":"89644892e4d85e24eaac8bacfd4f463576704203","servedName":"org-00000000-0000-4000-8000-000000000000/example-vision","contextTokens":8192,"slots":1,"queue":2,"memoryFraction":0.78,"kvCacheDtype":"fp8","gpuCount":1,"toolParser":null,"languageModelOnly":true},
+      "args": ["Qwen/Qwen3-VL-2B-Instruct","--revision","89644892e4d85e24eaac8bacfd4f463576704203","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-vision","--host","0.0.0.0","--port","8000","--max-model-len","8192","--max-num-seqs","1","--max-num-queued-reqs","3","--shutdown-timeout","600","--kv-cache-dtype","fp8","--gpu-memory-utilization","0.78","--scheduling-policy","priority","--enable-prompt-tokens-details","--enable-per-request-metrics","--language-model-only"]
     }
   ],
   "refusals": [
