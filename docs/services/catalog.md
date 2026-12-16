@@ -4,7 +4,7 @@
 
 The catalog is what a customer can look at before a launch: the machines that can be offered and the models that exist. It is public information read from the sites that publish it, and nothing of it is stored.
 
-It is a package of [deployment-service](deployment.md) with no table of its own ([ADR 0014](../decisions/0014-the-catalog-is-a-package-of-deployment-service.md)). Five calls (four `GET`s and one `POST`) reach it through the gateway ([routes](gateway.md#the-route-table)), with a console token only: an API key is a 401.
+It is a package of [deployment-service](deployment.md) with no table of its own ([ADR 0014](../decisions/0014-the-catalog-is-a-package-of-deployment-service.md)). Six calls (five `GET`s and one `POST`) reach it through the gateway ([routes](gateway.md#the-route-table)), with a console token only: an API key is a 401.
 
 | Call | Caller | Answers |
 |---|---|---|
@@ -13,6 +13,7 @@ It is a package of [deployment-service](deployment.md) with no table of its own 
 | `GET /catalog/models/lookup` | any signed-in account | one model, with the facts a launch reads |
 | `POST /organizations/{org}/catalog/models/check` | a member of the organization | one model read with the customer's own Hugging Face token: the facts of a gated model ([below](#check-with-a-token)) |
 | `GET /organizations/{org}/catalog/models/smaller` | a member of the organization | up to five smaller versions of a model ([below](#smaller-versions)) |
+| `GET /organizations/{org}/catalog/presets` | a member of the organization | the three presets of the platform, which can start and the numbers of their sources ([below](#presets)) |
 
 ## The reads
 
@@ -23,6 +24,7 @@ It is a package of [deployment-service](deployment.md) with no table of its own 
 | lookup | `id` (`owner/name`, each part 1 to 96 characters of letters, digits, `_`, `.` and `-`) and `revision` |
 | check | the body `{"id", "revision", "huggingFaceToken"}`: `id` and `revision` as the lookup's (`revision` may be left out), `huggingFaceToken` is `hf_` and 20 to 200 letters and digits |
 | smaller | `id` and `revision` as the lookup's; `offer`, optional, the id of one of the organization's own machines (`own:...`: a market offer is a 400) |
+| presets | none |
 
 A call with no `id-account` is a bare 401. A value out of range or a rule broken is a 400 `invalid_request`, answered before anything outside is asked, so a caller who is not a member of the organization still reads the 400. Then the membership: a stranger, or an organization nobody knows, gets organization-service's own 404 with its text and no code (the offers, the check and the smaller versions; the list and the lookup need an account and no membership). The check and the smaller versions ask for the membership first, so a stranger reads the 404 whatever the body or the query says, and a token is never looked at for a caller who is not a member. The model reads, the check and the smaller versions answer a bare 503 when Hugging Face gave no usable answer (a list page: to its first request; a check: a hub that answers 429 too) or no place of the bulkhead came free within 5 seconds. The offers answer a 503 only when organization-service or the database fails: a price site that is down, or a Hugging Face that does not answer for the model asked, never fails them, and the state of each source says so. A model that cannot be launched is a 200 with its refusal word. The gateway waits 20 seconds.
 
@@ -108,6 +110,18 @@ With `offer`, the id of one of the organization's own machines, a version stays 
 
 A read starts no further Hugging Face request after 12 seconds from its start (`REFILL_BUDGET`), so a page can hold fewer than five rows because time ran out, and it is kept like any other for 10 minutes per model, revision and offer. A page cut short by a hub that fails on a version after at least one was kept is returned and not kept.
 
+## Presets
+
+`GET /organizations/{org}/catalog/presets` answers `{"items": [...]}`: always three presets, in the order of one checked-in file of the service (`engine/presets.json`). A preset is a model, the machine it runs on and the engine, the settings and the pack that the platform fixed for it, with the numbers that a source measured. The ids are `qwen4-35b-a3b-rtx5090` (tier `small`, state `available`), `glm-5-3-flash-4xb200` (`medium`) and `kimi-k3-1-pro-gb300` (`large`); the last two are `soon`: they are shown and never started. The membership comes first, as for the offers (a stranger reads the 404, no account is a bare 401).
+
+Every preset has `id`, `tier`, `state` (`available` or `soon`), `startable`, `startableReason`, `model` (`repository`, `revision`, `name`), `gpu` (`name`, `count`), `engine`, `settings` (`contextTokens`, `slots`, `maxRunning`), `pack` (`repository`, `revision`, `file`, `bytes`, `sha256`), `numbers` and `offerIds`. On a `soon` preset `model.revision`, `settings` and `pack` are null. The GPU's id in the catalog table, the KV type and the PLE choice of the engine stay on the server.
+
+- **Startable.** `offerIds` are the organization's own machines that are available now and have the preset's card and as many of them (a 2-card machine is not listed for a 1-card preset, and a market offer never is). `startable` is true when the preset is `available` and the list is not empty; else `startableReason` is `soon` for a `soon` preset and `no_machine_with_this_gpu` for the others. A preset is never started on another card: a launch on one is refused (below).
+- **Test engine.** With `carmona.deployment.engine.basalt-mock` on (the service refuses it outside the profiles `test` and `walk`), the card does not matter: every available own machine is listed for the `available` preset and `startable` is true.
+- **Numbers.** Each one is what its source measured, never ours: `label` (`per_user_one_request` or `throughput_16_requests`), `value` (a text: a range is "410 a 500"), `unit` (`tok/s`), `source` (`name`, `url`, `date` or null) and `note`, a code word for how it was measured: `other_pack` (with another pack of the model and another build of the engine), `idle_test_lower` (the same source measured lower in an idle test) or `engine_author` (measured by the author of the engine). A client has the words for them. No preset carries a `tested` label: the context of 16384 tokens and the 16 slots of the available one are constants until our own measurement.
+
+A launch with `preset` ([Deployment](deployment.md#a-launch)) reads the pack from this file and nothing from the hub.
+
 ## Freshness and limits
 
 - **Price lists** are kept 30 minutes and the rate 12 hours. A source whose read failed is tried again after 5 minutes, and keeps its last good records meanwhile. The refresh is lazy: a read starts the refresh of each source that is due, on two threads of the catalog's own, one refresh for a source at a time, and never waits for it. The first read after a start holds only the own offers, and each source that is on has `state` `loading`. A client reads `sources[].state`; while one is `loading`, it reads again in a few seconds.
@@ -129,7 +143,7 @@ The catalog stores nothing, so it has no table and needs no service of its own; 
 
 ## Where to look
 
-- [CatalogResource.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/CatalogResource.java): the five calls and what each refuses.
+- [CatalogResource.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/CatalogResource.java): the six calls and what each refuses.
 - [CatalogCheckIn.java](https://github.com/carmonaai/back/blob/main/api/deployment/src/main/java/ai/carmona/deployment/CatalogCheckIn.java): the body of a check; its `toString` prints neither the token nor the model.
 - [CatalogOffers.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/CatalogOffers.java): the offers, the prices and the fit.
 - [CatalogSources.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/CatalogSources.java): the sources and their freshness.
