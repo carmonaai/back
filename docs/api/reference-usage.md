@@ -111,7 +111,7 @@ A deployment is a model that an organization runs on a machine. Members read it.
 | `machines[]` | The machine of a launch, or the computers the operator declared, in that order: `provider`, `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `place`, `pricePerHourMicroBrl`. Any field but `provider` may be null. The price is 0 while the machine has none, null on the operator's |
 | `loadedModels[]` | What its engines ran, newest first, at most 100: `repository` and `revision` on Hugging Face, `connectedAt`, and `stoppedAt` (null while it serves) |
 | `declaredModel` | The Hugging Face repository the operator declared when it made the deployment, or null. A deployment that never connected has no `loadedModels` line; a client shows `loadedModels[0].repository`, else this, else `modelId` |
-| `spec` | What the owner asked at launch: `repository`, `revision` (the pinned commit), `offerId`, `contextTokens`, `slots`, `queue`, `weightsBytes` and `country`. Null on the operator's |
+| `spec` | What the owner asked at launch, and what the service chose for what was left out: `repository`, `revision` (the pinned commit), `offerId`, `contextTokens`, `slots`, `queue`, `weightsBytes`, `country`, `engine`, `engineReason`, `settingsOrigin` (`tested` or `automatic`), `file` and `preset` (null when none). Null on the operator's |
 | `costSoFarMicroBrl` | What the deployment has cost since it went live, over all its runs, in micro-BRL: the part debited plus the served time not yet debited, the open run counted to now. Never below `debitedMicroBrl` |
 | `debitedMicroBrl` | What the balance has been debited for it. Equal to `costSoFarMicroBrl` once the meter has caught up, within one slice and one pass: the ledger can lag by that much |
 | `servedSeconds` | The time it has served, over all its runs, in whole seconds, the open run counted to now |
@@ -155,8 +155,8 @@ Owner or admin. The header `Idempotency-Key` is required: 1 to 64 printable char
 | `repository` | Required. A Hugging Face repository, `owner/name` |
 | `revision` | A branch, tag or commit. Left out or empty, the head of `main`. The deployment keeps the commit it resolved to |
 | `offerId` | Required. One `id` of the offers |
-| `contextTokens` | Required. 256 up to the ceiling of the stack (131072 unless the operator changed it) |
-| `slots` | Required. Requests run at once, 1 to 64 |
+| `contextTokens` | 256 up to the ceiling of the stack (131072 unless the operator changed it). Left out, the service calculates the context the machine can hold for the model |
+| `slots` | Requests run at once, 1 to 64. Left out, the service calculates it, from 1 to 4 |
 | `queue` | Requests held waiting, 0 to 64, 2 when left out. `slots` plus `queue` is at most 64 |
 
 A field the table does not name, such as a schedule, an idle time, a replica count or a precision, is a 400.
@@ -170,7 +170,7 @@ curl -s -X POST "$G/organizations/$ORG/deployments/launch" \
 
 202: the deployment in the state `requested`, with `spec` filled and the header `Location: /organizations/{org}/deployments/{name}`. The same request again under the same key answers 200 with that header and the deployment as it is by then. Poll the deployment or its events until it is `serving` or `failed`.
 
-The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds) and refuses one that does not fit the machine. The rule counts 1.40 GiB for the engine itself, and a `config.json` that keeps its numbers in a nested block is refused as `model_facts_incomplete` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
+The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds) and refuses one that does not fit the machine. The rule counts 1.40 GiB for the engine itself, and reads the numbers of the model from the top of its `config.json` or from its `text_config` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
 
 ### GET /organizations/{org}/deployments/{name}/events
 
@@ -229,6 +229,8 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `model_facts_incomplete` | the configuration of the model does not say enough to size it |
 | 422 | `context_too_large` | the context is larger than the model supports |
 | 422 | `model_does_not_fit` | the model does not fit the machine at this context |
+| 422 | `model_not_runnable` | the model is not one the engine can run, for example a format made for another runtime or a draft model |
+| 422 | `model_architecture_unsupported` | the architecture of the model is not supported by the engine versions the platform runs |
 | 503 | `model_facts_unavailable` | the model information could not be read now, try again later |
 | 503 | `billing_unavailable` | the balance could not be read |
 
