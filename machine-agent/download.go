@@ -531,8 +531,17 @@ func (h *hubClient) fetchAll(ctx context.Context, root string, j dlJob, p *progr
 
 	// Scan: a final blob of the right size is done; a part file counts what it holds. This is what makes a resumed
 	// download start above zero.
-	var pending []*remote
+	// Two paths with the same content have the same blob name (and the same part file): the first one fetches it, the
+	// others only get their link once it is there. Their bytes count as done at once, so total - done is what is left to fetch.
+	var pending, sharing []*remote
+	fetching := map[string]bool{}
 	for _, f := range rs {
+		if fetching[f.name] {
+			sharing = append(sharing, f)
+			p.done.Add(f.size)
+			continue
+		}
+		fetching[f.name] = true
 		blob := filepath.Join(dir, "blobs", f.name)
 		if fi, err := os.Stat(blob); err == nil {
 			if fi.Mode().IsRegular() && fi.Size() == f.size {
@@ -586,6 +595,12 @@ feed:
 	}
 	if ctx.Err() != nil {
 		return &dlError{"cancelled"}
+	}
+	for _, f := range sharing {
+		if err := linkTo(dir, j.rev, f); err != nil {
+			return &dlError{localCode(err)}
+		}
+		p.filesDone.Add(1)
 	}
 
 	if err := writeMarker(dir, j.rev, files); err != nil {

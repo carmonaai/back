@@ -382,6 +382,80 @@ func TestFinalBlobIsSkipped(t *testing.T) {
 	}
 }
 
+// Two paths with the same content have one blob name (lfs sha256 or git sha1): one fetch, and a link for each path.
+func TestFilesWithTheSameContentShareOneFetch(t *testing.T) {
+	for _, c := range []struct {
+		name, a, b string
+		lfs        bool
+		data       []byte
+	}{
+		{"lfs", "a.bin", "sub/b.bin", true, fill(30, 3_000_000)},
+		{"git sha1", "a.json", "sub/b.json", false, fill(31, 3_000_000)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			files := map[string][]byte{c.a: c.data, c.b: c.data, "c.json": []byte("{}\n")}
+			var lfs []string
+			name := gitOid(c.data)
+			if c.lfs {
+				lfs, name = []string{c.a, c.b}, sha256hex(c.data)
+			}
+			r := newRig(t, files, lfs...)
+			if err := r.fetch("", c.a, c.b, "c.json"); err != nil {
+				t.Fatal(err)
+			}
+			r.mustRead(r.blob(name), c.data)
+			for _, p := range []string{c.a, c.b} {
+				link := filepath.Join(r.dir(), "snapshots", testRev, filepath.FromSlash(p))
+				if got, err := os.Readlink(link); err != nil || !strings.HasSuffix(got, "blobs/"+name) {
+					t.Errorf("%s: link %q, %v", p, got, err)
+				}
+				r.mustRead(link, c.data) // each path has its own link, and it resolves to the bytes
+			}
+			var forTheBlob int
+			for _, h := range r.hub.seen("resolve") {
+				if h.path == c.a || h.path == c.b {
+					forTheBlob++
+				}
+			}
+			if forTheBlob != 1 || r.hub.count("resolve") != 2 {
+				t.Errorf("%d resolve requests for the shared blob and %d in all, want 1 and 2", forTheBlob, r.hub.count("resolve"))
+			}
+			want := int64(2*len(c.data) + 3)
+			if r.p.total.Load() != want || r.p.done.Load() != want || r.p.filesTotal.Load() != 3 || r.p.filesDone.Load() != 3 {
+				t.Errorf("total %d done %d files %d/%d, want %d and 3/3", r.p.total.Load(), r.p.done.Load(), r.p.filesDone.Load(), r.p.filesTotal.Load(), want)
+			}
+			if got, _ := os.ReadFile(filepath.Join(r.dir(), ".carmona-complete-"+testRev)); string(got) != c.a+"\nc.json\n"+c.b+"\n" {
+				t.Errorf("marker %q", got)
+			}
+			if left, _ := filepath.Glob(r.blob("*.incomplete")); len(left) != 0 {
+				t.Errorf("part files left: %v", left)
+			}
+		})
+	}
+	t.Run("the blob is already there", func(t *testing.T) {
+		data := fill(32, 50_000)
+		r := newRig(t, map[string][]byte{"a.bin": data, "b.bin": data}, "a.bin", "b.bin")
+		if err := os.MkdirAll(filepath.Join(r.dir(), "blobs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.blob(sha256hex(data)), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.fetch("", "a.bin", "b.bin"); err != nil {
+			t.Fatal(err)
+		}
+		if n := r.hub.count("resolve") + r.hub.count("cdn"); n != 0 {
+			t.Errorf("%d requests for a finished blob", n)
+		}
+		for _, p := range []string{"a.bin", "b.bin"} {
+			r.mustRead(filepath.Join(r.dir(), "snapshots", testRev, p), data)
+		}
+		if r.p.done.Load() != int64(2*len(data)) || r.p.filesDone.Load() != 2 {
+			t.Errorf("done %d files %d", r.p.done.Load(), r.p.filesDone.Load())
+		}
+	})
+}
+
 // ---- resume ----
 
 func TestFetchResumesFromTheIncompleteFile(t *testing.T) {
@@ -671,6 +745,73 @@ func TestWrongHashIsRetriedOnceThenChecksumMismatch(t *testing.T) {
 	}
 }
 
+// A hub that sends more than the tree says (here without end) must not fill the disk: the body is read up to one byte
+// past the rest, the file is refused as a wrong hash and fetched once more, and the part file never holds more than
+// size+1 bytes. The handler stays in step with the client: it sends a chunk, waits until the client has stored it, and
+// stops when the client leaves, so the part file's size is seen after every chunk.
+func TestABodyLongerThanTheTreeSizeIsCutOff(t *testing.T) {
+	const size = 100_000
+	data := fill(34, size)
+	for _, n := range []int{0, 40_000} {
+		t.Run(fmt.Sprintf("a part file of %d bytes", n), func(t *testing.T) {
+			r := newRig(t, map[string][]byte{"model.bin": data}, "model.bin")
+			inc := r.blob(sha256hex(data)) + ".incomplete"
+			if n > 0 {
+				r.part(data, n)
+			}
+			var tries atomic.Int32
+			var peak atomic.Int64 // the largest the part file was seen
+			chunk := bytes.Repeat([]byte{'x'}, 32<<10)
+			r.hub.onFile = func(w http.ResponseWriter, req *http.Request, stage, path string, d []byte) bool {
+				if stage != "cdn" {
+					return false
+				}
+				tries.Add(1)
+				from := startOf(req)
+				if from > 0 {
+					w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, size-1, size))
+					w.WriteHeader(http.StatusPartialContent)
+				}
+				for sent := 0; ; {
+					if _, err := w.Write(chunk); err != nil {
+						return true
+					}
+					w.(http.Flusher).Flush()
+					sent += len(chunk)
+					for give := time.After(2 * time.Second); ; {
+						fi, err := os.Stat(inc)
+						if err == nil {
+							peak.Store(max(peak.Load(), fi.Size()))
+						}
+						if peak.Load() > size+1 {
+							return true // too much on disk: end the answer, the assertion below tells
+						}
+						if err == nil && fi.Size() >= int64(from+sent) {
+							break // the client has stored the chunk: send the next
+						}
+						select {
+						case <-req.Context().Done():
+							return true
+						case <-give:
+							return true
+						case <-time.After(time.Millisecond):
+						}
+					}
+				}
+			}
+			if got := codeOf(t, r.fetch("", "model.bin")); got != "checksum_mismatch" || tries.Load() != 2 {
+				t.Errorf("code %s after %d tries, want checksum_mismatch after 2 (the first wrong hash is retried once)", got, tries.Load())
+			}
+			if p := peak.Load(); p == 0 || p > size+1 {
+				t.Errorf("the part file was seen at %d bytes, want between 1 and %d (the file's size plus one)", p, size+1)
+			}
+			if exists(inc) || exists(r.blob(sha256hex(data))) {
+				t.Error("a refused body must leave neither a part file nor a blob")
+			}
+		})
+	}
+}
+
 // ---- statuses ----
 
 func TestStatusesMapToCodes(t *testing.T) {
@@ -723,6 +864,65 @@ func TestStatusesMapToCodes(t *testing.T) {
 			t.Errorf("code %s, hits %d", got, len(r.hub.hits))
 		}
 	})
+}
+
+// The blob name comes from the hub's tree answer and goes into a file path and a link text. Anything but a lowercase hex
+// id of the right length for its kind (40 for git, 64 for lfs), or a size below zero, is refused before a request, and
+// nothing is made outside the model's folder.
+func TestATreeAnswerWithAnUnsafeBlobNameOrSizeIsRefused(t *testing.T) {
+	data := fill(33, 1000)
+	hex40, hex64 := gitOid(data), sha256hex(data)
+	for _, c := range []struct {
+		name, oid string
+		lfs, good bool
+		size      int
+	}{
+		{"a good git id (the control)", hex40, false, true, 1000},
+		{"a good lfs id (the control)", hex64, true, true, 1000},
+		{"a path", "../../x", false, false, 1000},
+		{"a path as long as a git id", "../../" + hex40[:34], false, false, 1000},
+		{"a path as long as an lfs id", "../../" + hex64[:58], true, false, 1000},
+		{"39 hex", hex40[:39], false, false, 1000},
+		{"41 hex", hex40 + "a", false, false, 1000},
+		{"63 hex on an lfs entry", hex64[:63], true, false, 1000},
+		{"65 hex on an lfs entry", hex64 + "a", true, false, 1000},
+		{"upper case", strings.Repeat("A", 40), false, false, 1000},
+		{"upper case on an lfs entry", strings.Repeat("A", 64), true, false, 1000},
+		{"a git length on an lfs entry", hex40, true, false, 1000},
+		{"an lfs length on a plain entry", hex64, false, false, 1000},
+		{"a negative size", hex40, false, false, -1},
+		{"a negative lfs size", hex64, true, false, -1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, map[string][]byte{"model.bin": data})
+			r.hub.onTree = func(w http.ResponseWriter, req *http.Request) bool {
+				row := map[string]any{"type": "file", "path": "model.bin", "size": c.size, "oid": c.oid}
+				if c.lfs {
+					row["oid"] = hex40
+					row["lfs"] = map[string]any{"oid": c.oid, "size": c.size}
+				}
+				json.NewEncoder(w).Encode([]any{row})
+				return true
+			}
+			err := r.fetch("", "model.bin")
+			if c.good {
+				if err != nil {
+					t.Fatalf("a good tree answer was refused: %v", err)
+				}
+				return
+			}
+			if got := codeOf(t, err); got != "network" || r.hub.count("resolve") != 0 {
+				t.Errorf("code %s, %d resolve requests, want network and none", got, r.hub.count("resolve"))
+			}
+			parent := filepath.Dir(r.root) // the test's own folder: nothing but root may be in it
+			filepath.Walk(parent, func(p string, _ os.FileInfo, _ error) error {
+				if in := p == parent || p == r.root || p == filepath.Join(r.root, "hub") || p == r.dir() || strings.HasPrefix(p, r.dir()+string(filepath.Separator)); !in {
+					t.Errorf("%s was made outside the model folder", p)
+				}
+				return nil
+			})
+		})
+	}
 }
 
 func TestTreeFollowsLinkNextAndChecksTheHost(t *testing.T) {
