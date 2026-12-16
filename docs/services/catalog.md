@@ -81,7 +81,7 @@ One class, `EngineChooser`, picks what a model runs on a machine: the engine, it
 
 ## Models
 
-A page of the list is 24 models (`PAGE_SIZE`) when the hub has them, and up to 71 after a refill. A row has the popularity fields of `CatalogModelOut` (`pipelineTag`, `downloads`, `likes`, `trendingScore`, `createdAt`, `gated`, `parameterCount`), `readsImages` and no `sha`, `status` or other fact field. A repository whose id holds `tiny-random`, `random-tiny` or `dummy` is dropped.
+A hub page is 48 rows (`HUB_LIMIT`), and a page of the list holds every row kept from it, so up to 48 when no row is hidden. Below 24 kept rows (`MIN_FILL`) the next hub page is read too, and 71 rows (23 kept, then one full hub page) is the most. A row has the popularity fields of `CatalogModelOut` (`pipelineTag`, `downloads`, `likes`, `trendingScore`, `createdAt`, `gated`, `parameterCount`), `readsImages` and no `sha`, `status` or other fact field. A repository whose id holds `tiny-random`, `random-tiny` or `dummy` is dropped.
 
 The list asks the hub only for models with safetensors weights (`filter=safetensors`), 48 to a request (`HUB_LIMIT`), and names no task: the hub cannot ask for two tasks at once, so one stream holds every task and the service keeps the rows whose `pipeline_tag` is `text-generation` or `image-text-to-text`. It hides every other row, and every row a machine could not serve: one with another `pipeline_tag` or none, one with code of its own (an `auto_map` in its config or in its tokenizer's), one made for MLX, a draft model, one whose first architecture is not in the list of the approved engine image, and one the hub sent no config for. A gated model stays in the list, with `gated` true.
 
