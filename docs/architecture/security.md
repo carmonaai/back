@@ -233,6 +233,29 @@ What this does not protect, in the order of the [ADR 0011](../decisions/0011-a-m
 - **The Docker socket is root on the machine**, and the agent holds it. The key, a port that only the private network reaches, the digest allow list, the closed flag table and the missing shell are what limit the agent.
 - **The network of the engine is open.** The engine container sits on Docker's default bridge network and can open connections to the machine's local network. A model repository cannot run code in the engine, but the network is not closed. The [runbook](../operations/own-machine.md#close-the-network-of-the-engine) names the two mitigations, and neither is applied for you.
 
+## The Hugging Face token of a gated model
+
+A model that is gated is read with the customer's own Hugging Face token. The launch takes it in its body (`huggingFaceToken`, see the
+[API reference](../api/reference-usage.md#deployments)) and it goes along one route only: the memory of the page, the request body, one
+column of the deployment's row (`hf_token_sealed`), the body of the download request to the machine agent (`hfToken`), and the memory of
+the agent.
+
+- **Sealed for that deployment only.** deployment-service seals it with AES-256-GCM (a fresh random IV for every seal, the deployment id as
+  associated data), under a key it derives from the `engine_key_seed` with a fixed label. A sealed value copied to another row does not open
+  there, and no new secret file exists. The seed is read at the first use, not at the start.
+- **Kept until the deployment ends.** The value stays through serving, a stop, a failure and a resume, because a resumed run downloads
+  again and needs it. It is cleared when the row lands in `ended`, and a check constraint of the table refuses an `ended` row that still holds one.
+- **Opened only to be sent.** The pipeline opens it for the download request and for nothing else. It is never an environment value, an
+  argument or a mount of the engine, and never part of the idempotency hash, an event, a log line, an error text, an address or an answer.
+  A detail that looks like a token is stored as `invalid`, and a line of an engine's log tail that holds one is masked with `***`.
+- **When it cannot be opened**, because the seed was changed after the launch, the run fails with the reason `model_access_denied` and the
+  customer launches again with the token. A different token always needs a new launch.
+
+**What this does not protect:** someone who holds both the database and the seed file, the token in clear in the memory of
+deployment-service and of the agent, and the token on the wire between the two, which is plain `http` over the private network (the first
+limit of [the engines the platform starts](#the-engines-the-platform-starts)). The tests look for a canary token in the row, the events,
+the answers and the log.
+
 ## Why it is like this
 
 - **Identity as a header, set once.** The alternative — every service verifying the JWT itself — needs the

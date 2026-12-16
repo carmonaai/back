@@ -78,14 +78,17 @@ A launch is a row that a job drives. `POST .../deployments/launch` checks the ca
 | State | The step does | Budget |
 |---|---|---|
 | `requested` | asks the machine's agent whether it answers, is free and allows the image | 2 min |
-| `renting` | sends the engine's recipe to the agent: image by digest, model, revision, context, slots, queue and key | 5 min |
-| `starting_engine` | waits while the agent pulls the image and starts the container | 10 min |
-| `loading_model` | waits for the engine's `/health`; the weights download here on a first run | 15 min |
+| `renting` | sends the download of the model's files to the agent | 5 min |
+| `downloading` | fetches the model's files onto the machine, with progress | 10 min plus the weights at 10 MiB/s, at most 4 h; and a stop after 5 min with no new byte |
+| `starting_engine` | sends the engine's recipe to the agent (image by digest, model, revision, context, slots, queue and key) and waits while the agent pulls the image and starts the container | 10 min |
+| `loading_model` | waits for the engine's `/health`; the engine starts from the files already on the machine | 15 min |
 | `checking` | four checks (health, models, one completion, metrics), three tries at most, then registers the engine with model-service | 3 min |
 | `serving` | reads the engine's `/health` every 30 seconds | none |
 | `stopping` | retires the registry entry, stops the engine, frees the machine | 12 min |
 
-A budget counts from the start of the state. Past one of the first five the deployment fails with the reason of that state (`machine_unreachable`, `renting_timeout`, `starting_timeout`, `loading_timeout` or `checking_timeout`). The budgets are settings of [configuration](../operations/configuration.md).
+A budget counts from the start of the state. Past one of the first six the deployment fails with the reason of that state (`machine_unreachable`, `renting_timeout`, `download_timeout`, `starting_timeout`, `loading_timeout` or `checking_timeout`). The budgets are settings of [configuration](../operations/configuration.md), and `Timeouts.budget` is the one place that works them out: the pipeline ends a row by it and the answer shows the same figure as `stateLimitSeconds`. The budget of `downloading` follows the size of the model: 10 minutes plus the weights from the spec divided by 10 MiB/s (whole seconds), at most 4 hours. A model of 4 GiB gets 16 min 49 s, one of 106 GiB gets 3 h 10 min 54 s, and one of 400 GiB gets the 4 hours. The speed is a guess from one cold start and is a setting, not a constant.
+
+**The download.** `downloading` asks the agent every 5 seconds how far the files are. The row keeps the bytes done, the total, the speed the agent reports and the time of the last progress, and writes them without an event; they are cleared when the row leaves the state. A poll counts as progress when a byte arrived, or when the agent is only checking files (it also checks the start of a part file again, and then no byte arrives). A download with no progress for 5 minutes fails `download_timeout` before the agent is asked, so an agent that does not answer for that long ends the row the same way; before the first progress the stall counts from the start of the state. The part files stay, and a resume continues them with a fresh budget. An agent that restarted has forgotten the download: the pipeline sends the same request again and the agent goes on from its part files, so the progress starts above zero. A model that is already complete on the machine is answered as done at once, with no call to Hugging Face. When the agent says the download failed, its one word becomes the reason: `model_access_denied` when Hugging Face refused the token, `machine_disk_full`, `machine_memory_short`, and `download_failed` for every other word. An agent too old to fetch files fails the row in `requested` with `machine_outdated`. A cancel, a stop or a failure here enters `stopping` at its first step, which also cancels the download; the part files stay on the machine, and nothing is billed, because a run is billed only from `live`. The words are in the [API reference](../api/reference-usage.md#deployments).
 
 **One way out.** Every exit goes through `stopping`, which lands in the state `wanted` names: `stopped` after a stop, `ended` after a cancel, an end or a closed organization, `failed` after a failure, with the reason kept on the row. The registry entry is retired first, so no request is routed to the engine. Then the engine is stopped and seen absent twice, and the machine is freed. The agent gives the engine its full 660 seconds to stop, except for a deployment that stopped before its checks passed: it never reached the registry, no request was routed to it, and its engine is stopped with a 10 second grace. A stop that cannot confirm the release, because the machine is off, lands after 12 minutes with the event `release_pending` and the hold still set. The releaser asks again every minute, and `resume` answers 409 `release_pending` meanwhile. A machine that never answers again is freed by one statement of the runbook.
 
@@ -95,7 +98,7 @@ A budget counts from the start of the state. Past one of the first five the depl
 
 ### Events
 
-Each move of state and a few notes write a row of `deployment_event`, which `GET .../events` lists in order. The codes are `requested`, `renting`, `engine_starting`, `model_loading`, `checking`, `live`, `stopping`, `resumed`, `stopped`, `ended`, `failed`, `end_requested`, `engine_log`, `retire_failed`, `release_pending`, `released` and `orphan_stopped`. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, masked, 500 characters at most.
+Each move of state and a few notes write a row of `deployment_event`, which `GET .../events` lists in order. The codes are `requested`, `renting`, `model_downloading`, `engine_starting`, `model_loading`, `checking`, `live`, `stopping`, `resumed`, `stopped`, `ended`, `failed`, `end_requested`, `engine_log`, `retire_failed`, `release_pending`, `released` and `orphan_stopped`. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, masked, 500 characters at most.
 
 ## The calls
 
@@ -119,7 +122,7 @@ which `Role.managesDeployments()` says (else 403 `manager_required`), and a laun
 `code`: no handler reads a message from an exception, so nothing from the database, the JSON mapper, a provider or the registry's address can reach a
 response. A field the records do not have is a 400, not read with a default.
 
-A deployment answers the fields of the [API reference](../api/reference-usage.md#deployments): the ten states, the reason a deployment is not live, the machines with their price, what its engines
+A deployment answers the fields of the [API reference](../api/reference-usage.md#deployments): the eleven states, the reason a deployment is not live, the machines with their price, what its engines
 loaded, `declaredModel` and, for a launch, its `spec`. `declaredModel` is the Hugging Face repository the operator stated when it made the deployment, or null: a connect that loads another
 repository leaves the two different, the loaded line being what runs. The create refuses a `declaredModel` that is not an `owner/name` of 200 characters at most, with the same
 `400 invalid_request` as a bad name. Never in it: the engine's address or key, the provider's own id of a machine, the registry's id of the entry.
@@ -170,11 +173,11 @@ record always finds its deployment. **Pulled, not pushed**, as model-service's s
 
 The agent on the machine also fetches model files: `PUT`, `GET` and `DELETE /v1/download/{id}`, on the one slot it shares with the engine. The token of a gated model is in the body of the `PUT`, inside the private link, and the agent keeps it in memory only. A model that is complete in the agent's cache starts its engine offline. The routes and their answers are in the [runbook](../operations/own-machine.md#the-download-routes), the reasons in [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
 
-Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `V2026.12.08.001`, `.002` and `V2026.12.09.001`:
+Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `V2026.12.08.001`, `.002`, `V2026.12.09.001` and `V2026.12.16.001`:
 
 | Table | Holds | Index |
 |---|---|---|
-| `deployment` | the name, the organization, the state and its start, the declared model, and for a launch where it goes (`wanted`), `reason`, `run`, `step`, `attempts`, `next_run_at`, `lease_until`, `spec`, `kv_tokens`, `idempotency_key` and `request_hash` | the name and the key are unique in the organization; `deployment_due` on `next_run_at` |
+| `deployment` | the name, the organization, the state and its start, the declared model, and for a launch where it goes (`wanted`), `reason`, `run`, `step`, `attempts`, `next_run_at`, `lease_until`, `spec`, `kv_tokens`, `idempotency_key`, `request_hash` and `hf_token_sealed` (the customer's token of a gated model, sealed for this row and null once it is `ended`; no answer shows it) | the name and the key are unique in the organization; `deployment_due` on `next_run_at` |
 | `machine` | the machines of a deployment, in order, with the price and `held` | `machine_one_hold`: one row holds one machine |
 | `loaded_model` | one line for each connect: repository, revision, `connected_at`, `stopped_at` and, for the meter, `price_per_hour_micro_brl`, `slice_ms` and `billed_until` (null with no meter) and `billed_micro_brl` (never null), under five checks named in the migration | `(deployment_id, connected_at DESC)`, and a unique index that allows one open line for each deployment; the meter's columns have no index of their own |
 | `deployment_event` | one row for each move and note: `seq`, `happened_at`, `run`, `state`, `code`, `detail` | `(deployment_id, seq)` |

@@ -21,7 +21,7 @@ A customer launches a model on a machine with one call. What follows takes minut
 Chosen: the pipeline is part of deployment-service, and the deployment row is its queue. This amends ADR 0006, which keeps its text and carries two lines that name the change.
 
 - **One step per claim.** A scheduled job takes one due row at a time (`next_run_at`, `lease_until` and `FOR UPDATE SKIP LOCKED`), runs one step of the row's state outside any transaction, and ends it with one compare-and-set `UPDATE` on `(id, state, run, step, wanted)`. The event row is written in the same transaction. A step that finds the row changed writes nothing, so a late writer after a restart, a lease takeover or a customer's verb is harmless.
-- **Ten states:** `requested`, `renting`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`, `stopped` and `ended`. `serving` stays the word for live because it is the word the API says today.
+- **Eleven states:** `requested`, `renting`, `downloading`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`, `stopped` and `ended`. `serving` stays the word for live because it is the word the API says today.
 - **One cleanup path.** `stopping` retires the registry entry, stops the engine and releases the machine, then lands in the state that `wanted` names. A failure, a cancel, a stop, an end and a closed organization all use it, so two cleanups never race each other on one machine.
 - **A verb only changes the row.** A customer's `cancel`, `stop`, `resume` or `end` writes the row and an event and answers 202. The pipeline is the only code that touches a machine or the registry, so a verb is fast, can be repeated and never waits for a machine.
 - **The hold.** A machine row holds its machine for one deployment at a time: `machine.held` and a unique partial index. The pipeline frees the hold, retries every minute and never gives up by itself. Freeing a hold while an engine may still run would be a lie.
@@ -35,7 +35,7 @@ The record builds no billing. The machine row keeps the price of the offer, and 
 
 ### What changes in ADR 0006
 
-ADR 0006 said that deployment-service passes the engine's address and key on and keeps none, and that a deployment is `serving`, `stopped` or `ended`. Both stay true for the operator's connect. For a deployment the platform launches, there are ten states, and the service reads the engine's address from its own configuration and derives the key each time it needs it. It stores neither in its database. model-service stays the only place that keeps a key, sealed.
+ADR 0006 said that deployment-service passes the engine's address and key on and keeps none, and that a deployment is `serving`, `stopped` or `ended`. Both stay true for the operator's connect. For a deployment the platform launches, there are eleven states, and the service reads the engine's address from its own configuration and derives the key each time it needs it. It stores neither in its database. model-service stays the only place that keeps a key, sealed.
 
 ### Consequences
 

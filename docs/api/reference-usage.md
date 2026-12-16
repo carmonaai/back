@@ -105,7 +105,7 @@ A deployment is a model that an organization runs on a machine. Members read it.
 |---|---|
 | `id`, `organizationId`, `name` | `name` is what the paths use |
 | `modelId` | What callers send as `model`: `org-<organization id>/<name>`, and it never changes |
-| `state` | `requested`, `renting`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`, `stopped` or `ended`, since `stateSince`. A launch goes through the first five to `serving`. The operator's deployments are `serving`, `stopped` or `ended` |
+| `state` | `requested`, `renting`, `downloading`, `starting_engine`, `loading_model`, `checking`, `serving`, `stopping`, `failed`, `stopped` or `ended`, since `stateSince`. A launch goes through the first six to `serving`. The operator's deployments are `serving`, `stopped` or `ended` |
 | `stateReason`, `stateReasonText` | Why the deployment failed, was cancelled, ran out of credit, or was stopped or ended by the platform: a word and its fixed text, from the [table of reasons](#reasons). It stays after the landing. Null when there is none, and after a stop or end the customer asked for |
 | `createdAt` | When it was made |
 | `machines[]` | The machine of a launch, or the computers the operator declared, in that order: `provider`, `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `place`, `pricePerHourMicroBrl`. Any field but `provider` may be null. The price is 0 while the machine has none, null on the operator's |
@@ -115,8 +115,10 @@ A deployment is a model that an organization runs on a machine. Members read it.
 | `costSoFarMicroBrl` | What the deployment has cost since it went live, over all its runs, in micro-BRL: the part debited plus the served time not yet debited, the open run counted to now. Never below `debitedMicroBrl` |
 | `debitedMicroBrl` | What the balance has been debited for it. Equal to `costSoFarMicroBrl` once the meter has caught up, within one slice and one pass: the ledger can lag by that much |
 | `servedSeconds` | The time it has served, over all its runs, in whole seconds, the open run counted to now |
+| `download` | The progress of the model's download, only while `state` is `downloading`, else null: `doneBytes`, `totalBytes` (the sum of the files the machine was told to fetch) and `bytesPerSecond` (null until a speed is measured, never 0). The time left is the client's to work out |
+| `stateLimitSeconds` | How long the state the deployment is in may last, in whole seconds: the budget of [the state](../services/deployment.md#a-launch), which for `downloading` follows the size of the model. Null for `serving`, for the landed states, on the operator's deployments and in the first answer of a launch (the 202); a replay and every read carry it |
 
-The three fields after `spec` are null for a deployment the operator made and 0 for a launched one that never went live. On a machine with a price of 0 the seconds count and both amounts stay 0. There is no figure for a month and no breakdown by run. How the meter debits is in [Deployment service](../services/deployment.md#what-a-deployment-costs).
+The three cost fields (`costSoFarMicroBrl`, `debitedMicroBrl` and `servedSeconds`) are null for a deployment the operator made and 0 for a launched one that never went live. On a machine with a price of 0 the seconds count and both amounts stay 0. There is no figure for a month and no breakdown by run. How the meter debits is in [Deployment service](../services/deployment.md#what-a-deployment-costs).
 
 The engine's address and key never appear, and neither does a machine's address.
 
@@ -158,8 +160,11 @@ Owner or admin. The header `Idempotency-Key` is required: 1 to 64 printable char
 | `contextTokens` | 256 up to the ceiling of the stack (131072 unless the operator changed it). Left out, the service calculates the context the machine can hold for the model |
 | `slots` | Requests run at once, 1 to 64. Left out, the service calculates it, from 1 to 4 |
 | `queue` | Requests held waiting, 0 to 64, 2 when left out. `slots` plus `queue` is at most 64 |
+| `huggingFaceToken` | The Hugging Face token of the owner, for a model that is gated: `hf_` and 20 to 200 letters or digits. A blank string is no token. The service reads the model with it, keeps it sealed in the deployment's row until the deployment ends and sends it to the machine only to download the files ([how it is kept](../architecture/security.md#the-hugging-face-token-of-a-gated-model)). It is never in an answer, an event, a log line or the idempotency hash |
+| `file` | One `.gguf` file of the repository: a name or a path of 204 characters or less that ends in `.gguf`, with no `..` segment and no `//`. Kept in `spec.file`, and part of the idempotency hash when sent |
+| `preset` | The name of a preset: lower-case letters, digits and hyphens, 1 to 64 characters, from a letter or a digit. Kept in `spec.preset`, and part of the idempotency hash when sent |
 
-A field the table does not name, such as a schedule, an idle time, a replica count or a precision, is a 400.
+A field the table does not name, such as a schedule, an idle time, a replica count, a precision, an engine or an image, is a 400. A token, a file or a preset that does not have the shape above is a 400 `invalid_request`, and the answer never repeats it.
 
 ```bash
 curl -s -X POST "$G/organizations/$ORG/deployments/launch" \
@@ -170,7 +175,7 @@ curl -s -X POST "$G/organizations/$ORG/deployments/launch" \
 
 202: the deployment in the state `requested`, with `spec` filled and the header `Location: /organizations/{org}/deployments/{name}`. The same request again under the same key answers 200 with that header and the deployment as it is by then. Poll the deployment or its events until it is `serving` or `failed`.
 
-The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds) and refuses one that does not fit the machine. The rule counts 1.40 GiB for the engine itself, and reads the numbers of the model from the top of its `config.json` or from its `text_config` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
+The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds, with the token when one was sent) and refuses one that does not fit the machine. A launch the facts check refuses (422, `model_gated` or `model_access_denied`) leaves no row, so its key stays free and the same key can be sent again with a token. The token is not part of what a key stands for: the same key with another token, or none, answers the first row, so a changed token needs a new key. The rule counts 1.40 GiB for the engine itself, and reads the numbers of the model from the top of its `config.json` or from its `text_config` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
 
 ### GET /organizations/{org}/deployments/{name}/events
 
@@ -262,6 +267,12 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | `operator_ended` | the platform ended this deployment |
 | `operator_stopped` | the platform stopped this deployment |
 | `no_credit` | the prepaid balance ran out |
+| `download_failed` | the model could not be downloaded |
+| `download_timeout` | the model took too long to download |
+| `model_access_denied` | the model needs access that the token does not give |
+| `machine_disk_full` | the machine has no room for the model |
+| `machine_memory_short` | the machine has too little memory for the model |
+| `machine_outdated` | the agent on the machine is too old for this launch |
 
 ## Requests of a deployment
 
