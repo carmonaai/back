@@ -203,7 +203,7 @@ the model's entry, never by the client:
   member of `chat_template_kwargs` is `400 unsupported_parameter` (`chat_template_kwargs accepts only enable_thinking.`),
   as is a value that is not a JSON boolean (`chat_template_kwargs.enable_thinking must be true or false.`): a template
   member changes the prompt, so it is refused and not dropped. A JSON `null` or an empty object is not sent. With thinking
-  off the model answers with no reasoning tokens, so `completion_tokens` is smaller; `max_tokens` and admission are
+  off the model is expected to answer with no reasoning tokens, so `completion_tokens` is smaller; `max_tokens` and admission are
   unchanged.
 
 The levels are words, so each is 1 to 32 characters of `a-z`, `0-9` and `_`, none twice, because they reach an error

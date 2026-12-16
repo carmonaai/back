@@ -155,7 +155,7 @@ value is chosen by the client and written by the service: the reasoning level of
 checked against that list and sent as `reasoning_effort` (or under the entry's `chat_template_kwargs` name); for any
 other model a level is ignored and nothing of it is sent. A second value is one boolean, `enable_thinking`, from
 `chat_template_kwargs.enable_thinking` or from `reasoning_effort` `none`: the service writes it itself, and only when
-the model has the switch (otherwise `none` is a 400, not ignored). Nothing else of `chat_template_kwargs` gets through.
+the model has the switch (otherwise `none` is a 400, not ignored); on a model that lists `none` as a level, `none` is that level and no boolean is written. Nothing else of `chat_template_kwargs` gets through.
 
 **The pool is a decision about failure, not about performance.** Reactor Netty's default provider queues a
 request for a connection for 45 seconds; on a saturated engine that turns a slow answer into a stalled
