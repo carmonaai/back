@@ -1,0 +1,151 @@
+package main
+
+// Room on the machine before the first byte of a download: the memory the model asks for, the disk it will fill and, when the
+// disk is short, the deletion of whole old models, the one unused for the longest first. A model is "used" when its download
+// reached DONE or an engine was created for it: both write the stamp .carmona-used in its folder.
+//
+// What may reach a log: counts and codes. Never a repository name (the name of a model folder is one), a path or a size per model.
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	diskMargin = 1 << 30         // room for the engine's own files and its compile cache; a guess, measured live in MS-16
+	usedStamp  = ".carmona-used" // an empty file in a model's folder; its mtime is the last download or engine start of the model
+)
+
+// modelFolderRe is a folder of the cache that holds a model: models--org--name. Nothing else in the cache is ever removed.
+var modelFolderRe = regexp.MustCompile(`^models--[^/]+--[^/]+$`)
+
+// parseMeminfo is the MemAvailable line of /proc/meminfo (kB), in bytes.
+func parseMeminfo(text string) (uint64, error) {
+	for _, line := range strings.Split(text, "\n") {
+		if f := strings.Fields(line); len(f) == 3 && f[0] == "MemAvailable:" && f[2] == "kB" {
+			if kb, err := strconv.ParseUint(f[1], 10, 64); err == nil {
+				return kb * 1024, nil
+			}
+		}
+	}
+	return 0, errors.New("no MemAvailable line")
+}
+
+// touchUsed stamps the model of repo as used now. A repository with no folder in the cache gets no stamp, and a stamp that
+// cannot be written changes nothing but the order of the deletion (the folder's own time stands in for it).
+func (a *Agent) touchUsed(repo string) {
+	p := filepath.Join(a.cacheDir, "hub", modelDir(repo), usedStamp)
+	now := time.Now()
+	if os.Chtimes(p, now, now) != nil {
+		os.WriteFile(p, nil, 0o644)
+	}
+}
+
+type oldModel struct {
+	dir  string
+	size int64 // bytes of its blobs
+	used time.Time
+}
+
+// oldModels lists the model folders of the cache except skip, the one unused for the longest first: by the stamp's time, by the
+// folder's own time when it has no stamp. A link or a file with such a name is not a folder and is left alone.
+func (a *Agent) oldModels(skip string) []oldModel {
+	hub := filepath.Join(a.cacheDir, "hub")
+	rows, _ := os.ReadDir(hub)
+	var out []oldModel
+	for _, e := range rows {
+		if !e.IsDir() || !modelFolderRe.MatchString(e.Name()) || e.Name() == skip {
+			continue
+		}
+		m := oldModel{dir: filepath.Join(hub, e.Name())}
+		if fi, err := os.Stat(filepath.Join(m.dir, usedStamp)); err == nil {
+			m.used = fi.ModTime()
+		} else if fi, err := e.Info(); err == nil {
+			m.used = fi.ModTime()
+		}
+		filepath.WalkDir(filepath.Join(m.dir, "blobs"), func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() {
+				if fi, err := d.Info(); err == nil {
+					m.size += fi.Size()
+				}
+			}
+			return nil
+		})
+		out = append(out, m)
+	}
+	slices.SortFunc(out, func(x, y oldModel) int { return cmp.Or(x.used.Compare(y.used), cmp.Compare(x.dir, y.dir)) })
+	return out
+}
+
+// room is the dlJob.check of one download: it is given the bytes still to fetch and answers nil, or the error that ends the
+// download before any byte moves, with needBytes and freeBytes of the record set for disk_short and memory_short. memory is
+// the memory the backend said the model needs (0: no number, no check).
+//
+// The disk must hold what is still to fetch plus diskMargin. When it does not, whole old models are deleted, oldest first,
+// until it does; but only if all of them together could make it fit, so a download that cannot fit deletes nothing.
+// A model of the download itself is never a candidate (an engine cannot exist during a download: the machine has one slot).
+func (a *Agent) room(ctx context.Context, rec *dlRecord, memory int64, say func(string, ...any)) func(int64) *dlError {
+	short := func(code string, need, free uint64) *dlError {
+		a.mu.Lock()
+		rec.needBytes, rec.freeBytes = int64(need), int64(free)
+		a.mu.Unlock()
+		return &dlError{code}
+	}
+	return func(need int64) *dlError {
+		if memory > 0 {
+			if have, err := a.mem(); err != nil { // an unknown memory does not block
+				say("memory unknown")
+			} else if have < uint64(memory) {
+				return short("memory_short", uint64(memory), have)
+			}
+		}
+		free, err := a.free(a.cacheDir)
+		if err != nil {
+			return &dlError{"io_error"}
+		}
+		goal := uint64(max(need, 0)) + diskMargin
+		if free >= goal {
+			return nil
+		}
+		old := a.oldModels(modelDir(rec.repo))
+		reach := free
+		for _, m := range old {
+			reach += uint64(m.size)
+		}
+		if reach < goal {
+			return short("disk_short", goal, free)
+		}
+		removed := 0
+		defer func() {
+			if removed > 0 {
+				say("removed %d old models", removed)
+			}
+		}()
+		for _, m := range old {
+			if ctx.Err() != nil { // a removal cannot be undone: a cancel stops after the folder in hand
+				return &dlError{"cancelled"}
+			}
+			if os.RemoveAll(m.dir) == nil {
+				removed++
+			} else {
+				say("remove failed: io_error") // the next one is tried
+			}
+			if free, err = a.free(a.cacheDir); err != nil {
+				return &dlError{"io_error"}
+			}
+			if free >= goal {
+				return nil
+			}
+		}
+		return short("disk_short", goal, free)
+	}
+}

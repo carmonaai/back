@@ -12,9 +12,11 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/machine
 FROM builder AS test
 RUN go vet ./... && go test -race -count=1 ./...
 
-# runtime: nothing but the binary. A numeric non-root user and no shell. The agent speaks to a unix socket and to its own
-# port only, so there is no CA bundle either. The user needs the host's docker group to open the socket (--group-add).
+# runtime: the binary and the CA bundle. A numeric non-root user and no shell. The agent speaks to a unix socket, to its own
+# port, and over HTTPS to the model hub, so the bundle of the builder image is copied in: without it every download
+# fails to verify the hub's certificate. The user needs the host's docker group to open the socket (--group-add).
 FROM scratch
 COPY --from=builder /out/machine-agent /machine-agent
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 USER 65532:65532
 ENTRYPOINT ["/machine-agent"]
