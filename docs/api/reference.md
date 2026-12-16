@@ -62,6 +62,7 @@ organization in the path; anyone else gets 404.
 | `GET /organizations/{org}/catalog/offers` | Member | 200 | [catalog](../services/catalog.md) |
 | `POST /organizations/{org}/catalog/models/check` | Member | 200 | [catalog](../services/catalog.md) |
 | `GET /organizations/{org}/catalog/models/smaller` | Member | 200 | [catalog](../services/catalog.md) |
+| `GET /organizations/{org}/catalog/presets` | Member | 200 | [catalog](../services/catalog.md#presets) |
 | `GET /organizations/{org}/deployments` | Member | 200 | [usage](reference-usage.md) |
 | `GET /organizations/{org}/deployments/{name}` | Member | 200 | [usage](reference-usage.md) |
 | `GET /organizations/{org}/offers` | Member | 200 | [usage](reference-usage.md) |

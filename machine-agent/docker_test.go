@@ -625,7 +625,7 @@ func TestConfigAcceptsGoodValuesAndHasNoEnginePort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.listen != "0.0.0.0:7870" || c.bind != "192.0.2.10" || c.key != strings.Repeat("k", 43) || !slices.Equal(c.images, []string{testImage}) {
+	if c.listen != "0.0.0.0:7870" || c.bind != "192.0.2.10" || c.key != strings.Repeat("k", 43) || !slices.Equal(c.entries, []string{testImage}) {
 		t.Errorf("config: %+v", c)
 	}
 	if c.volume != "carmona-hf-cache" || c.socket != "/var/run/docker.sock" {
@@ -663,8 +663,8 @@ func TestAllowedImagesMustEndInDigest(t *testing.T) {
 	}
 	second := name + ":v1@sha256:" + hex64
 	c, err := loadConfig(cfgEnv(t, map[string]string{"AGENT_ALLOWED_IMAGES": testImage + " , " + second}))
-	if err != nil || !slices.Equal(c.images, []string{testImage, second}) {
-		t.Errorf("two good entries: %v %v", c.images, err)
+	if err != nil || !slices.Equal(c.entries, []string{testImage, second}) {
+		t.Errorf("two good entries: %v %v", c.entries, err)
 	}
 }
 
