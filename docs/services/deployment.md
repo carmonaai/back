@@ -173,11 +173,11 @@ record always finds its deployment. **Pulled, not pushed**, as model-service's s
 
 The agent on the machine also fetches model files: `PUT`, `GET` and `DELETE /v1/download/{id}`, on the one slot it shares with the engine. The token of a gated model is in the body of the `PUT`, inside the private link, and the agent keeps it in memory only. A model that is complete in the agent's cache starts its engine offline. The routes and their answers are in the [runbook](../operations/own-machine.md#the-download-routes), the reasons in [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
 
-Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `V2026.12.08.001`, `.002` and `V2026.12.09.001`:
+Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `V2026.12.08.001`, `.002`, `V2026.12.09.001` and `V2026.12.16.001`:
 
 | Table | Holds | Index |
 |---|---|---|
-| `deployment` | the name, the organization, the state and its start, the declared model, and for a launch where it goes (`wanted`), `reason`, `run`, `step`, `attempts`, `next_run_at`, `lease_until`, `spec`, `kv_tokens`, `idempotency_key` and `request_hash` | the name and the key are unique in the organization; `deployment_due` on `next_run_at` |
+| `deployment` | the name, the organization, the state and its start, the declared model, and for a launch where it goes (`wanted`), `reason`, `run`, `step`, `attempts`, `next_run_at`, `lease_until`, `spec`, `kv_tokens`, `idempotency_key`, `request_hash` and `hf_token_sealed` (the customer's token of a gated model, sealed for this row and null once it is `ended`; no answer shows it) | the name and the key are unique in the organization; `deployment_due` on `next_run_at` |
 | `machine` | the machines of a deployment, in order, with the price and `held` | `machine_one_hold`: one row holds one machine |
 | `loaded_model` | one line for each connect: repository, revision, `connected_at`, `stopped_at` and, for the meter, `price_per_hour_micro_brl`, `slice_ms` and `billed_until` (null with no meter) and `billed_micro_brl` (never null), under five checks named in the migration | `(deployment_id, connected_at DESC)`, and a unique index that allows one open line for each deployment; the meter's columns have no index of their own |
 | `deployment_event` | one row for each move and note: `seq`, `happened_at`, `run`, `state`, `code`, `detail` | `(deployment_id, seq)` |
