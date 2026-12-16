@@ -16,7 +16,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci/split]
     paths-ignore:
       - docs/**
       - mkdocs.yml
