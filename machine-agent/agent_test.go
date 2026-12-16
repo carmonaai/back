@@ -25,6 +25,16 @@ import (
 const testImage = "vllm/vllm-openai:v0.30.0@sha256:8a69ffad015f138d7170c4ddc429e230a3bc1c1719f67e14324749df200a4b90"
 const testKey = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG" // 43 characters, like a derived engine key
 
+type goldenRefusal struct {
+	Name   string
+	Image  string
+	Args   []string
+	Env    map[string]string
+	Status int
+	Code   string
+	Flag   string
+}
+
 type golden struct {
 	Image     string
 	EngineKey string
@@ -32,14 +42,16 @@ type golden struct {
 		Name string
 		Args []string
 	}
-	Refusals []struct {
-		Name   string
-		Image  string
-		Args   []string
-		Env    map[string]string
-		Status int
-		Code   string
-		Flag   string
+	Refusals []goldenRefusal
+	Kinds    []struct {
+		Kind    string
+		Image   string
+		Recipes []struct {
+			Name string
+			Args []string
+			Cmd  []string
+		}
+		Refusals []goldenRefusal
 	}
 }
 
@@ -69,13 +81,10 @@ func TestGoldenRecipesAreAccepted(t *testing.T) {
 	}
 }
 
-func TestGoldenRefusalsAreRefusedWithTheirCode(t *testing.T) {
-	g := loadGolden(t)
-	if len(g.Refusals) < 9 {
-		t.Fatalf("the golden file must hold the nine refusals of PLAN 3.7, it holds %d", len(g.Refusals))
-	}
-	for _, r := range g.Refusals {
-		got := validate([]string{g.Image}, request{Image: r.Image, Args: r.Args, Env: r.Env})
+func checkRefusals(t *testing.T, allowed []string, rows []goldenRefusal) {
+	t.Helper()
+	for _, r := range rows {
+		got := validate(allowed, request{Image: r.Image, Args: r.Args, Env: r.Env})
 		if got == nil {
 			t.Errorf("%s: accepted", r.Name)
 			continue
@@ -83,6 +92,35 @@ func TestGoldenRefusalsAreRefusedWithTheirCode(t *testing.T) {
 		if got.status != r.Status || got.code != r.Code || got.flag != r.Flag {
 			t.Errorf("%s: got %d %s %q, want %d %s %q", r.Name, got.status, got.code, got.flag, r.Status, r.Code, r.Flag)
 		}
+	}
+}
+
+func TestGoldenRefusalsAreRefusedWithTheirCode(t *testing.T) {
+	g := loadGolden(t)
+	if len(g.Refusals) < 9 {
+		t.Fatalf("the golden file must hold the nine refusals of PLAN 3.7, it holds %d", len(g.Refusals))
+	}
+	checkRefusals(t, []string{g.Image}, g.Refusals)
+}
+
+// The kinds block: a recipe of a kind is accepted on that kind's image and becomes the command the file lists; a refusal
+// is refused with its code, with the vllm image and the kind's image both on the allow list.
+func TestGoldenKindsAreAcceptedAndRefused(t *testing.T) {
+	g := loadGolden(t)
+	if len(g.Kinds) != 1 || g.Kinds[0].Kind != "basalt" || len(g.Kinds[0].Recipes) != 2 || len(g.Kinds[0].Refusals) < 9 {
+		t.Fatalf("the golden file must hold the basalt kind with two recipes and nine refusals, it holds %+v", g.Kinds)
+	}
+	for _, k := range g.Kinds {
+		allowed := []string{g.Image, k.Kind + "=" + k.Image}
+		for _, r := range k.Recipes {
+			if got := validate(allowed, request{Image: k.Image, Args: r.Args, Env: map[string]string{keyEnv: g.EngineKey}}); got != nil {
+				t.Errorf("%s: refused: %+v", r.Name, *got)
+			}
+			if got := engineCmd(k.Kind, r.Args); !slices.Equal(got, r.Cmd) {
+				t.Errorf("%s: the command is %q, want %q", r.Name, got, r.Cmd)
+			}
+		}
+		checkRefusals(t, allowed, k.Refusals)
 	}
 }
 
