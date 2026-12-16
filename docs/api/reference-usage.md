@@ -223,7 +223,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `offer_unknown` | no machine is offered under this id |
 | 422 | `idempotency_conflict` | this idempotency key was used with another request |
 | 422 | `model_not_found` | the model repository was not found or is private |
-| 422 | `model_gated` | the model is gated, and gated models are not served yet |
+| 422 | `model_gated` | the model is gated, send the token of an account that has access |
 | 422 | `model_not_servable` | the model has no weights or no configuration that the engine can serve |
 | 422 | `model_needs_own_code` | the model needs code of its own, which the platform does not run |
 | 422 | `model_facts_incomplete` | the configuration of the model does not say enough to size it |
@@ -231,6 +231,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `model_does_not_fit` | the model does not fit the machine at this context |
 | 422 | `model_not_runnable` | the model is not one the engine can run, for example a format made for another runtime or a draft model |
 | 422 | `model_architecture_unsupported` | the architecture of the model is not supported by the engine versions the platform runs |
+| 422 | `model_access_denied` | the model needs access that the token does not give |
 | 503 | `model_facts_unavailable` | the model information could not be read now, try again later |
 | 503 | `billing_unavailable` | the balance could not be read |
 
