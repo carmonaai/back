@@ -35,7 +35,7 @@ The record builds no billing. The machine row keeps the price of the offer, and 
 
 ### What changes in ADR 0006
 
-ADR 0006 said that deployment-service passes the engine's address and key on and keeps none, and that a deployment is `serving`, `stopped` or `ended`. Both stay true for the operator's connect. For a deployment the platform launches, there are ten states, and the service reads the engine's address from its own configuration and derives the key each time it needs it. It stores neither in its database. model-service stays the only place that keeps a key, sealed.
+ADR 0006 said that deployment-service passes the engine's address and key on and keeps none, and that a deployment is `serving`, `stopped` or `ended`. Both stay true for the operator's connect. For a deployment the platform launches, there are eleven states, and the service reads the engine's address from its own configuration and derives the key each time it needs it. It stores neither in its database. model-service stays the only place that keeps a key, sealed.
 
 ### Consequences
 
