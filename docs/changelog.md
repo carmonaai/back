@@ -12,9 +12,25 @@ The metric names of an engine are one table per engine word in inference-service
 
 A registered model, its entry in the registry and a deployment's spec now carry an engine word, `vllm` or `basalt`, set by the platform and never by a customer; absent means `vllm`, and any other word is refused at registration and keeps a configured model from starting. `priority`, `cache_salt` and `continuous_usage_stats` go to a vLLM engine only; a basalt engine gets `stream_options` of `{"include_usage": true}` and nothing else of the three, while the thinking switch is sent to every engine. The engine's `timings` object is taken out of an answer like vLLM's `metrics`. See [model-service](services/model.md), [deployment-service](services/deployment.md), [inference-service](services/inference.md) and [tenancy](data/tenancy.md).
 
+## 2026-12-16, presets, and a launch by preset
+
+`GET /organizations/{org}/catalog/presets` answers the three presets of one checked-in file of the service: one that can start on a machine with its card (the others are shown as soon), each with the numbers its source measured and a code word for how. A launch with `preset` no longer needs a repository: it starts the pack of the preset on the basalt engine through the download step, or is refused with the new words `preset_unknown` and `preset_not_startable`. See [Catalog](services/catalog.md#presets), [Deployment](services/deployment.md#a-launch), [API reference](api/reference-usage.md) and [Known gaps](reference/gaps-ceilings.md).
+
+## 2026-12-16, the platform starts the basalt engine
+
+The machine agent now knows engine kinds: an entry of `AGENT_ALLOWED_IMAGES` is `kind=reference`, the kind comes from the image and never from a request, and a bare entry is vLLM. The deployment service builds the basalt request for a rental whose stored spec names that engine: the repository, the revision, the model file (or `--mock`), the alias, the context, the slots and, when given, the KV type and the PLE placement; a vLLM rental builds what it always did. Two settings are new: `carmona.deployment.engine.images` (one digest-pinned image per other kind) and `carmona.deployment.engine.basalt-mock`, which the service refuses to start with outside the profile `test` or `walk`. See [Run on an own machine](operations/own-machine.md), [Configuration](operations/configuration.md) and [the decision](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
+
+## 2026-12-16, a public image of the basalt engine
+
+The repository now builds a second engine image, `engine-basalt`, from the pinned basalt 0.8.0 release archive on the pinned CUDA 13.0.2 runtime image. Its entry point checks its arguments, keeps the key out of the process list and the log, and starts basalt; a test mode runs on the CPU. The workflow `engine-image-basalt` tests the entry point, smoke-tests the image before any push, then publishes and attests it like the agent's image. See [CI and shipping](operations/ci.md#the-engine-image-basalt-workflow) and [Run on an own machine](operations/own-machine.md).
+
 ## 2026-12-16, the list of engine members that never reach a customer is complete
 
 The list was checked against the response classes of the pinned vLLM release and the newer one, and two members were missing: `ec_transfer_params`, which a plain answer of the pinned release carries as a top-level null, and `weight_versions`, which the newer release puts on a choice and on the last choice of a stream. Both are now taken out like the others, whatever they hold. `usage` and its details, `reasoning`, `tool_calls`, `refusal`, `stop_reason` and `logprobs` stay, and a member nobody has named still passes. A `chat_template_kwargs` that is not an object now answers `chat_template_kwargs must be an object.` and no longer the text about `enable_thinking`, and the 400 for `reasoning_effort` `none` with `enable_thinking` `true` has its text on the pages. See the [API reference](api/reference.md) and [Inference](services/inference.md).
+
+## 2026-12-16, a model search waits for a free place
+
+A catalog read that finds both places of the Hugging Face bulkhead taken now waits for one for up to 5 seconds, where it was refused at once with a 503, so a customer who pauses twice while typing is served when the cold list before them ends. The hub still sees at most two requests at a time and the operations stay a second apart. At most eight reads wait at once (the service does not run on virtual threads), and a read that gets no place in time is the bare 503 as before, with one WARN line that names only the operation. The 12 seconds of a list now count from the moment it was entered, so the wait is part of them. The pages are [the catalog](services/catalog.md), [hardening](architecture/hardening.md) and [resilience](architecture/resilience.md).
 
 ## 2026-12-16, a customer can switch thinking off
 

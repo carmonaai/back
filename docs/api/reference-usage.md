@@ -162,7 +162,7 @@ Owner or admin. The header `Idempotency-Key` is required: 1 to 64 printable char
 | `queue` | Requests held waiting, 0 to 64, 2 when left out. `slots` plus `queue` is at most 64 |
 | `huggingFaceToken` | The Hugging Face token of the owner, for a model that is gated: `hf_` and 20 to 200 letters or digits. A blank string is no token. The service reads the model with it, keeps it sealed in the deployment's row until the deployment ends and sends it to the machine only to download the files ([how it is kept](../architecture/security.md#the-hugging-face-token-of-a-gated-model)). It is never in an answer, an event, a log line or the idempotency hash |
 | `file` | One `.gguf` file of the repository: a name or a path of 204 characters or less that ends in `.gguf`, with no `..` segment and no `//`. Kept in `spec.file`, and part of the idempotency hash when sent |
-| `preset` | The name of a preset: lower-case letters, digits and hyphens, 1 to 64 characters, from a letter or a digit. Kept in `spec.preset`, and part of the idempotency hash when sent |
+| `preset` | The name of a preset ([Catalog](../services/catalog.md#presets)): lower-case letters, digits and hyphens, 1 to 64 characters, from a letter or a digit. With it `repository` may be left out, and what is sent for the model, `revision`, `contextTokens`, `slots`, `file` and `huggingFaceToken` is ignored: the pack, the context, the slots and the engine are the preset's. Kept in `spec.preset`, and part of the idempotency hash when sent |
 
 A field the table does not name, such as a schedule, an idle time, a replica count, a precision, an engine or an image, is a 400. A token, a file or a preset that does not have the shape above is a 400 `invalid_request`, and the answer never repeats it.
 
@@ -237,6 +237,8 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `model_not_runnable` | the model is not one the engine can run, for example a format made for another runtime, a draft model, a task that is not chat, or a model that reads images and has no chat template |
 | 422 | `model_architecture_unsupported` | the architecture of the model is not supported by the engine versions the platform runs |
 | 422 | `model_access_denied` | the model needs access that the token does not give |
+| 422 | `preset_unknown` | the preset does not exist |
+| 422 | `preset_not_startable` | the preset cannot be started on this machine |
 | 503 | `model_facts_unavailable` | the model information could not be read now, try again later |
 | 503 | `billing_unavailable` | the balance could not be read |
 

@@ -1,7 +1,7 @@
 # CI and shipping
 
-Three GitHub Actions workflows live in `back`. `ci` proves the code, in six jobs: the cheap checks, the build and tests of every module in three slices, the whole stack with
-its smoke test, and the machine agent's tests. `docs` builds this site and publishes it. `agent-image` publishes the machine agent's image. This page says what each one does, step by step, what the
+Four GitHub Actions workflows live in `back`. `ci` proves the code, in six jobs: the cheap checks, the build and tests of every module in three slices, the whole stack with
+its smoke test, and the machine agent's tests. `docs` builds this site and publishes it. `agent-image` publishes the machine agent's image. `engine-image-basalt` publishes the image of the basalt engine. This page says what each one does, step by step, what the
 credentials and repository settings are, and the order in which repositories have to be merged. It describes the files as
 they are today; the files win if they disagree.
 
@@ -10,6 +10,7 @@ they are today; the files win if they disagree.
 | `ci` | `.github/workflows/ci.yaml` | every pull request, and every push to `main`, except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt` | runs the checks, builds and tests every module, starts the stack, runs `smoke.sh` and tests the machine agent |
 | `docs` | `.github/workflows/docs.yaml` | a push to `main` or a pull request that changes the docs, and a manual run | builds the site with `--strict` and checks it against the code; a push or a manual run deploys it to GitHub Pages, a pull request does not |
 | `agent-image` | `.github/workflows/agent-image.yaml` | a push to `main` that changes `machine-agent/**` or the workflow file, and a manual run on `main`; never a pull request | tests the machine agent, builds its image, pushes it to `ghcr.io` and attests it; [the runbook](own-machine.md#install-the-agent-on-the-machine) pulls it by digest |
+| `engine-image-basalt` | `.github/workflows/engine-image-basalt.yaml` | a push to `main` that changes `engine-images/basalt/**` or the workflow file, and a manual run on `main`; never a pull request | tests the entry point, builds the basalt engine image, runs it on the CPU in its test mode, and only then pushes it to `ghcr.io` and attests it; [the runbook](own-machine.md) verifies it |
 
 ## The `ci` workflow
 
@@ -191,6 +192,16 @@ change before you push it, install them and run the command CI runs, `mkdocs bui
 - **No third-party code.** Plain `docker` and two actions of GitHub's own, `actions/checkout` and `actions/attest-build-provenance`, each pinned by full commit SHA with its version in a comment, because the workflow can write packages.
 - **One repository setting.** The first push creates the package `machine-agent` private, and nothing in the file can change that. An owner of the organization makes it public once, on the package's settings page, so that a machine pulls with no login. Until then a pull answers `denied`.
 
+## The `engine-image-basalt` workflow
+
+`engine-image-basalt.yaml` publishes the image of the basalt engine (`engine-images/basalt/`), the second engine besides vLLM, on GitHub's container registry. The image holds no model and no secret: the machine agent downloads the model into a volume and passes the key in the environment, and the image's entry point turns both into a basalt command line. The workflow is a copy of `agent-image`, with the differences below.
+
+- **Triggers, permissions, concurrency.** The same as `agent-image`, for the paths `engine-images/basalt/**` and the workflow file: a push to `main`, a manual run that the job refuses off `main`, never a pull request, and one run at a time in the group `engine-image-basalt`.
+- **One job, `publish`,** with a 40-minute limit. In order: checkout; the entry point's unit tests on Linux (`python3 -m unittest discover -s engine-images/basalt`); login to `ghcr.io`; the image for `linux/amd64` with the labels `source`, `revision`, `title` and `description`, built on the CUDA 13.0.2 runtime image pinned by digest, from the basalt 0.8.0 release archive pinned by its sha256 (the build fails on a mismatch and on a missing licence file), with the Python packages that the archive's lock file pins; **the smoke test**; the push as `<owner>/engine-basalt:<commit>` and `:main`, and never `latest`; the digest the registry holds; build provenance; the reference and the verify command in the run's summary.
+- **The smoke test** runs before anything is pushed, so a red step leaves the registry as it was. It starts the image on the CPU with `--mock` (basalt's scripted engine, no model file), a key made for the run and masked in the log, and two slots. Then it asserts what the platform's probe and the gateway read: `/health` answers 200 within 60 seconds; `/v1/models` without the key answers 401, and with it lists exactly one model, `smoke/model`, with a numeric `context_length`; a chat completion answers with and without a stream, and the stream ends with a usage chunk and `[DONE]`; `/metrics` asked as `text/plain` carries `basalt_requests_running`, `basalt_requests_waiting`, `basalt_prompt_tokens_total`, `basalt_generation_tokens_total`, `basalt_prefix_cache_query_tokens_total` and `basalt_prefix_cache_hit_tokens_total`; the container's log does not hold the key. The container is removed whatever the result.
+- **What it does not prove.** The runner has no GPU, so `bin/basalt`, the real engine, is never run there: nothing about loading a model, speed, memory or a GPU fault. A mock is ready at once, so "503 while loading" is not asserted, and it reports its own context length, not the configured one.
+- **One repository setting.** The first push creates the package `engine-basalt` private, and nothing in the file can change that. An owner of the organization makes it public once, on the package's settings page, so that a machine pulls with no login. Until then a pull answers `denied`.
+
 ## The merge order
 
 Ordering across repositories is the one thing a green workflow cannot prove: each repository can pass on its own branch while
@@ -240,6 +251,7 @@ run's state, and the one long-lived secret is a read-only token.
 - [ci.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/ci.yaml): the whole `ci` workflow.
 - [docs.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/docs.yaml): the site build and its one setting.
 - [agent-image.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/agent-image.yaml): the agent's image, its attestation and its one setting.
+- [engine-image-basalt.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/engine-image-basalt.yaml): the basalt engine image, its smoke test, its attestation and its one setting.
 - [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 17 modules in dependency order, the order the reactor builds them in.
 - [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules): the 18 repositories the token must read.
 - [check-docs.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs.sh) and [check-docs-guards.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs-guards.sh): the docs check and the proof that it can fail.
