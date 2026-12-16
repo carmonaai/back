@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, CI runs the build in three slices beside the stack
+
+The job `build` of the `ci` workflow is replaced by `test-a`, `test-b` and `test-c`, which run `mvn -B verify` on disjoint slices of the modules, and `stack`, which packages the jars without tests and runs the stack and `smoke.sh`. No job waits for another, no step is dropped, and a run takes about 9 minutes where it took about 30. See [CI and shipping](operations/ci.md#the-ci-workflow).
+
 ## 2026-12-16, the list hides what the lookup refuses, big configs are read, and one heavy row never fails a search
 
 The model list and search now ask the hub for each row's root file names (`siblings`) and hide a row by the one table of refusals the lookup uses, so a model with a `.py` file in the root, an `auto_map` in its config or its tokenizer's, no root `config.json` or weights, or an image model with no chat template is not shown; the tokenizer's `auto_map` is now also refused by the lookup. A `config.json` is read up to 4 MiB (it was 1 MiB, and a real 30B model's is 1.3 MB), and a body over a cap is `model_not_servable` in words instead of a bare 503. A hub page over 2 MiB keeps the rows that arrived whole, with the cursor after them, instead of failing the whole page. What a list row cannot show (the numbers of `config.json`, file sizes) is still refused in words when chosen. See [the catalog](services/catalog.md#models) and [resilience](architecture/resilience.md).

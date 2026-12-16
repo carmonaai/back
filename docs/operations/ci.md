@@ -1,57 +1,67 @@
 # CI and shipping
 
-Three GitHub Actions workflows live in `back`. `ci` proves the code, in three jobs: the cheap checks, the build of every module with the whole stack and
+Three GitHub Actions workflows live in `back`. `ci` proves the code, in six jobs: the cheap checks, the build and tests of every module in three slices, the whole stack with
 its smoke test, and the machine agent's tests. `docs` builds this site and publishes it. `agent-image` publishes the machine agent's image. This page says what each one does, step by step, what the
 credentials and repository settings are, and the order in which repositories have to be merged. It describes the files as
 they are today; the files win if they disagree.
 
 | Workflow | File | Runs on | Does |
 |---|---|---|---|
-| `ci` | `.github/workflows/ci.yaml` | every pull request, and every push to `main`, except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt` | runs the checks, builds, tests, starts the stack, runs `smoke.sh` and tests the machine agent |
+| `ci` | `.github/workflows/ci.yaml` | every pull request, and every push to `main`, except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt` | runs the checks, builds and tests every module, starts the stack, runs `smoke.sh` and tests the machine agent |
 | `docs` | `.github/workflows/docs.yaml` | a push to `main` or a pull request that changes the docs, and a manual run | builds the site with `--strict` and checks it against the code; a push or a manual run deploys it to GitHub Pages, a pull request does not |
 | `agent-image` | `.github/workflows/agent-image.yaml` | a push to `main` that changes `machine-agent/**` or the workflow file, and a manual run on `main`; never a pull request | tests the machine agent, builds its image, pushes it to `ghcr.io` and attests it; [the runbook](own-machine.md#install-the-agent-on-the-machine) pulls it by digest |
 
 ## The `ci` workflow
 
-Three jobs, each on `ubuntu-latest` (Docker is preinstalled and Testcontainers needs a Linux runner), start together and none
-waits for another. The run is green only when all three are, and a red job says nothing about the others. The workflow has
+Six jobs, each on `ubuntu-latest` (Docker is preinstalled and Testcontainers needs a Linux runner), start together and none
+waits for another. The run is green only when all six are, and a red job says nothing about the others. The run lasts as long as its slowest job, about 9 minutes. The workflow has
 `permissions: contents: read`: it only ever reads. The comment at the top of the file says what each job is for.
 `push` and `pull_request` both ignore changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt`, so a prose-only
 change does not spend the minutes of Testcontainers to prove that no Java changed.
 
 | Job | Limit | What it proves |
 |---|---|---|
-| `checks` | 10 minutes | the pages, the copies, the alert rules and the dashboards agree with the code (steps 3 to 5) |
-| `build` | 60 minutes | every module builds and passes its tests, and the stack starts and passes `smoke.sh`: a broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it (steps 6 to 15) |
-| `agent` | 15 minutes | the machine agent passes `go vet` and its Go tests (step 16) |
+| `checks` | 10 minutes | the pages, the copies, the alert rules and the dashboards agree with the code (steps 3 to 5); about 2 minutes |
+| `test-a` | 20 minutes | `inference-service` builds and passes its tests (steps 6 and 7); about 9 minutes |
+| `test-b` | 15 minutes | `gateway-service` and `deployment-service` build and pass their tests, with the libraries they need (steps 6 and 7); about 7 minutes |
+| `test-c` | 15 minutes | every other module builds and passes its tests (steps 6 and 7); about 7.5 minutes |
+| `stack` | 20 minutes | the jars are packaged, and the stack starts and passes `smoke.sh`: a broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it (steps 6 and 8 to 16); about 8.5 minutes |
+| `agent` | 15 minutes | the machine agent passes `go vet` and its Go tests (step 17); about 1 minute |
 
-The checks have a job of their own so that a drift is reported in about two minutes and not at the end of the Maven run. The job `build`
+The three test jobs split `mvn -B verify` by module, because no service needs another service: `test-a` runs `-pl api/inference-service`, `test-b` runs
+`-pl api/gateway-service,api/deployment-service -am` and `test-c` runs `-pl '!api/inference-service,!api/gateway-service,!api/deployment-service'`, which is
+every module but those three. A new module therefore lands in `test-c` by itself. The libraries that `test-b` needs are built again in `test-c`, which
+costs seconds. A slice that fails by chance is run again alone with `gh run rerun --failed`.
+
+The checks have a job of their own so that a drift is reported in about two minutes and not at the end of the Maven run. The job `stack`
 sets `COMPOSE_FILE: compose.yaml:compose.minio.yaml`, so every compose command in it uses both files.
 
-There are 16 steps. The first column is the number this page and [Scripts](scripts.md#scripts) call a step by, and the second is the job it is in; the
-checkout and the fetch of the modules are in more than one job. The step column is the step's name in the Actions log.
+There are 17 steps. The first column is the number this page and [Scripts](scripts.md#scripts) call a step by, and the second is the job it is in; the
+checkout, the fetch of the modules, Java and the Maven build are in more than one job. The fetch is a local action, `.github/actions/fetch-modules`, so the
+five jobs that need the modules run the same code. The step column is the step's name in the Actions log.
 
 | # | Job | Step | What it runs | If it fails |
 |---|---|---|---|---|
-| 1 | checks, build, agent | checkout | `actions/checkout@v7`, with `persist-credentials: false`, clones `back` with the default token | |
-| 2 | checks, build | Fetch the modules | asks the GitHub API about every repository in `.gitmodules`, then `git submodule update --init --recursive` | [the token](#the-token-for-the-modules) cannot read a repository |
+| 1 | every job | checkout | `actions/checkout@v7`, with `persist-credentials: false`, clones `back` with the default token | |
+| 2 | checks, test-a, test-b, test-c, stack | Fetch the modules | asks the GitHub API about every repository in `.gitmodules`, then `git submodule update --init --recursive` | [the token](#the-token-for-the-modules) cannot read a repository |
 | 3 | checks | Check the copies agree | `bash docker/check-copies.sh`, then `bash docker/check-copies-guards.sh` | a copy of the internal-secret guard or a shared spelling drifted |
 | 4 | checks | Check the docs agree with the code | `bash docker/check-docs.sh`, then `bash docker/check-docs-guards.sh` | a number, a name or a link on a page no longer matches the code: [the docs check](#the-docs-check) |
 | 5 | checks | Check the rules, their tests and the dashboards | `bash docker/check-prometheus.sh`, then `bash docker/check-dashboards.sh` | an alert rule, its test or a dashboard is wrong |
-| 6 | build | setup-java | `actions/setup-java@v6`, Temurin 25, `cache: maven` | |
-| 7 | build | Build and test | `mvn -B verify` | a compile error or a failed test |
-| 8 | build | Generate docker/.env | writes 12 keys with fresh random values | |
-| 9 | build | Create the internal secret | `bash init-secrets.sh` in `docker/` | |
-| 10 | build | Build the simulated engine | clones `llm-d-inference-sim` at tag `v0.11.4`, then `docker/sim/build.sh` | the source is not exactly that tag |
-| 11 | build | Check the simulated engine | `bash docker/check-sim-disconnect.sh` | the patched simulator does not stop for a client that hung up |
-| 12 | build | Start the stack | `docker compose up -d --build --wait` in `docker/` | a container did not become healthy |
-| 13 | build | Smoke test | `bash smoke.sh` in `docker/` | a check failed: read the first `FAIL` |
-| 14 | build | Service logs | `docker compose logs --no-color`, only if a step failed after the stack was started | |
-| 15 | build | Stop the stack | `docker compose down -v`, always, if the stack was started | |
-| 16 | agent | Test the machine agent | `docker build --target test machine-agent`: `go vet` and the Go tests of the agent with the race detector | a test of the agent failed: read the first `FAIL` of the build output |
+| 6 | test-a, test-b, test-c, stack | setup-java | `actions/setup-java@v6`, Temurin 25, `cache: maven` | |
+| 7 | test-a, test-b, test-c | Build and test | `mvn -B verify` on the slice of the job (see above) | a compile error or a failed test |
+| 8 | stack | Package the jars | `mvn -B package -DskipTests`: the jars that the Dockerfiles copy, with no tests (the test jobs run them) | a compile error |
+| 9 | stack | Generate docker/.env | writes 12 keys with fresh random values | |
+| 10 | stack | Create the internal secret | `bash init-secrets.sh` in `docker/` | |
+| 11 | stack | Build the simulated engine | clones `llm-d-inference-sim` at tag `v0.11.4`, then `docker/sim/build.sh` | the source is not exactly that tag |
+| 12 | stack | Check the simulated engine | `bash docker/check-sim-disconnect.sh` | the patched simulator does not stop for a client that hung up |
+| 13 | stack | Start the stack | `docker compose up -d --build --wait` in `docker/` | a container did not become healthy |
+| 14 | stack | Smoke test | `bash smoke.sh` in `docker/` | a check failed: read the first `FAIL` |
+| 15 | stack | Service logs | `docker compose logs --no-color`, only if a step failed after the stack was started | |
+| 16 | stack | Stop the stack | `docker compose down -v`, always, if the stack was started | |
+| 17 | agent | Test the machine agent | `docker build --target test machine-agent`: `go vet` and the Go tests of the agent with the race detector | a test of the agent failed: read the first `FAIL` of the build output |
 
 [Troubleshooting](troubleshooting.md) has a symptom, a cause and a fix for each failure above.
-[Run it on your machine](../start/run-locally.md) is steps 2 to 13 for a laptop.
+[Run it on your machine](../start/run-locally.md) is steps 2 to 14 for a laptop.
 
 ### The token for the modules
 
@@ -118,7 +128,7 @@ says what they prove.
 
 ### The generated environment file
 
-Step 8 writes `docker/.env` with 12 keys, each fresh on every run and stored nowhere: `DB_NAME`, `DB_USER`, `DB_PASSWORD`,
+Step 9 writes `docker/.env` with 12 keys, each fresh on every run and stored nowhere: `DB_NAME`, `DB_USER`, `DB_PASSWORD`,
 `VALKEY_PASSWORD`, `ENGINE_API_KEY`, `JWT_PRIVATE_KEY`, `GRAFANA_ADMIN_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`,
 `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY` and `STORAGE_SECRET_KEY`. The last five are for the MinIO overlay that the batch section
 of `smoke.sh` needs. `VLLM_API_KEY` is not written, because only `compose.gpu.yaml` reads it and CI does not use that overlay.
@@ -127,21 +137,21 @@ This list has been wrong before, and the failure is the one to remember. `compos
 while before the workflow wrote it, and `docker compose up` stopped at variable interpolation, with the message
 `set in .env`, before a single container started. Every variable of the compose files is read as `${NAME:?set in .env}`, so
 **a new variable in a compose file that the workflow does not write breaks the stack step for everyone.** The message is
-readable; the cure is one line in step 8.
+readable; the cure is one line in step 9.
 
 ### The simulated engine
 
 The default engine is not a model. It is upstream's `llm-d-inference-sim` v0.11.4 plus two patches in `docker/sim/`, built into
-a local image that compose never pulls (`pull_policy: never`). Step 10 clones the tag with `--depth 1` into the runner's temp
+a local image that compose never pulls (`pull_policy: never`). Step 11 clones the tag with `--depth 1` into the runner's temp
 folder and passes it to `build.sh` as `SIM_SRC`. `build.sh` hashes the Go sources and refuses any tree that is not exactly
-`v0.11.4`. Step 11 is the patches' own live check: a hang-up stops the generation, usage arrives on every chunk, and the
+`v0.11.4`. Step 12 is the patches' own live check: a hang-up stops the generation, usage arrives on every chunk, and the
 timing report appears with its flag and not without it. The simulator's Go tests (`SIM_TEST=1`) are too long for CI and are not run there.
 
 ### Starting the stack and the smoke test
 
-Steps 12 and 13 run in `docker/`. `--wait` is what makes the smoke test meaningful: `smoke.sh` sends real requests through
+Steps 13 and 14 run in `docker/`. `--wait` is what makes the smoke test meaningful: `smoke.sh` sends real requests through
 `localhost:8080` at once. GitHub's runners have no GPU, so the smoke test uses its defaults, `MODEL=carmona/qwen3-4b` and
-`ENGINE=sim`. Step 14 runs only when something failed after the stack started, and step 15 runs
+`ENGINE=sim`. Step 15 runs only when something failed after the stack started, and step 16 runs
 `docker compose down -v` even then, so the volumes go with the containers and no run inherits another's state.
 
 ## The `docs` workflow
@@ -203,10 +213,11 @@ appears in CI of `back`, not in the pull request that caused it.
 **One workflow, not one per module.** 17 modules with 17 workflows would be 17 places to keep a Java version in step. The
 integration test that matters needs all the modules at once, and only `back` sees them all.
 
-**Three jobs that wait for nobody.** The checks read files and answer in about two minutes, so a page or a copy that drifted is told at once, and a red
-check does not hide whether the build would have passed. The machine agent's tests need neither the modules nor Maven. No job `needs` another and
-there is no summary job: a run is green only when every job is. The simulated engine is built in `build` and not in a job of its own,
-because the stack steps run the image that step makes, and jobs do not share Docker images.
+**Six jobs that wait for nobody.** The checks read files and answer in about two minutes, so a page or a copy that drifted is told at once, and a red
+check does not hide whether the build would have passed. The machine agent's tests need neither the modules nor Maven. The Maven build is cut in three slices, because the modules do not depend on each other and
+one JVM per module run one after another was the longest part of the run. The stack needs the jars and not the test results, so it packages them itself and does not wait for the tests.
+No job `needs` another and there is no summary job: a run is green only when every job is. The simulated engine is built in `stack` and not in a job of its own,
+because the stack steps run the image that step makes, and jobs do not share Docker images. There is no `-T` and no parallel fork: the runner has four vCPUs, shared with the test containers, and the tests that depend on timing fail more often when it is loaded.
 
 **The full stack on every pull request.** Starting the stack and running `smoke.sh` takes minutes. It is the only check that
 catches a broken migration, a route predicate that no longer matches its path, or a filter that stopped stripping a header.
@@ -217,7 +228,7 @@ run's state, and the one long-lived secret is a read-only token.
 ## What would change it
 
 - **A variable check.** The generated `.env` and the compose files agree by hand. A check that compares the variables compose
-  interpolates with the ones step 8 writes would catch the failure above at the source.
+  interpolates with the ones step 9 writes would catch the failure above at the source.
 - **A published library.** Libraries resolve from the reactor, which is why the merge order is strict. A package registry would
   make a pointer commit buildable on its own, at the cost of a publishing step.
 - **GPU coverage.** The runners have no GPU, so `bench.sh` and `batch-bench.sh` do not run in CI.
@@ -232,4 +243,4 @@ run's state, and the one long-lived secret is a read-only token.
 - [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 17 modules in dependency order, the order the reactor builds them in.
 - [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules): the 18 repositories the token must read.
 - [check-docs.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs.sh) and [check-docs-guards.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs-guards.sh): the docs check and the proof that it can fail.
-- [smoke.sh](https://github.com/carmonaai/back/blob/main/docker/smoke.sh): what step 13 asserts.
+- [smoke.sh](https://github.com/carmonaai/back/blob/main/docker/smoke.sh): what step 14 asserts.
