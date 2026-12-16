@@ -121,7 +121,7 @@ class EntryPointTest(unittest.TestCase):
         self.assertEqual((r.code, "model file not found" in r.err, r.execs), (2, True, []))
 
     def test_mock_starts_the_scripted_engine_from_a_config_with_no_model_file(self):
-        # notes/MS-20.md asked for a mock with no config file. The pinned upstream source refuses that: any engine flag
+        # A mock with no config file does not start: the pinned upstream source refuses it, any engine flag
         # (--max-running is one) without --model stops the start with "engine flags need --model" (serve/server.py:231).
         # The way upstream keeps for a mock with slots is a config whose entry names a file nobody reads.
         r = Run(MOCK)
