@@ -23,7 +23,7 @@ import (
 
 type config struct {
 	listen, key, bind, volume, socket, cacheDir string
-	images                                      []string
+	entries                                     []string
 }
 
 var (
@@ -49,12 +49,16 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return fail("AGENT_KEY_FILE", "must name a readable file with a key of 32 characters or more, visible and without spaces")
 	}
 
-	for _, im := range strings.Split(getenv("AGENT_ALLOWED_IMAGES"), ",") {
-		im = strings.TrimSpace(im)
-		if !imageRe.MatchString(im) {
-			return fail("AGENT_ALLOWED_IMAGES", "must be a comma list of image references that each end in @sha256: and 64 hex")
+	refs := map[string]bool{}
+	for _, e := range strings.Split(getenv("AGENT_ALLOWED_IMAGES"), ",") {
+		e = strings.TrimSpace(e)
+		kind, ref := parseEntry(e)
+		_, known := kinds[kind]
+		if !known || !imageRe.MatchString(ref) || refs[ref] {
+			return fail("AGENT_ALLOWED_IMAGES", "must be a comma list of entries, each an image reference that ends in @sha256: and 64 hex, once, optionally after vllm= or basalt=")
 		}
-		c.images = append(c.images, im)
+		refs[ref] = true
+		c.entries = append(c.entries, e)
 	}
 
 	c.bind = getenv("AGENT_ENGINE_BIND")
@@ -85,7 +89,7 @@ func main() {
 	if err != nil {
 		l.Fatal(err)
 	}
-	a := newAgent(c.key, c.images, newDocker(c.socket, c.bind, c.volume), l)
+	a := newAgent(c.key, c.entries, newDocker(c.socket, c.bind, c.volume), l)
 	a.cacheDir = c.cacheDir
 	srv := &http.Server{
 		Addr:              c.listen,

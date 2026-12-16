@@ -115,12 +115,15 @@ func clean(s string) string {
 
 func notAllowed(name string) *refusal { return &refusal{422, "argument_not_allowed", clean(name)} }
 
-// validate is the allow list: a pure function, nil when the request may run. The order of the checks is the order of
-// PLAN 3.6 (image, env, args), so the first offender is the same every time.
+// validate is the allow list: a pure function, nil when the request may run. allowed is the entries as set (a bare entry is
+// vllm). The order of the checks is the order of PLAN 3.6 (image, env, args), so the first offender is the same every time;
+// the flag table is the one of the image's kind, then the rule between flags of that kind.
 func validate(allowed []string, r request) *refusal {
-	if !slices.Contains(allowed, r.Image) {
+	kind, ok := kindOf(allowed, r.Image)
+	if !ok {
 		return &refusal{422, "image_not_allowed", ""}
 	}
+	table := kinds[kind]
 	for _, name := range slices.Sorted(maps.Keys(r.Env)) {
 		if name != keyEnv {
 			return notAllowed(name)
@@ -137,7 +140,7 @@ func validate(allowed []string, r request) *refusal {
 	last := "repository" // a stray value is named by the flag before it, never by itself
 	for i := 1; i < len(a); i++ {
 		t := a[i]
-		rl, known := flags[t]
+		rl, known := table.flags[t]
 		if !known {
 			if strings.HasPrefix(t, "-") {
 				return notAllowed(t)
@@ -157,8 +160,13 @@ func validate(allowed []string, r request) *refusal {
 			return notAllowed(t)
 		}
 	}
-	for _, f := range required {
+	for _, f := range table.required {
 		if !seen[f] {
+			return notAllowed(f)
+		}
+	}
+	if table.extra != nil {
+		if f := table.extra(seen); f != "" {
 			return notAllowed(f)
 		}
 	}
@@ -240,13 +248,14 @@ type record struct {
 // Agent holds the one slot. ponytail: one mutex, also around the Docker lookup; a hung daemon blocks the handlers until
 // the client's timeout, which is fine for a machine that runs one engine.
 type Agent struct {
-	key    string
-	images []string
-	docker Docker
-	log    *log.Logger
-	mu     sync.Mutex
-	rec    *record
-	dl     *dlRecord // the download, active or finished; its slot is the engine's (under mu)
+	key     string
+	images  []string // the bare references, what /v1/status answers
+	entries []string // AGENT_ALLOWED_IMAGES as set: "kind=ref" or a bare ref (vllm)
+	docker  Docker
+	log     *log.Logger
+	mu      sync.Mutex
+	rec     *record
+	dl      *dlRecord // the download, active or finished; its slot is the engine's (under mu)
 
 	hub       *hubClient
 	cacheDir  string        // the agent's view of the model cache: hub/models--org--name/...
@@ -261,8 +270,14 @@ type Agent struct {
 	gpuTimeout time.Duration // the three calls of a read, together
 }
 
-func newAgent(key string, images []string, d Docker, l *log.Logger) *Agent {
-	return &Agent{key: key, images: append([]string{}, images...), docker: d, log: l, gpuTimeout: 5 * time.Second,
+// newAgent takes the allow list as set: "kind=ref" entries and bare refs (vllm). images keeps the bare references, never nil.
+func newAgent(key string, entries []string, d Docker, l *log.Logger) *Agent {
+	images := []string{}
+	for _, e := range entries {
+		_, ref := parseEntry(e)
+		images = append(images, ref)
+	}
+	return &Agent{key: key, images: images, entries: slices.Clone(entries), docker: d, log: l, gpuTimeout: 5 * time.Second,
 		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second, free: freeBytes, mem: memAvailable}
 }
 
@@ -615,7 +630,7 @@ func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if f := validate(a.images, req); f != nil {
+	if f := validate(a.entries, req); f != nil {
 		reply(w, f.status, *f)
 		return
 	}
@@ -732,7 +747,8 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	name := containerName(r.id)
 	a.touchUsed(req.Args[0]) // the model is in use from here: the deletion for room puts it last
 	// An engine whose model is complete in the cache starts offline (the container's environment only; the request and its hash stay).
-	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: req.Args, Env: a.offline(req)}); err != nil {
+	kind, _ := kindOf(a.entries, req.Image) // validate has found it
+	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req)}); err != nil {
 		fail("engine_start_failed", "create", err)
 		return
 	}

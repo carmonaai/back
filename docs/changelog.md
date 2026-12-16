@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, the platform starts the basalt engine
+
+The machine agent now knows engine kinds: an entry of `AGENT_ALLOWED_IMAGES` is `kind=reference`, the kind comes from the image and never from a request, and a bare entry is vLLM. The deployment service builds the basalt request for a rental whose stored spec names that engine: the repository, the revision, the model file (or `--mock`), the alias, the context, the slots and, when given, the KV type and the PLE placement; a vLLM rental builds what it always did. Two settings are new: `carmona.deployment.engine.images` (one digest-pinned image per other kind) and `carmona.deployment.engine.basalt-mock`, which the service refuses to start with outside the profile `test` or `walk`. See [Run on an own machine](operations/own-machine.md), [Configuration](operations/configuration.md) and [the decision](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
+
 ## 2026-12-16, a public image of the basalt engine
 
 The repository now builds a second engine image, `engine-basalt`, from the pinned basalt 0.8.0 release archive on the pinned CUDA 13.0.2 runtime image. Its entry point checks its arguments, keeps the key out of the process list and the log, and starts basalt; a test mode runs on the CPU. The workflow `engine-image-basalt` tests the entry point, smoke-tests the image before any push, then publishes and attests it like the agent's image. See [CI and shipping](operations/ci.md#the-engine-image-basalt-workflow) and [Run on an own machine](operations/own-machine.md).
