@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, a public image of the basalt engine
+
+The repository now builds a second engine image, `engine-basalt`, from the pinned basalt 0.8.0 release archive on the pinned CUDA 13.0.2 runtime image. Its entry point checks its arguments, keeps the key out of the process list and the log, and starts basalt; a test mode runs on the CPU. The workflow `engine-image-basalt` tests the entry point, smoke-tests the image before any push, then publishes and attests it like the agent's image. See [CI and shipping](operations/ci.md#the-engine-image-basalt-workflow) and [Run on an own machine](operations/own-machine.md).
+
 ## 2026-12-16, the list of engine members that never reach a customer is complete
 
 The list was checked against the response classes of the pinned vLLM release and the newer one, and two members were missing: `ec_transfer_params`, which a plain answer of the pinned release carries as a top-level null, and `weight_versions`, which the newer release puts on a choice and on the last choice of a stream. Both are now taken out like the others, whatever they hold. `usage` and its details, `reasoning`, `tool_calls`, `refusal`, `stop_reason` and `logprobs` stay, and a member nobody has named still passes. A `chat_template_kwargs` that is not an object now answers `chat_template_kwargs must be an object.` and no longer the text about `enable_thinking`, and the 400 for `reasoning_effort` `none` with `enable_thinking` `true` has its text on the pages. See the [API reference](api/reference.md) and [Inference](services/inference.md).
