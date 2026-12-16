@@ -142,13 +142,14 @@ curl -s "$G/v1/chat/completions" -H "Authorization: Bearer $KEY" \
 | `stream_options.include_usage` | boolean | Default `false`. Streaming only: adds the usage chunk |
 | `max_tokens`, `max_completion_tokens` | integer | `max_completion_tokens` wins if both are sent. From 1 to the model's `max_output_tokens`, else 400 `invalid_max_tokens`. Absent means the model's cap, or less when the prompt leaves less room in the window; a prompt near the window can get as little as 1 token, so set `max_tokens` yourself there |
 | `service_tier` | string | `auto` or `default` (the normal [lane](../reference/glossary-customers-and-capacity.md)) or `flex` (the batch lane: batch prices, lower priority, and only the model's spare capacity, so it is refused at once, 429 `resource_unavailable`, when there is none). Anything else, a non-string included, is 400 `unsupported_service_tier` |
-| `reasoning_effort` | string | For a model that lists levels: one of its `reasoning_efforts`, else 400 `invalid_reasoning_effort`. Absent means the model's default level. A model that lists none ignores the field |
+| `reasoning_effort` | string | For a model that lists levels: one of its `reasoning_efforts`, else 400 `invalid_reasoning_effort`. Absent means the model's default level. A model that lists no level ignores the field. The word `none` is the exception: it asks for no thinking, the same as `chat_template_kwargs.enable_thinking` set to `false` (below), unless the model lists `none` as one of its levels |
+| `chat_template_kwargs` | object | Only one member is read, `enable_thinking`, a JSON boolean. `false` (or `reasoning_effort` `none`) turns thinking off, and the answer is then expected to hold no thinking and `completion_tokens` to be smaller; `reasoning_tokens` is 0 when the engine reports it (a model served with a reasoning parser), and absent or null otherwise. A model that has no thinking switch (see the [reasoning level](../services/inference.md#reasoning-level)) answers 400 `unsupported_parameter` with `This model has no thinking switch.`; `true` is accepted by every model, and sent to the engine only when the model has the switch. A value that is not a boolean is 400 `unsupported_parameter` with `chat_template_kwargs.enable_thinking must be true or false.`, and any other member is 400 `unsupported_parameter` with `chat_template_kwargs accepts only enable_thinking.`. `reasoning_effort` `none` together with `enable_thinking` `true` is 400 `unsupported_parameter` too, except on a model that lists `none` as a level: there `none` stays a level and the pair is accepted. A JSON `null`, or an empty object, counts as not sent |
 | `n` | integer | Only 1. Anything else is 400 `unsupported_n` |
 | `temperature`, `top_p`, `stop`, `presence_penalty`, `frequency_penalty`, `seed` | | Passed to the engine as sent |
 | `tools`, `tool_choice`, `parallel_tool_calls` | | Passed to the engine as sent |
 
 Refused with 400 `unsupported_parameter`: `response_format` other than `{"type":"text"}`, `logprobs` other
-than `false`, `top_logprobs`, `logit_bias`. A JSON `null` counts as not sent. Other fields, such as `user`,
+than `false`, `top_logprobs`, `logit_bias`, and the cases of `chat_template_kwargs` above. A JSON `null` counts as not sent. Other fields, such as `user`,
 `metadata`, `top_k` and `min_p`, are ignored without an error, and so are any the engine's own API has that
 this service does not list: the engine never sees them. The `model`, `n`, `max_tokens` and `stream` the engine
 receives are the service's own, not the client's.
@@ -164,11 +165,11 @@ OpenAI's chat completion shape:
 | Field | Meaning |
 |---|---|
 | `id`, `object`, `created`, `model` | As OpenAI; `model` is the id you sent |
-| `choices[].message` | `role` and `content`, and `tool_calls` when the model called a tool. A model that thinks also has its reasoning under both `reasoning` and `reasoning_content` |
-| `choices[].finish_reason` | `stop`, `length`, `tool_calls` and the engine's other words |
+| `choices[].message` | `role` and `content`, and `tool_calls` when the model called a tool. A model that thinks also has its reasoning under both `reasoning` and `reasoning_content`. `content` is the engine's own text as it is returned, so it may start with line breaks (`"\n\n"`) |
+| `choices[].finish_reason` | `stop`, `length`, `tool_calls` and the engine's other words. A limit reached while the model is still thinking gives `length` with `content` null: raise `max_tokens` (thinking counts against it) or switch thinking off |
 | `usage.prompt_tokens`, `usage.completion_tokens`, `usage.total_tokens` | What the request is billed on. `completion_tokens` includes thinking tokens |
 | `usage.prompt_tokens_details.cached_tokens` | Input tokens served from the prompt cache, when the engine reports it |
-| `usage.completion_tokens_details.reasoning_tokens` | The part of `completion_tokens` that was thinking, when the engine reports it |
+| `usage.completion_tokens_details.reasoning_tokens` | The part of `completion_tokens` that was thinking, when the engine reports it. Thinking tokens are billed as output tokens like any other |
 
 The service removes two kinds of engine-internal members from the body and passes the rest as it came. One is the engine's timing report (`metrics`). The other is what the engine says about itself, whatever it holds, null or not: at the top level `system_fingerprint` (the engine's name, version and build), `prompt_token_ids`, `prompt_text`, `prompt_logprobs` and `kv_transfer_params`, and in each choice `token_ids` and `routed_experts`. A streamed chunk loses the same members. You cannot ask for any of them: the request fields that switch them on are not passed to the engine.
 

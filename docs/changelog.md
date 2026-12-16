@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, a customer can switch thinking off
+
+A request can now turn a model's thinking off, with `reasoning_effort: "none"` or `chat_template_kwargs: {"enable_thinking": false}`, which are one ask. The engine receives exactly the boolean `enable_thinking`, and the answer is expected to hold no thinking; `reasoning_tokens` is 0 when the engine reports it. A model says it has the switch with `reasoning.enable-thinking` (in a registration, `reasoning.enableThinking`), which needs no levels; without it the request is `400 unsupported_parameter` (`This model has no thinking switch.`). `chat_template_kwargs` is no longer dropped without a word: a member other than `enable_thinking`, or a value that is not a boolean, is a 400 too. A limit reached while the model is thinking, `finish_reason` `length` with `content` null, and `content` that starts with line breaks are now said in the reference. See [the request fields](api/reference.md#request-fields) and [Reasoning level](services/inference.md#reasoning-level).
+
 ## 2026-12-16, what the engine says about itself never reaches a customer
 
 inference-service now takes `system_fingerprint` (the engine's name, version and build, which vLLM sends set), `prompt_token_ids`, `prompt_text`, `prompt_logprobs` and `kv_transfer_params` out of every answer, and `token_ids` and `routed_experts` out of each choice, in a whole answer and in every stream chunk, whatever they hold. A batch result stores what inference returns, so it is clean too. Everything else passes as the engine sent it, and an answer with none of these members goes out as the same text, not re-serialized. The request side did not change: no client field switches any of them on. See [the chat reference](api/reference.md#response).
