@@ -170,7 +170,7 @@ curl -s -X POST "$G/organizations/$ORG/deployments/launch" \
 
 202: the deployment in the state `requested`, with `spec` filled and the header `Location: /organizations/{org}/deployments/{name}`. The same request again under the same key answers 200 with that header and the deployment as it is by then. Poll the deployment or its events until it is `serving` or `failed`.
 
-The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds) and refuses one that does not fit the machine. The rule counts 1.40 GiB for the engine itself, and a `config.json` that keeps its numbers in a nested block is refused as `model_facts_incomplete` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
+The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds) and refuses one that does not fit the machine. The rule counts 1.40 GiB for the engine itself, and reads the numbers of the model from the top of its `config.json` or from its `text_config` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
 
 ### GET /organizations/{org}/deployments/{name}/events
 

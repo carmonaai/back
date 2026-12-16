@@ -31,7 +31,7 @@ Chosen: the catalog is a package of deployment-service, behind three `GET` route
 - **A market offer cannot be launched.** The platform has no way to rent at the price sites. A client treats a null `rentable` as not rentable.
 - **Caches belong to a replica,** and a failure is never kept. Two replicas read a cold key once each, and two customers who ask one cold key at the same moment both read it.
 - **No throttle of its own for an account.** The gateway's flood brake counts the calls like any other. One customer's reads share the two places of the instance and can make another's answer 503; they cannot touch a launch.
-- **The rule is a lower bound.** A refusal is sure and a pass is not a proof. Every layer counts as full attention, so a model with sliding-window or latent attention is counted larger than the engine holds, and the launch refuses more models than before ([recorded ceilings](../reference/gaps-ceilings.md)).
+- **The rule is a lower bound.** A refusal is sure and a pass is not a proof. Sliding-window and latent attention count as full attention, so such a model is counted larger than the engine holds (a linear-attention layer is not counted), and the launch refuses more models than before ([recorded ceilings](../reference/gaps-ceilings.md)).
 - **Market offers come from two sources only,** and a card that is under 16 GB or that `catalog/gpus.json` does not name is left out.
 
 ## More information
