@@ -115,8 +115,10 @@ A deployment is a model that an organization runs on a machine. Members read it.
 | `costSoFarMicroBrl` | What the deployment has cost since it went live, over all its runs, in micro-BRL: the part debited plus the served time not yet debited, the open run counted to now. Never below `debitedMicroBrl` |
 | `debitedMicroBrl` | What the balance has been debited for it. Equal to `costSoFarMicroBrl` once the meter has caught up, within one slice and one pass: the ledger can lag by that much |
 | `servedSeconds` | The time it has served, over all its runs, in whole seconds, the open run counted to now |
+| `download` | The progress of the model's download, only while `state` is `downloading`, else null: `doneBytes`, `totalBytes` (the sum of the files the machine was told to fetch) and `bytesPerSecond` (null until a speed is measured, never 0). The time left is the client's to work out |
+| `stateLimitSeconds` | How long the state the deployment is in may last, in whole seconds: the budget of [the state](../services/deployment.md#a-launch), which for `downloading` follows the size of the model. Null for `serving`, for the landed states, on the operator's deployments and in the first answer of a launch (the 202); a replay and every read carry it |
 
-The three fields after `spec` are null for a deployment the operator made and 0 for a launched one that never went live. On a machine with a price of 0 the seconds count and both amounts stay 0. There is no figure for a month and no breakdown by run. How the meter debits is in [Deployment service](../services/deployment.md#what-a-deployment-costs).
+The three cost fields (`costSoFarMicroBrl`, `debitedMicroBrl` and `servedSeconds`) are null for a deployment the operator made and 0 for a launched one that never went live. On a machine with a price of 0 the seconds count and both amounts stay 0. There is no figure for a month and no breakdown by run. How the meter debits is in [Deployment service](../services/deployment.md#what-a-deployment-costs).
 
 The engine's address and key never appear, and neither does a machine's address.
 
