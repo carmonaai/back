@@ -55,7 +55,7 @@ var (
 )
 
 // dlError is what fetch returns: only the code (hf_unauthorized, hf_not_found, hf_rate_limited, network,
-// checksum_mismatch, disk_short, io_error, cancelled).
+// checksum_mismatch, disk_short, memory_short, io_error, cancelled).
 type dlError struct{ code string }
 
 func (e *dlError) Error() string { return e.code }
@@ -142,11 +142,14 @@ func newHubClient() *hubClient {
 }
 
 // dlJob is one download. log (may be nil) is called with the lines this file allows itself; the caller adds the id.
+// check (may be nil) is called once, after the scan and before the first request, with the bytes still to fetch; an answer
+// other than nil ends the fetch with that error.
 type dlJob struct {
 	repo, rev string
 	files     []string
 	token     string
 	log       func(string, ...any)
+	check     func(need int64) *dlError
 }
 
 func (j dlJob) logf(format string, a ...any) {
@@ -565,6 +568,11 @@ func (h *hubClient) fetchAll(ctx context.Context, root string, j dlJob, p *progr
 		pending = append(pending, f)
 	}
 
+	if j.check != nil {
+		if e := j.check(max(p.total.Load()-p.done.Load(), 0)); e != nil {
+			return e
+		}
+	}
 	p.setPhase(dlDownloading)
 	r := &run{h: h, j: j, p: p, dir: dir, n: len(rs)}
 	r.ctx, r.cancel = context.WithCancel(ctx)

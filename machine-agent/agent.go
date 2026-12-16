@@ -251,6 +251,9 @@ type Agent struct {
 	speedTick time.Duration // the gap of the samples behind bytesPerSecond
 	stopWait  time.Duration // how long DELETE /v1/download waits for the transfer to end
 
+	free func(dir string) (uint64, error) // free bytes under dir (space_linux.go); tests replace it
+	mem  func() (uint64, error)           // available memory in bytes (space_linux.go); tests replace it
+
 	gpu        sync.Mutex    // held by the one GPU read at a time, for its whole exec
 	gpuPending string        // the exec of a read that did not end cleanly; under gpu
 	gpuTimeout time.Duration // the three calls of a read, together
@@ -258,7 +261,7 @@ type Agent struct {
 
 func newAgent(key string, images []string, d Docker, l *log.Logger) *Agent {
 	return &Agent{key: key, images: append([]string{}, images...), docker: d, log: l, gpuTimeout: 5 * time.Second,
-		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second}
+		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second, free: freeBytes, mem: memAvailable}
 }
 
 // engine is what is on the machine, or nil. The caller holds a.mu.
@@ -725,6 +728,7 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	r.phase = phaseStarting
 	a.mu.Unlock()
 	name := containerName(r.id)
+	a.touchUsed(req.Args[0]) // the model is in use from here: the deletion for room puts it last
 	// An engine whose model is complete in the cache starts offline (the container's environment only; the request and its hash stay).
 	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: req.Args, Env: a.offline(req)}); err != nil {
 		fail("engine_start_failed", "create", err)

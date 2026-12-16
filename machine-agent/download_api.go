@@ -173,7 +173,8 @@ func (a *Agent) putDownload(w http.ResponseWriter, r *http.Request, id string) {
 func (a *Agent) transfer(ctx context.Context, rec *dlRecord, q dlRequest) {
 	defer close(rec.done)
 	say := func(f string, v ...any) { a.log.Printf("download "+rec.id+": "+f, v...) }
-	err := a.hub.fetch(ctx, a.cacheDir, dlJob{repo: q.Repo, rev: q.Revision, files: q.Files, token: q.HFToken, log: say}, rec.prog)
+	job := dlJob{repo: q.Repo, rev: q.Revision, files: q.Files, token: q.HFToken, log: say, check: a.room(ctx, rec, q.MemoryBytes, say)}
+	err := a.hub.fetch(ctx, a.cacheDir, job, rec.prog)
 	phase, code := dlDone, ""
 	var de *dlError
 	switch {
@@ -183,6 +184,9 @@ func (a *Agent) transfer(ctx context.Context, rec *dlRecord, q dlRequest) {
 		phase, code = dlFailed, de.code
 	case err != nil:
 		phase, code = dlFailed, "io_error" // never err's text
+	}
+	if phase == dlDone {
+		a.touchUsed(q.Repo) // a model found in the cache counts as used too
 	}
 	a.mu.Lock()
 	rec.phase, rec.err = phase, code
