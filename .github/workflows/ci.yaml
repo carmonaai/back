@@ -1,7 +1,12 @@
-# Three jobs start together and none waits for another; the run is green when all three are green.
+# Six jobs start together and none waits for another; the run is green when all six are green. The longest one sets the time of the run.
 #   checks  the cheap checks (copies, docs, rules, dashboards): about two minutes, so a drift is told at once and a red check
 #           says nothing about the build
-#   build   builds every module, runs unit + Testcontainers tests, then the stack and smoke.sh.
+#   test-a, test-b, test-c  build every module and run its unit + Testcontainers tests (mvn verify), in three slices of the reactor
+#           so the slowest module does not wait for the rest. A chance red reruns one slice (gh run rerun --failed), not the run.
+#             test-a  inference-service (no library)
+#             test-b  gateway-service and deployment-service, with the libraries they need (-am)
+#             test-c  every other module: it is "all but a, b", so a new module lands here by itself
+#   stack   packages the jars (no tests), builds the simulated engine, starts the stack and runs smoke.sh.
 #           A broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it.
 #   agent   the machine agent's Go tests (no module, no Maven)
 #
@@ -27,7 +32,7 @@ permissions:
 
 jobs:
   # The checks that read files and run one pinned container: no Maven, no stack, no .env. The modules are needed (the copies, the Java
-  # metric names of the dashboards, the pages that quote module code), so the fetch step is the same as in build: change both together.
+  # metric names of the dashboards, the pages that quote module code), so it fetches them like every job that builds.
   checks:
     runs-on: ubuntu-latest   # Docker (promtool runs in a container) and jq are preinstalled
     timeout-minutes: 10
@@ -37,22 +42,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # The modules are private sibling repos GITHUB_TOKEN can't read. CARMONAI_TOKEN is a
-      # fine-grained token, Contents: read-only on the module repos and on bench (not back).
-      - name: Fetch the modules
-        env:
-          TOKEN: ${{ secrets.CARMONAI_TOKEN }}
-        run: |
-          # Fail fast, naming the repo the token can't read (prints status codes only).
-          for repo in $(git config -f .gitmodules --get-regexp '\.url$' | sed -E 's#.*github\.com/(.*)\.git$#\1#'); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$repo")
-            echo "$repo: $code"
-            [ "$code" = 200 ] || { echo "::error::CARMONAI_TOKEN cannot read $repo (HTTP $code)"; exit 1; }
-          done
-          # Global config reaches the submodule clones (git -c settings may not); removed right after.
-          git config --global url."https://x-access-token:${TOKEN}@github.com/carmonaai/".insteadOf "https://github.com/carmonaai/"
-          git submodule update --init --recursive
-          git config --global --remove-section url."https://x-access-token:${TOKEN}@github.com/carmonaai/"
+      # The modules are private sibling repos GITHUB_TOKEN can't read: the local action uses CARMONAI_TOKEN, a fine-grained
+      # token with Contents: read-only on the module repos and on bench (not back).
+      - uses: ./.github/actions/fetch-modules
+        with:
+          token: ${{ secrets.CARMONAI_TOKEN }}
 
       # The copies of the internal-secret guard, and the names two services must spell alike, are kept equal by hand (a
       # library holds no behaviour): this fails when they drift. The guards script proves each check can fail.
@@ -76,9 +70,78 @@ jobs:
           bash docker/check-prometheus.sh
           bash docker/check-dashboards.sh
 
-  build:
+  # mvn verify in three slices that run side by side. Each module needs only its own library modules, never another service, so the
+  # slices are independent. -am adds the libraries a slice needs; test-c is "everything but a and b", so a new module lands in it
+  # by itself (a, b and c together reach every module of the root pom; the libraries that b needs are built again in c, a few seconds).
+  # No -T and no parallel forks: the runner has 4 vCPUs shared with the Testcontainers, and the time-sensitive tests flake when it is loaded.
+  test-a:
     runs-on: ubuntu-latest   # Docker preinstalled; Testcontainers needs a Linux runner
-    timeout-minutes: 60
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/fetch-modules
+        with:
+          token: ${{ secrets.CARMONAI_TOKEN }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Build and test inference-service
+        run: mvn -B verify -pl api/inference-service
+
+  test-b:
+    runs-on: ubuntu-latest   # Docker preinstalled; Testcontainers needs a Linux runner
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/fetch-modules
+        with:
+          token: ${{ secrets.CARMONAI_TOKEN }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Build and test gateway-service and deployment-service
+        run: mvn -B verify -pl api/gateway-service,api/deployment-service -am
+
+  test-c:
+    runs-on: ubuntu-latest   # Docker preinstalled; Testcontainers needs a Linux runner
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/fetch-modules
+        with:
+          token: ${{ secrets.CARMONAI_TOKEN }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Build and test the other modules
+        run: mvn -B verify -pl '!api/inference-service,!api/gateway-service,!api/deployment-service'
+
+  # The jars the images package, the simulated engine, the stack and smoke.sh. It needs the jars and not the test results (the test jobs
+  # run them), so it does not wait for them.
+  stack:
+    runs-on: ubuntu-latest   # Docker preinstalled
+    timeout-minutes: 20
     env:
       # smoke.sh needs the object-storage overlay (batch-service keeps its files in S3), so the stack starts, logs and
       # stops with both files. Paths are relative to the docker/ working directory of those steps.
@@ -89,22 +152,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # The modules are private sibling repos GITHUB_TOKEN can't read. CARMONAI_TOKEN is a
-      # fine-grained token, Contents: read-only on the module repos and on bench (not back).
-      - name: Fetch the modules
-        env:
-          TOKEN: ${{ secrets.CARMONAI_TOKEN }}
-        run: |
-          # Fail fast, naming the repo the token can't read (prints status codes only).
-          for repo in $(git config -f .gitmodules --get-regexp '\.url$' | sed -E 's#.*github\.com/(.*)\.git$#\1#'); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$repo")
-            echo "$repo: $code"
-            [ "$code" = 200 ] || { echo "::error::CARMONAI_TOKEN cannot read $repo (HTTP $code)"; exit 1; }
-          done
-          # Global config reaches the submodule clones (git -c settings may not); removed right after.
-          git config --global url."https://x-access-token:${TOKEN}@github.com/carmonaai/".insteadOf "https://github.com/carmonaai/"
-          git submodule update --init --recursive
-          git config --global --remove-section url."https://x-access-token:${TOKEN}@github.com/carmonaai/"
+      # The modules are private sibling repos GITHUB_TOKEN can't read: the local action uses CARMONAI_TOKEN, a fine-grained
+      # token with Contents: read-only on the module repos and on bench (not back).
+      - uses: ./.github/actions/fetch-modules
+        with:
+          token: ${{ secrets.CARMONAI_TOKEN }}
 
       - uses: actions/setup-java@v6
         with:
@@ -112,8 +164,9 @@ jobs:
           java-version: '25'
           cache: maven
 
-      - name: Build and test
-        run: mvn -B verify
+      # The Dockerfiles only copy target/*.jar. The tests run in test-a, test-b and test-c.
+      - name: Package the jars
+        run: mvn -B package -DskipTests
 
       # Fresh secrets every run; none are stored anywhere.
       - name: Generate docker/.env
@@ -177,7 +230,7 @@ jobs:
         run: docker compose down -v
 
   # The machine agent is Go and has no Maven module: its Dockerfile's test stage runs go vet and the Go tests with the race detector. It
-  # is not a submodule and needs nothing that build makes, so it has a job of its own.
+  # is not a submodule and needs nothing that the Maven jobs make, so it has a job of its own.
   agent:
     runs-on: ubuntu-latest
     timeout-minutes: 15
