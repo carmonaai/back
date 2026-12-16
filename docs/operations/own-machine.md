@@ -4,7 +4,7 @@ This page is for the person who runs the stack and has a computer with a GPU of 
 
 ## Before you start
 
-- The machine runs Docker with GPU support, and the computer that runs the stack reaches it over a private network that encrypts its own traffic. The agent speaks plain `http`.
+- The machine runs Docker with GPU support, and the computer that runs the stack reaches it over a private network that encrypts its own traffic. The agent speaks plain `http`, so that network is all that stands between the open internet and the agent's key. The Hugging Face token of a gated model, when a launch has one, travels in the body of the download request inside that private link and nowhere else.
 - The rule is one backend stack per machine. The audit stops every engine of the platform's shape that its own database does not know, so a second stack on the same machine would stop the first one's engines.
 - Your real values go in your own `docker/.env`, which git ignores, and in no file of the repository: not the machine's addresses, not its name, not its place. Every address below is a placeholder.
 - A stack with no machine needs none of this. `deployment-service` reads the two secret files and the machine's settings only when a machine is configured.
@@ -45,9 +45,9 @@ docker pull "$AGENT_IMAGE"
 
 A pull that answers `denied` means the package is still private. An owner of the organization makes it public once, in the package's settings ([the one setting](ci.md#the-agent-image-workflow)).
 
-**4. Put the key on the machine.** The image runs as a numeric user, which `docker image inspect --format '{{.Config.User}}' "$AGENT_IMAGE"` reads (`65532:65532`). There are two ways to place the file, and you need one.
+**4. Put the key on the machine.** The container runs as root with one capability added back, `DAC_READ_SEARCH` (step 5), so it can read the key file whoever owns it. The file keeps mode `0400` and may belong to you or to `65532`. There are two ways to place it, and you need one.
 
-*You are root on the machine* (a rented machine is like this). The file belongs to the image's user, mode `0400`:
+*You are root on the machine* (a rented machine is like this). The file belongs to `65532`, mode `0400`:
 
 ```bash
 sudo install -d -m 0755 /etc/carmona
@@ -55,7 +55,7 @@ sudo install -m 0400 -o 65532 -g 65532 agent_key /etc/carmona/agent_key
 KEY_FILE=/etc/carmona/agent_key
 ```
 
-*You are not root.* The file belongs to you, mode `0400`, in a folder that only you can enter, and the container runs as you: the next step then adds `--user "$(id -u):$(id -g)"` before the image.
+*You are not root.* The file belongs to you, mode `0400`, in a folder that only you can enter. Nothing is chowned and no `sudo` is needed.
 
 ```bash
 install -d -m 0700 "$HOME/.carmona"
@@ -72,19 +72,23 @@ docker run -d --name carmona-machine-agent --restart unless-stopped \
   -p 192.0.2.10:7870:7870 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "$KEY_FILE":/run/secrets/agent_key:ro \
+  -v carmona-hf-cache:/cache \
   -e AGENT_LISTEN=0.0.0.0:7870 \
   -e AGENT_ENGINE_BIND=192.0.2.10 \
   -e AGENT_ALLOWED_IMAGES="$ENGINE_IMAGE" \
   --group-add "$(getent group docker | cut -d: -f3)" \
-  --cap-drop ALL --read-only --security-opt no-new-privileges \
+  --cap-drop ALL --cap-add DAC_READ_SEARCH --user 0:0 --read-only --security-opt no-new-privileges \
   "$AGENT_IMAGE"
 ```
 
 What each line does:
 
-- `-p 192.0.2.10:7870:7870` is the one address the machine exposes. Never write a bare `-p 7870:7870`, which publishes the port on every interface.
+- `-p 192.0.2.10:7870:7870` is the one address the machine exposes. Never write a bare `-p 7870:7870`, which publishes the port on every interface. The agent speaks plain `http` and a download carries the Hugging Face token in its body, so this address must be the one of the private network.
 - `AGENT_LISTEN=0.0.0.0:7870` is the address inside the container. The container sits on Docker's bridge network, where the machine's own address is not an interface, so the agent cannot listen on it. An empty host or `::` stops the agent at start.
 - `AGENT_ENGINE_BIND` is the host address the engine's port 8000 is published on. It is never `0.0.0.0`. Use the same address as above.
+- `-v carmona-hf-cache:/cache` is the cache that the agent downloads models into and that the engines read from. The name must equal `AGENT_CACHE_VOLUME` if you change that setting.
+- `AGENT_CACHE_DIR` is where the agent sees that volume inside its own container. It is `/cache` unless you set it, and must be an absolute path, so the run line does not set it.
+- `--user 0:0` with `--cap-add DAC_READ_SEARCH`: the volume belongs to root, and root without that capability cannot read a key file of mode `0400` that belongs to another user. No chown and no `sudo`. `--cap-drop ALL` stays, so this is the one capability the agent holds.
 - `AGENT_ALLOWED_IMAGES` is the one engine image the agent will start, written with its digest. It must be the same image as the setting `carmona.deployment.engine.image` of the stack, which defaults to the line of `docker/compose.gpu.yaml`.
 - The Docker socket is root on this machine. [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) says what limits the agent and what whoever holds `agent_key` can still do. Keep `--cap-drop ALL`, `--read-only` and `--security-opt no-new-privileges` where your machine allows them. They have not been tried on every kind of machine.
 
@@ -95,9 +99,9 @@ curl -s -K - http://192.0.2.10:7870/v1/status <<< "header = \"Authorization: Bea
 curl -s -o /dev/null -w '%{http_code}\n' http://192.0.2.10:7870/v1/status
 ```
 
-Run both from `docker/secrets/` on the computer that runs the stack, where `agent_key` is. The first answers `{"version":"1","images":[...],"engine":null}`: the allowed image and no engine. The second answers `401` with no body.
+Run both from `docker/secrets/` on the computer that runs the stack, where `agent_key` is. The first answers `{"version":"2","images":[...],"engine":null,"download":true}`: the allowed image, no engine, and the member `download`, which an agent from before the download routes does not have. The second answers `401` with no body.
 
-**Update.** When a new digest is published, verify it as in step 2 and pull it on the machine. Then replace the container: `docker rm -f carmona-machine-agent`, and run step 5 again with the new `AGENT_IMAGE`. An engine that is running keeps running, because it is a container of its own that the new agent finds by its label. An image pull that is still running is lost.
+**Update.** When a new digest is published, verify it as in step 2 and pull it on the machine. Then replace the container: `docker rm -f carmona-machine-agent`, and run step 5 again with the new `AGENT_IMAGE`. An engine that is running keeps running, because it is a container of its own that the new agent finds by its label. An image pull or a download that is still running is lost; the next `PUT` of the same download continues from the files on disk.
 
 **Remove.** `docker rm -f carmona-machine-agent`, then delete the key file, and `docker image rm "$AGENT_IMAGE"` if the image is not wanted. An engine and the cache volume are removed as [the stuck hold](#free-a-hold-that-is-stuck) and [the cache volume](#watch-the-cache-volume) say.
 
@@ -170,8 +174,24 @@ The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every rou
 | `GET /v1/status` | 200 with the allowed images and the engine, if any, with its phase |
 | `PUT /v1/engine/{id}` | 202 for a new engine, 200 for the same request again; 409 `machine_busy` or `engine_conflict`; 400 or 422 for a body that is not on the allow list |
 | `GET /v1/engine/{id}` | 200 with the phase, the exit code, the error code and the last 200 log lines; 404 `unknown_engine` |
-| `DELETE /v1/engine/{id}` | 202 while it stops, 200 when there is nothing to stop |
+| `DELETE /v1/engine/{id}` | 202 while it stops, 200 when there is nothing to stop; it also cancels a download of the same id |
+| `PUT /v1/download/{id}` | 202 for a new download, 200 for the same request again; 409 `machine_busy` or `download_conflict`; 400 or 422 for a body that is not allowed |
+| `GET /v1/download/{id}` | 200 with the phase and the counters; 404 `unknown_download` |
+| `DELETE /v1/download/{id}` | 200 or 202 when it is cancelled, 200 `{}` for an id it does not know |
 | `GET /v1/engine/{id}/gpu` | 200 with the cards; 404 `unknown_engine`; 409 `engine_not_running`; 503 `gpu_unavailable` |
+
+### The download routes
+
+A launch that needs a model's files asks the agent to fetch them before the engine starts. The agent has one slot, and an engine and a download share it: while one exists, a request for the other answers 409 `machine_busy`. A download id is checked like an engine id.
+
+- `PUT /v1/download/{id}` takes `repo`, `revision` (a 40-character commit), `files` (1 to 512 names of `A-Za-z0-9._/-`, no `..` segment, no leading `/`, no duplicate) and, optionally, `hfToken` (`hf_` and 20 to 200 letters or digits) and `memoryBytes` (0 to 2^50). A member the agent does not know, a body that is not one JSON object, or a body over 64 KiB is 400 `invalid_request`. A wrong value is 422 `argument_not_allowed` with the member's name in `flag` and never the value, or 422 `file_not_allowed` for `files`. 202 starts the download. 200 answers the same request again: the token and the order of the files do not count. 409 `download_conflict` is the same id with other files. The same request after a failure or a cancel starts again and goes on from the part files.
+- `GET /v1/download/{id}` answers 200 with `phase` (`CHECKING`, `DOWNLOADING`, `DONE`, `FAILED` or `CANCELLED`), `totalBytes`, `doneBytes`, `bytesPerSecond` (the average of the last 10 seconds, 0 outside `DOWNLOADING`), `filesDone`, `filesTotal`, `needBytes`, `freeBytes` and `error`, a code or null. The phase is `CHECKING` while the agent reads the hub's list of files and while it re-hashes the start of a part file. `error` is `hf_unauthorized`, `hf_not_found`, `hf_rate_limited`, `network`, `checksum_mismatch`, `disk_short` or `io_error`. An id the agent does not know is 404 `unknown_download`, which after a restart of the agent is every id.
+- `DELETE /v1/download/{id}` cancels the transfer, waits at most 5 seconds for it to end, and answers 200 with `CANCELLED`, or 202 with the phase when it still runs. The part files stay; `?purge=1` removes the part files of that model. A finished model is never removed by this route.
+- While a download runs, `GET /v1/status` shows it as the engine `{"id":"<id>","phase":"PULLING"}` (`STOPPING` while it is cancelled), so a caller that reads only the status sees a busy machine. A finished, failed or cancelled download is not an engine, and an engine `PUT` after it goes ahead.
+
+The Hugging Face token lives in the memory of the transfer for as long as it runs. It is never an environment value, an argument or a mount of the engine, a log line, an answer, an error text or an address; a log line of a download holds the id, a count, a status number or a code, and never a repository, a revision, a file name or a hub address.
+
+An engine whose model is complete in the cache starts offline. When `hub/models--<org>--<name>/.carmona-complete-<revision>` exists in the cache for the repository and the `--revision` of the request, the agent adds `HF_HUB_OFFLINE=1` to the engine's environment itself, so the engine reads the cache and calls no hub. A request can never carry that name: it is refused like any other environment name, 422 `argument_not_allowed` with the flag `HF_HUB_OFFLINE`.
 
 ### The GPU read
 

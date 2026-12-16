@@ -3,14 +3,12 @@ package main
 // The machine agent runs one engine container from an allow list (PLAN 3.6). This file holds the allow list.
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"maps"
 	"math"
@@ -246,6 +244,12 @@ type Agent struct {
 	log    *log.Logger
 	mu     sync.Mutex
 	rec    *record
+	dl     *dlRecord // the download, active or finished; its slot is the engine's (under mu)
+
+	hub       *hubClient
+	cacheDir  string        // the agent's view of the model cache: hub/models--org--name/...
+	speedTick time.Duration // the gap of the samples behind bytesPerSecond
+	stopWait  time.Duration // how long DELETE /v1/download waits for the transfer to end
 
 	gpu        sync.Mutex    // held by the one GPU read at a time, for its whole exec
 	gpuPending string        // the exec of a read that did not end cleanly; under gpu
@@ -253,7 +257,8 @@ type Agent struct {
 }
 
 func newAgent(key string, images []string, d Docker, l *log.Logger) *Agent {
-	return &Agent{key: key, images: append([]string{}, images...), docker: d, log: l, gpuTimeout: 5 * time.Second}
+	return &Agent{key: key, images: append([]string{}, images...), docker: d, log: l, gpuTimeout: 5 * time.Second,
+		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second}
 }
 
 // engine is what is on the machine, or nil. The caller holds a.mu.
@@ -261,12 +266,20 @@ type engine struct {
 	id, body, phase, errCode string
 	exit                     *int
 	container                bool
+	download                 bool // a download holds the slot: no container, no log
 }
 
 func (a *Agent) engine(ctx context.Context) (*engine, error) {
 	if r := a.rec; r != nil {
 		e := &engine{id: r.id, body: r.body, phase: r.phase, errCode: r.err}
 		if r.stopping {
+			e.phase = phaseStopping
+		}
+		return e, nil
+	}
+	if d := a.dl; d != nil && !terminal(d.phase) { // a finished download is not an engine
+		e := &engine{id: d.id, phase: phasePulling, download: true}
+		if d.cancelling {
 			e.phase = phaseStopping
 		}
 		return e, nil
@@ -300,6 +313,23 @@ func (a *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/v1/status" && r.Method == http.MethodGet {
 		a.status(w, r)
 		return
+	}
+	if id, ok := strings.CutPrefix(r.URL.Path, "/v1/download/"); ok {
+		if !validID(id) {
+			reply(w, 400, refusal{code: "invalid_request"})
+			return
+		}
+		switch r.Method {
+		case http.MethodPut:
+			a.putDownload(w, r, id)
+			return
+		case http.MethodGet:
+			a.getDownload(w, id)
+			return
+		case http.MethodDelete:
+			a.delDownload(w, r, id)
+			return
+		}
 	}
 	if id, ok := strings.CutPrefix(r.URL.Path, "/v1/engine/"); ok {
 		if gpuID, isGPU := strings.CutSuffix(id, "/gpu"); isGPU && r.Method == http.MethodGet && validID(gpuID) {
@@ -369,10 +399,11 @@ func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := struct {
-		Version string     `json:"version"`
-		Images  []string   `json:"images"`
-		Engine  *engineRef `json:"engine"`
-	}{"1", a.images, nil}
+		Version  string     `json:"version"`
+		Images   []string   `json:"images"`
+		Engine   *engineRef `json:"engine"`
+		Download bool       `json:"download"`
+	}{"2", a.images, nil, true}
 	if e != nil {
 		out.Engine = &engineRef{e.id, e.phase}
 	}
@@ -576,11 +607,7 @@ func (a *Agent) readGPUs(ctx context.Context, id string) ([]gpuCard, error) {
 
 func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {
 	var req request
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err != nil || dec.Decode(&req) != nil || dec.Decode(&struct{}{}) != io.EOF {
-		reply(w, 400, refusal{code: "invalid_request"})
+	if !decodeBody(w, r, &req) {
 		return
 	}
 	if f := validate(a.images, req); f != nil {
@@ -598,7 +625,7 @@ func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	switch {
 	case e == nil:
-	case e.id != id || e.phase == phaseStopping:
+	case e.download || e.id != id || e.phase == phaseStopping:
 		reply(w, 409, refusal{code: "machine_busy"})
 		return
 	case e.body != body:
@@ -608,6 +635,7 @@ func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {
 		reply(w, 200, engineRef{e.id, e.phase})
 		return
 	}
+	a.dl = nil // a finished download is not wanted any more: e is nil, so it is not active
 	ctx, cancel := context.WithCancel(context.Background())
 	rec := &record{id: id, body: body, phase: phasePulling, cancel: cancel, done: make(chan struct{})}
 	a.rec = rec
@@ -638,6 +666,20 @@ func (a *Agent) del(w http.ResponseWriter, r *http.Request, id string) {
 	e, err := a.engine(r.Context())
 	if err != nil {
 		a.unavailable(w, "DELETE /v1/engine", err)
+		return
+	}
+	if d := a.dl; d != nil && d.id == id && (e == nil || e.download) { // the download of this id: cancel it, or drop its finished record
+		if terminal(d.phase) {
+			a.dl = nil
+			reply(w, 200, struct{}{})
+			return
+		}
+		if !d.cancelling {
+			d.cancelling = true
+			d.cancel()
+			go a.dropAfter(d)
+		}
+		reply(w, 202, engineRef{id, phaseStopping})
 		return
 	}
 	if e == nil || e.id != id {
@@ -683,7 +725,8 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	r.phase = phaseStarting
 	a.mu.Unlock()
 	name := containerName(r.id)
-	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: req.Args, Env: req.Env}); err != nil {
+	// An engine whose model is complete in the cache starts offline (the container's environment only; the request and its hash stay).
+	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: req.Args, Env: a.offline(req)}); err != nil {
 		fail("engine_start_failed", "create", err)
 		return
 	}

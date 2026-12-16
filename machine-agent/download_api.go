@@ -1,0 +1,338 @@
+package main
+
+// The download routes of the agent: PUT, GET and DELETE /v1/download/{id}. A download is its own resource and shares the one
+// slot with the engine. The Hugging Face token travels in the body of the PUT, lives in the closure of the transfer's goroutine
+// and nowhere else: not in the record, the engine's container, a log line, an answer or an error text.
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+const (
+	dlFailed    = "FAILED"
+	dlCancelled = "CANCELLED"
+
+	offlineEnv = "HF_HUB_OFFLINE" // set by the agent when the model is in the cache; a request can never carry it (validate)
+	speedRing  = 10               // samples of the done counter: with a tick of 1 s the speed is the average of 10 s
+)
+
+var tokenRe = regexp.MustCompile(`^hf_[A-Za-z0-9]{20,200}$`)
+
+// dlRequest is the body of PUT /v1/download/{id}.
+type dlRequest struct {
+	Repo        string   `json:"repo"`
+	Revision    string   `json:"revision"`
+	Files       []string `json:"files"`
+	HFToken     string   `json:"hfToken"`
+	MemoryBytes int64    `json:"memoryBytes"`
+}
+
+// check answers nil or the refusal of the first member that is wrong: the member's name for a value, never the value.
+func (q dlRequest) check() *refusal {
+	arg := func(flag string) *refusal { return &refusal{422, "argument_not_allowed", flag} }
+	if len(q.Repo) > 200 || !repoRe.MatchString(q.Repo) {
+		return arg("repo")
+	}
+	if !revRe.MatchString(q.Revision) {
+		return arg("revision")
+	}
+	notFile := &refusal{422, "file_not_allowed", ""}
+	if len(q.Files) < 1 || len(q.Files) > 512 {
+		return notFile
+	}
+	seen := map[string]bool{}
+	for _, f := range q.Files {
+		if !safeRel(f) || seen[f] {
+			return notFile
+		}
+		seen[f] = true
+	}
+	if q.HFToken != "" && !tokenRe.MatchString(q.HFToken) {
+		return arg("hfToken")
+	}
+	if q.MemoryBytes < 0 || q.MemoryBytes > 1<<50 {
+		return arg("memoryBytes")
+	}
+	return nil
+}
+
+// hash is the identity of a download: the model, the revision and the set of files. The token and the memory are not in it,
+// so a retry with a new token is the same download.
+func (q dlRequest) hash() string {
+	b, _ := json.Marshal(struct {
+		Repo     string   `json:"repo"`
+		Revision string   `json:"revision"`
+		Files    []string `json:"files"`
+	}{q.Repo, q.Revision, slices.Sorted(slices.Values(q.Files))})
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+
+// dlRecord is the in-memory state of one download. It never holds the token. The fields up to cancelling are under a.mu.
+type dlRecord struct {
+	id, repo, body       string
+	phase, err           string // phase is the last word only once it is terminal; while the transfer runs the answer reads prog
+	needBytes, freeBytes int64  // filled when the error is disk_short or memory_short
+	cancelling           bool
+	prog                 *progress
+	cancel               context.CancelFunc
+	done                 chan struct{} // closed when the goroutine of the transfer has returned, after the phase is final
+	bps                  atomic.Int64  // written by the sampler
+}
+
+func terminal(phase string) bool { return phase == dlDone || phase == dlFailed || phase == dlCancelled }
+
+// shown is the phase an answer gives. The caller holds a.mu. A part file whose start is being re-hashed shows CHECKING
+// (reported), so the backend sees a check and not a stall.
+func (a *Agent) shown(d *dlRecord) string {
+	if terminal(d.phase) {
+		return d.phase
+	}
+	if p := d.prog.reported(); p != "" {
+		return p
+	}
+	return dlChecking
+}
+
+// decodeBody reads a request body of at most 64 KiB into v: one JSON object, no member v does not know. False after the 400.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err != nil || dec.Decode(v) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		reply(w, 400, refusal{code: "invalid_request"})
+		return false
+	}
+	return true
+}
+
+func (a *Agent) putDownload(w http.ResponseWriter, r *http.Request, id string) {
+	var q dlRequest
+	if !decodeBody(w, r, &q) {
+		return
+	}
+	if f := q.check(); f != nil {
+		reply(w, f.status, *f)
+		return
+	}
+	body := q.hash()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	e, err := a.engine(r.Context())
+	if err != nil {
+		a.unavailable(w, "PUT /v1/download", err)
+		return
+	}
+	d := a.dl
+	switch {
+	case e != nil && !e.download: // an engine, or the start of one
+		reply(w, 409, refusal{code: "machine_busy"})
+		return
+	case d != nil && d.id == id:
+		switch {
+		case d.body != body:
+			reply(w, 409, refusal{code: "download_conflict"})
+			return
+		case terminal(d.phase) && d.phase != dlDone: // FAILED or CANCELLED: the same PUT goes on from the part files
+		case d.cancelling && !terminal(d.phase):
+			reply(w, 409, refusal{code: "machine_busy"})
+			return
+		default:
+			reply(w, 200, engineRef{id, a.shown(d)})
+			return
+		}
+	case e != nil: // the download of another id
+		reply(w, 409, refusal{code: "machine_busy"})
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	rec := &dlRecord{id: id, repo: q.Repo, body: body, phase: dlChecking, prog: &progress{}, cancel: cancel, done: make(chan struct{})}
+	a.dl = rec
+	a.log.Printf("download %s: started", id)
+	go a.sample(rec, a.speedTick)
+	go a.transfer(ctx, rec, q)
+	reply(w, 202, engineRef{id, dlChecking})
+}
+
+// transfer is the goroutine of one download. It never takes a.mu while bytes move. q (the token) lives only here.
+func (a *Agent) transfer(ctx context.Context, rec *dlRecord, q dlRequest) {
+	defer close(rec.done)
+	say := func(f string, v ...any) { a.log.Printf("download "+rec.id+": "+f, v...) }
+	err := a.hub.fetch(ctx, a.cacheDir, dlJob{repo: q.Repo, rev: q.Revision, files: q.Files, token: q.HFToken, log: say}, rec.prog)
+	phase, code := dlDone, ""
+	var de *dlError
+	switch {
+	case ctx.Err() != nil: // the DELETE owns the end
+		phase = dlCancelled
+	case errors.As(err, &de):
+		phase, code = dlFailed, de.code
+	case err != nil:
+		phase, code = dlFailed, "io_error" // never err's text
+	}
+	a.mu.Lock()
+	rec.phase, rec.err = phase, code
+	a.mu.Unlock()
+	if code != "" {
+		say("%s", code)
+	} else {
+		say("%s", phase)
+	}
+}
+
+// sample keeps the last speedRing readings of the done counter; the speed is the rise over the time they span.
+func (a *Agent) sample(rec *dlRecord, tick time.Duration) {
+	type reading struct {
+		at   time.Time
+		done int64
+	}
+	var ring []reading
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-rec.done:
+			rec.bps.Store(0)
+			return
+		case now := <-t.C:
+			ring = append(ring, reading{now, rec.prog.done.Load()})
+			if len(ring) > speedRing {
+				ring = ring[1:]
+			}
+			first, last := ring[0], ring[len(ring)-1]
+			var bps int64
+			if span := last.at.Sub(first.at).Seconds(); span > 0 {
+				bps = max(0, int64(float64(last.done-first.done)/span))
+			}
+			rec.bps.Store(bps)
+		}
+	}
+}
+
+func (a *Agent) getDownload(w http.ResponseWriter, id string) {
+	a.mu.Lock()
+	d := a.dl
+	if d == nil || d.id != id {
+		a.mu.Unlock()
+		reply(w, 404, refusal{code: "unknown_download"})
+		return
+	}
+	phase, errCode, need, free := a.shown(d), d.err, d.needBytes, d.freeBytes
+	a.mu.Unlock()
+	out := struct {
+		ID             string  `json:"id"`
+		Phase          string  `json:"phase"`
+		TotalBytes     int64   `json:"totalBytes"`
+		DoneBytes      int64   `json:"doneBytes"`
+		BytesPerSecond int64   `json:"bytesPerSecond"`
+		FilesDone      int32   `json:"filesDone"`
+		FilesTotal     int32   `json:"filesTotal"`
+		NeedBytes      int64   `json:"needBytes"`
+		FreeBytes      int64   `json:"freeBytes"`
+		Error          *string `json:"error"`
+	}{d.id, phase, d.prog.total.Load(), d.prog.done.Load(), 0, d.prog.filesDone.Load(), d.prog.filesTotal.Load(), need, free, nil}
+	if phase == dlDownloading {
+		out.BytesPerSecond = d.bps.Load()
+	}
+	if errCode != "" {
+		out.Error = &errCode
+	}
+	reply(w, 200, out)
+}
+
+// delDownload cancels the download and waits for the end of the transfer, at most a.stopWait, outside a.mu: a status read
+// or a stop of another kind is never delayed by it.
+func (a *Agent) delDownload(w http.ResponseWriter, r *http.Request, id string) {
+	a.mu.Lock()
+	d := a.dl
+	if d == nil || d.id != id {
+		a.mu.Unlock()
+		reply(w, 200, struct{}{})
+		return
+	}
+	if !terminal(d.phase) && !d.cancelling {
+		d.cancelling = true
+		d.cancel()
+	}
+	a.mu.Unlock()
+	purge := r.URL.Query().Get("purge") == "1"
+	t := time.NewTimer(a.stopWait)
+	defer t.Stop()
+	select {
+	case <-d.done:
+		if purge {
+			a.purge(d)
+		}
+	case <-t.C:
+		if purge {
+			go func() { <-d.done; a.purge(d) }()
+		}
+	}
+	a.mu.Lock()
+	phase := a.shown(d)
+	a.mu.Unlock()
+	status := 200
+	if !terminal(phase) {
+		status = 202
+	}
+	reply(w, status, engineRef{id, phase})
+}
+
+// purge removes the part files of the model's folder. A finished blob is never touched: nothing here evicts a model.
+// ponytail: the part files of this model, not only those of the requested files; the agent does not know a part file's name
+// without the hub's tree, which needs the token it no longer holds.
+func (a *Agent) purge(d *dlRecord) {
+	dir := filepath.Join(a.cacheDir, "hub", modelDir(d.repo), "blobs")
+	rows, _ := os.ReadDir(dir)
+	for _, row := range rows {
+		if strings.HasSuffix(row.Name(), ".incomplete") {
+			os.Remove(filepath.Join(dir, row.Name()))
+		}
+	}
+}
+
+// dropAfter forgets a download once its transfer has ended (DELETE /v1/engine/{id}: the slot is then free and the id unknown).
+func (a *Agent) dropAfter(d *dlRecord) {
+	<-d.done
+	a.mu.Lock()
+	if a.dl == d {
+		a.dl = nil
+	}
+	a.mu.Unlock()
+}
+
+// complete says whether the cache holds the model the engine is asked to serve: the marker MS-01 writes last. Then the engine
+// starts offline and reads only the cache. args are the checked arguments of a vllm request: the repository, then flags.
+func (a *Agent) complete(args []string) bool {
+	i := slices.Index(args, "--revision")
+	if len(args) == 0 || i < 0 || i+1 >= len(args) {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(a.cacheDir, "hub", modelDir(args[0]), ".carmona-complete-"+args[i+1]))
+	return err == nil
+}
+
+// offline is the environment of the engine's container: the request's, plus HF_HUB_OFFLINE=1 when the model is complete in the
+// cache. The request itself and its hash stay as they were.
+func (a *Agent) offline(req request) map[string]string {
+	if !a.complete(req.Args) {
+		return req.Env
+	}
+	env := maps.Clone(req.Env)
+	env[offlineEnv] = "1"
+	return env
+}

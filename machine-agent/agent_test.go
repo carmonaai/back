@@ -572,24 +572,24 @@ func TestStatusListsImagesAndEngine(t *testing.T) {
 	f.gate = make(chan struct{})
 	a := newTestAgent(f)
 	code, body := callAgent(a, "GET", "/v1/status", "", agentKey)
-	wantCall(t, "no engine", code, body, 200, `{"version":"1","images":["`+testImage+`"],"engine":null}`)
+	wantCall(t, "no engine", code, body, 200, `{"version":"2","images":["`+testImage+`"],"engine":null,"download":true}`)
 	putEngine(a, "e1", goodArgs())
 	code, body = callAgent(a, "GET", "/v1/status", "", agentKey)
-	wantCall(t, "pulling", code, body, 200, `{"version":"1","images":["`+testImage+`"],"engine":{"id":"e1","phase":"PULLING"}}`)
+	wantCall(t, "pulling", code, body, 200, `{"version":"2","images":["`+testImage+`"],"engine":{"id":"e1","phase":"PULLING"},"download":true}`)
 	close(f.gate)
 	waitPhase(t, a, "e1", "RUNNING")
 	code, body = callAgent(a, "GET", "/v1/status", "", agentKey)
-	wantCall(t, "running", code, body, 200, `{"version":"1","images":["`+testImage+`"],"engine":{"id":"e1","phase":"RUNNING"}}`)
+	wantCall(t, "running", code, body, 200, `{"version":"2","images":["`+testImage+`"],"engine":{"id":"e1","phase":"RUNNING"},"download":true}`)
 }
 
 func TestStatusAnswersImagesFromTheAllowList(t *testing.T) {
 	two := []string{"registry.example/a@sha256:" + strings.Repeat("1", 64), "registry.example/b@sha256:" + strings.Repeat("2", 64)}
 	_, body := callAgent(newAgent(agentKey, two, newFake(), log.New(io.Discard, "", 0)), "GET", "/v1/status", "", agentKey)
-	if want := `{"version":"1","images":["` + two[0] + `","` + two[1] + `"],"engine":null}`; body != want {
+	if want := `{"version":"2","images":["` + two[0] + `","` + two[1] + `"],"engine":null,"download":true}`; body != want {
 		t.Errorf("got %s, want %s", body, want)
 	}
 	_, body = callAgent(newAgent(agentKey, nil, newFake(), log.New(io.Discard, "", 0)), "GET", "/v1/status", "", agentKey)
-	if want := `{"version":"1","images":[],"engine":null}`; body != want {
+	if want := `{"version":"2","images":[],"engine":null,"download":true}`; body != want {
 		t.Errorf("an empty list is [], got %s", body)
 	}
 }
@@ -781,7 +781,7 @@ func TestCreatedContainerNoOneDrivesIsFailedEngineStartFailed(t *testing.T) {
 	code, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
 	wantCall(t, "get", code, body, 200, `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":[]}`)
 	code, body = callAgent(a, "GET", "/v1/status", "", agentKey)
-	wantCall(t, "status", code, body, 200, `{"version":"1","images":["`+testImage+`"],"engine":{"id":"e1","phase":"FAILED"}}`)
+	wantCall(t, "status", code, body, 200, `{"version":"2","images":["`+testImage+`"],"engine":{"id":"e1","phase":"FAILED"},"download":true}`)
 	callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
 	waitGone(t, a, "e1")
 	if f.container() != nil {

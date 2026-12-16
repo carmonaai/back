@@ -1,0 +1,772 @@
+package main
+
+// Tests of the download routes (PUT, GET, DELETE /v1/download/{id}) over the hub of download_test.go and the in-memory Docker
+// of agent_test.go. Every token here is made up and has only the shape of one.
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const goodToken = "hf_abcdefghijklmnopqrstuvwxyz0123"
+
+// dlRig is an agent whose download engine talks to the test hub and whose cache is the rig's folder.
+type dlRig struct {
+	*rig
+	a *Agent
+	f *fakeDocker
+}
+
+func dlAgent(t *testing.T, r *rig, l *log.Logger) *dlRig {
+	t.Helper()
+	f := newFake()
+	a := newAgent(agentKey, []string{testImage}, f, l)
+	a.hub, a.cacheDir, a.speedTick = r.h, r.root, 5*time.Millisecond
+	t.Cleanup(func() { // a transfer that still runs must end before the cache folder is removed
+		a.mu.Lock()
+		d := a.dl
+		a.mu.Unlock()
+		if d != nil {
+			d.cancel()
+			<-d.done
+		}
+	})
+	return &dlRig{r, a, f}
+}
+
+func newDL(t *testing.T, files map[string][]byte, lfs ...string) *dlRig {
+	t.Helper()
+	return dlAgent(t, newRig(t, files, lfs...), log.New(io.Discard, "", 0))
+}
+
+func dlBody(token string, files ...string) string {
+	b, _ := json.Marshal(dlRequest{Repo: testRepo, Revision: testRev, Files: files, HFToken: token})
+	return string(b)
+}
+
+func (d *dlRig) put(id, body string) (int, string) {
+	return callAgent(d.a, "PUT", "/v1/download/"+id, body, agentKey)
+}
+func (d *dlRig) get(id string) (int, string) {
+	return callAgent(d.a, "GET", "/v1/download/"+id, "", agentKey)
+}
+func (d *dlRig) del(id, query string) (int, string) {
+	return callAgent(d.a, "DELETE", "/v1/download/"+id+query, "", agentKey)
+}
+func (d *dlRig) status() string {
+	_, b := callAgent(d.a, "GET", "/v1/status", "", agentKey)
+	return b
+}
+
+type dlStatus struct {
+	ID, Phase             string
+	TotalBytes, DoneBytes int64
+	BytesPerSecond        int64
+	FilesDone, FilesTotal int
+	NeedBytes, FreeBytes  int64
+	Error                 *string
+}
+
+func (d *dlRig) wait(id, what string, ok func(dlStatus) bool) dlStatus {
+	d.t.Helper()
+	var s dlStatus
+	eventually(d.t, what, func() bool {
+		s = dlStatus{}
+		code, body := d.get(id)
+		return code == 200 && json.Unmarshal([]byte(body), &s) == nil && ok(s)
+	})
+	return s
+}
+
+func (d *dlRig) waitPhase(id, phase string) dlStatus {
+	d.t.Helper()
+	return d.wait(id, id+" to be "+phase, func(s dlStatus) bool { return s.Phase == phase })
+}
+
+// hold makes the hub send `first` bytes of path from where the client asks, in small steps, and then wait for the gate, for the end of
+// the request or for the end of the test. Once the gate is closed a request is served as usual.
+func (d *dlRig) hold(path string, first int, gate chan struct{}) {
+	d.hub.onFile = func(w http.ResponseWriter, req *http.Request, stage, p string, data []byte) bool {
+		select {
+		case <-gate:
+			return false
+		default:
+		}
+		if stage != "cdn" || p != path {
+			return false
+		}
+		from := startOf(req)
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)-from))
+		if from > 0 {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, len(data)-1, len(data)))
+			w.WriteHeader(http.StatusPartialContent)
+		}
+		end := min(from+first, len(data))
+		for sent := from; sent < end; {
+			n := min(4096, end-sent)
+			w.Write(data[sent : sent+n])
+			w.(http.Flusher).Flush()
+			sent += n
+			time.Sleep(2 * time.Millisecond) // the speed has time to be seen
+		}
+		w.(http.Flusher).Flush()
+		select {
+		case <-gate:
+		case <-req.Context().Done():
+			return true
+		case <-d.hub.release:
+			return true
+		}
+		w.Write(data[end:])
+		return true
+	}
+}
+
+// stuckRehash makes the re-hash of a part file wait: the transfer is then in a place the cancel cannot reach until unblock is called.
+func (d *dlRig) stuckRehash() (entered <-chan struct{}, unblock func()) {
+	in, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	d.h.onRehash = func() {
+		once.Do(func() { close(in) })
+		<-release
+	}
+	return in, sync.OnceFunc(func() { close(release) })
+}
+
+func awaitEntered(t *testing.T, entered <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the re-hash never started")
+	}
+}
+
+func idle(engine string) string {
+	return `{"version":"2","images":["` + testImage + `"],"engine":` + engine + `,"download":true}`
+}
+
+// ---- PUT and the status ----
+
+func TestDownloadPutNewIs202AndStatusSaysDownloadTrue(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	code, body := d.put("d1", dlBody(goodToken, "config.json"))
+	wantCall(t, "put", code, body, 202, `{"id":"d1","phase":"CHECKING"}`)
+	d.waitPhase("d1", "DONE")
+	if got := d.status(); got != idle("null") {
+		t.Errorf("status after a finished download: %s", got)
+	}
+}
+
+func TestStatusVersionIs2(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	wantCall(t, "idle", 200, d.status(), 200, idle("null"))
+	gate := make(chan struct{})
+	d.hold("model.safetensors", 1000, gate)
+	d.put("d1", dlBody("", "model.safetensors"))
+	eventually(t, "the download to be the engine", func() bool { return d.status() == idle(`{"id":"d1","phase":"PULLING"}`) })
+	close(gate)
+	d.waitPhase("d1", "DONE")
+	wantCall(t, "done", 200, d.status(), 200, idle("null")) // a finished download is not an engine
+}
+
+func TestDownloadSameBodyIs200(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	gate := make(chan struct{})
+	d.hold("model.safetensors", 10_000, gate)
+	d.put("d1", dlBody(goodToken, "config.json", "model.safetensors"))
+	// another token and another order of the files are the same download
+	code, body := d.put("d1", dlBody("hf_"+strings.Repeat("b", 30), "model.safetensors", "config.json"))
+	var ref engineRef
+	if json.Unmarshal([]byte(body), &ref) != nil || code != 200 || ref.ID != "d1" || ref.Phase != "CHECKING" && ref.Phase != "DOWNLOADING" {
+		t.Errorf("same body while it runs: %d %s", code, body)
+	}
+	close(gate)
+	d.waitPhase("d1", "DONE")
+	code, body = d.put("d1", dlBody(goodToken, "config.json", "model.safetensors"))
+	wantCall(t, "same body when done", code, body, 200, `{"id":"d1","phase":"DONE"}`)
+	if n := d.hub.count("tree"); n != 1 {
+		t.Errorf("the hub's tree was read %d times, want 1: the same body must not start again", n)
+	}
+}
+
+func TestDownloadOtherBodyIs409Conflict(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.hold("model.safetensors", 10_000, make(chan struct{}))
+	d.put("d1", dlBody("", "model.safetensors"))
+	code, body := d.put("d1", dlBody("", "config.json"))
+	wantCall(t, "other files, same id", code, body, 409, `{"code":"download_conflict"}`)
+	code, body = d.put("d2", dlBody("", "model.safetensors"))
+	wantCall(t, "other id", code, body, 409, `{"code":"machine_busy"}`)
+}
+
+func TestDownloadWhileEngineExistsIs409Busy(t *testing.T) {
+	d := newDL(t, threeFiles())
+	putEngine(d.a, "e1", goodArgs())
+	waitPhase(t, d.a, "e1", "RUNNING")
+	for _, id := range []string{"e1", "d1"} {
+		code, body := d.put(id, dlBody("", "config.json"))
+		wantCall(t, "download "+id, code, body, 409, `{"code":"machine_busy"}`)
+	}
+	if d.hub.count("tree") != 0 {
+		t.Error("a refused download reached the hub")
+	}
+}
+
+func TestEnginePutWhileDownloadActiveIs409Busy(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.hold("model.safetensors", 10_000, make(chan struct{}))
+	d.put("d1", dlBody("", "model.safetensors"))
+	for _, id := range []string{"d1", "e1"} {
+		code, body := putEngine(d.a, id, goodArgs())
+		wantCall(t, "engine "+id, code, body, 409, `{"code":"machine_busy"}`)
+	}
+	if d.f.count(&d.f.ensured) != 0 || d.f.container() != nil {
+		t.Error("a refused engine reached Docker")
+	}
+	_, body := callAgent(d.a, "GET", "/v1/engine/d1", "", agentKey)
+	if !strings.Contains(body, `"phase":"PULLING"`) || !strings.Contains(body, `"log":[]`) {
+		t.Errorf("GET engine of the download's id: %s", body)
+	}
+}
+
+func TestEnginePutAfterDoneFreesTheRecord(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.put("d1", dlBody("", "config.json"))
+	d.waitPhase("d1", "DONE")
+	code, body := putEngine(d.a, "d1", goodArgs())
+	wantCall(t, "engine of the same id", code, body, 202, `{"id":"d1","phase":"PULLING"}`)
+	waitPhase(t, d.a, "d1", "RUNNING")
+	code, body = d.get("d1")
+	wantCall(t, "the record is gone", code, body, 404, `{"code":"unknown_download"}`)
+}
+
+func TestDownloadOfAnotherIdAfterDoneStartsNew(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.put("d1", dlBody("", "config.json"))
+	d.waitPhase("d1", "DONE")
+	code, body := d.put("d2", dlBody("", "config.json"))
+	wantCall(t, "d2", code, body, 202, `{"id":"d2","phase":"CHECKING"}`)
+	d.waitPhase("d2", "DONE")
+	code, body = d.get("d1")
+	wantCall(t, "d1", code, body, 404, `{"code":"unknown_download"}`)
+	code, body = callAgent(d.a, "DELETE", "/v1/engine/d2", "", agentKey) // a finished record of this id is dropped
+	wantCall(t, "delete engine", code, body, 200, `{}`)
+	if code, _ = d.get("d2"); code != 404 {
+		t.Errorf("GET d2 after DELETE engine: %d", code)
+	}
+}
+
+func TestFailedDownloadShowsItsCodeAndStartsAgainWithTheSameBody(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.put("d1", dlBody("", "no-such-file.bin"))
+	s := d.waitPhase("d1", "FAILED")
+	if s.Error == nil || *s.Error != "hf_not_found" || d.status() != idle("null") {
+		t.Errorf("failed: %+v, status %s", s, d.status())
+	}
+	code, body := d.put("d1", dlBody("", "no-such-file.bin"))
+	wantCall(t, "same body after FAILED", code, body, 202, `{"id":"d1","phase":"CHECKING"}`)
+	d.waitPhase("d1", "FAILED")
+	if n := d.hub.count("tree"); n != 2 {
+		t.Errorf("the hub's tree was read %d times, want 2", n)
+	}
+}
+
+// ---- what the body may hold ----
+
+func TestDownloadBadMembersAre422WithFlagAndNoValue(t *testing.T) {
+	mk := func(f func(*dlRequest)) string {
+		q := dlRequest{Repo: testRepo, Revision: testRev, Files: []string{"config.json"}}
+		f(&q)
+		b, _ := json.Marshal(q)
+		return string(b)
+	}
+	many := make([]string, 513)
+	for i := range many {
+		many[i] = "f" + strconv.Itoa(i)
+	}
+	notFile, bad := `{"code":"file_not_allowed"}`, func(flag string) string { return `{"code":"argument_not_allowed","flag":"` + flag + `"}` }
+	for _, c := range []struct{ name, body, want string }{
+		{"repo", mk(func(q *dlRequest) { q.Repo = "CANARY-no-slash" }), bad("repo")},
+		{"revision", mk(func(q *dlRequest) { q.Revision = "CANARY" }), bad("revision")},
+		{"repo before revision", mk(func(q *dlRequest) { q.Repo, q.Revision = "CANARY", "CANARY" }), bad("repo")},
+		{"dot dot", mk(func(q *dlRequest) { q.Files = []string{"a/../CANARY"} }), notFile},
+		{"leading slash", mk(func(q *dlRequest) { q.Files = []string{"/etc/CANARY"} }), notFile},
+		{"513 files", mk(func(q *dlRequest) { q.Files = many }), notFile},
+		{"no files", mk(func(q *dlRequest) { q.Files = nil }), notFile},
+		{"duplicate", mk(func(q *dlRequest) { q.Files = []string{"a", "b", "a"} }), notFile},
+		{"token too short", mk(func(q *dlRequest) { q.HFToken = "hf_CANARY" }), bad("hfToken")},
+		{"token x", mk(func(q *dlRequest) { q.HFToken = "hf_x" }), bad("hfToken")},
+		{"token without hf_", mk(func(q *dlRequest) { q.HFToken = "xx_" + strings.Repeat("a", 30) }), bad("hfToken")},
+		{"token 201 characters", mk(func(q *dlRequest) { q.HFToken = "hf_" + strings.Repeat("a", 201) }), bad("hfToken")},
+		{"token with a dash", mk(func(q *dlRequest) { q.HFToken = "hf_" + strings.Repeat("a", 29) + "-" }), bad("hfToken")},
+		{"negative memory", mk(func(q *dlRequest) { q.MemoryBytes = -1 }), bad("memoryBytes")},
+		{"memory over 2^50", mk(func(q *dlRequest) { q.MemoryBytes = 1<<50 + 1 }), bad("memoryBytes")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDL(t, threeFiles())
+			code, body := d.put("d1", c.body)
+			wantCall(t, c.name, code, body, 422, c.want)
+			if d.hub.count("tree") != 0 {
+				t.Error("a refused body reached the hub")
+			}
+			if code, _ := d.get("d1"); code != 404 {
+				t.Errorf("a refused body left a record: GET answers %d", code)
+			}
+		})
+	}
+}
+
+func TestDownloadEdgeValuesAreAccepted(t *testing.T) {
+	d := newDL(t, threeFiles())
+	files512 := make([]string, 512)
+	for i := range files512 {
+		files512[i] = "f" + strconv.Itoa(i)
+	}
+	for i, c := range []struct {
+		q    dlRequest
+		want int
+	}{
+		{dlRequest{Files: files512}, 202},
+		{dlRequest{Files: []string{"a"}, HFToken: "hf_" + strings.Repeat("a", 200), MemoryBytes: 1 << 50}, 202},
+		{dlRequest{Files: []string{"a"}, HFToken: "hf_" + strings.Repeat("a", 19)}, 422},
+		{dlRequest{Files: []string{"a"}, HFToken: "hf_" + strings.Repeat("a", 20)}, 202},
+	} {
+		c.q.Repo, c.q.Revision = testRepo, testRev
+		b, _ := json.Marshal(c.q)
+		id := "d" + strconv.Itoa(i+1)
+		if code, body := d.put(id, string(b)); code != c.want {
+			t.Errorf("case %d: %d %s, want %d", i, code, body, c.want)
+		} else if code == 202 { // none of these files is in the hub: the download ends at once
+			d.waitPhase(id, "FAILED")
+		}
+	}
+}
+
+func TestUnknownMemberIs400(t *testing.T) {
+	d := newDL(t, threeFiles())
+	good := dlBody(goodToken, "config.json")
+	for name, body := range map[string]string{
+		"an extra member":  strings.Replace(good, "{", `{"extra":1,`, 1),
+		"an engine member": strings.Replace(good, "{", `{"image":"x",`, 1),
+		"two objects":      good + good,
+		"cut off":          good[:len(good)-3],
+		"empty":            "",
+		"over 64 KiB":      `{"repo":"` + strings.Repeat("a", 70<<10) + `"}`,
+	} {
+		code, got := d.put("d1", body)
+		wantCall(t, name, code, got, 400, `{"code":"invalid_request"}`)
+	}
+	// The engine's own decoder keeps refusing what it does not know: the token is never an engine member.
+	code, body := callAgent(d.a, "PUT", "/v1/engine/e1", strings.Replace(putBody(goodArgs(), testKey), "{", `{"hfToken":"`+goodToken+`",`, 1), agentKey)
+	wantCall(t, "engine body with hfToken", code, body, 400, `{"code":"invalid_request"}`)
+	if d.f.count(&d.f.ensured) != 0 {
+		t.Error("a refused engine body reached Docker")
+	}
+}
+
+// ---- GET ----
+
+func TestGetDownloadShowsCountersAndSpeed(t *testing.T) {
+	files := threeFiles()
+	var total int64
+	for _, b := range files {
+		total += int64(len(b))
+	}
+	d := newDL(t, files, "model.safetensors")
+	gate := make(chan struct{})
+	d.hold("model.safetensors", 200_000, gate)
+	d.put("d1", dlBody(goodToken, "config.json", "model.safetensors", "sub/dir/tokenizer.model"))
+	s := d.wait("d1", "a speed above zero", func(s dlStatus) bool { return s.BytesPerSecond > 0 })
+	if s.Phase != "DOWNLOADING" || s.TotalBytes != total || s.FilesTotal != 3 || s.Error != nil || s.NeedBytes != 0 || s.FreeBytes != 0 || s.DoneBytes <= 0 {
+		t.Errorf("while it runs: %+v (total %d)", s, total)
+	}
+	s = d.wait("d1", "every byte the hub let through", func(s dlStatus) bool { return s.DoneBytes == 200_000+6+70_000 })
+	if s.FilesDone != 2 || s.TotalBytes != total {
+		t.Errorf("paused: %+v", s)
+	}
+	d.wait("d1", "the speed to fall to zero", func(s dlStatus) bool { return s.BytesPerSecond == 0 && s.Phase == "DOWNLOADING" })
+	close(gate)
+	s = d.waitPhase("d1", "DONE")
+	if s.DoneBytes != total || s.FilesDone != 3 || s.BytesPerSecond != 0 {
+		t.Errorf("done: %+v", s)
+	}
+}
+
+func TestUnknownDownloadIs404UnknownDownload(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	code, body := d.get("d1")
+	wantCall(t, "no download", code, body, 404, `{"code":"unknown_download"}`)
+	d.hold("model.safetensors", 10_000, make(chan struct{}))
+	d.put("d1", dlBody("", "model.safetensors"))
+	code, body = d.get("d2")
+	wantCall(t, "another id", code, body, 404, `{"code":"unknown_download"}`)
+	code, body = d.get("A_B")
+	wantCall(t, "a bad id", code, body, 400, `{"code":"invalid_request"}`)
+	code, body = callAgent(d.a, "POST", "/v1/download/d1", "", agentKey)
+	wantCall(t, "another method", code, body, 404, `{"code":"not_found"}`)
+	for _, m := range []string{"PUT", "GET", "DELETE"} {
+		if code, body := callAgent(d.a, m, "/v1/download/d1", dlBody("", "config.json"), ""); code != 401 || body != "" {
+			t.Errorf("%s without the key: %d %q", m, code, body)
+		}
+	}
+}
+
+func TestGetDownloadSaysCheckingWhileAPrefixIsRehashed(t *testing.T) {
+	data := fill(5, 300_000)
+	d := newDL(t, map[string][]byte{"model.safetensors": data}, "model.safetensors")
+	d.part(data, 100_000)
+	entered, unblock := d.stuckRehash()
+	defer unblock()
+	gate := make(chan struct{})
+	d.hold("model.safetensors", 50_000, gate)
+	d.a.speedTick = time.Hour // the sampler never speaks: the speed below is the one the test sets
+	d.put("d1", dlBody("", "model.safetensors"))
+	awaitEntered(t, entered)
+	d.a.mu.Lock()
+	d.a.dl.bps.Store(777)
+	d.a.mu.Unlock()
+	s := d.read("d1")
+	if s.Phase != "CHECKING" || s.BytesPerSecond != 0 || s.DoneBytes != 100_000 || s.TotalBytes != 300_000 {
+		t.Errorf("during the re-hash: %+v", s)
+	}
+	unblock()
+	d.waitPhase("d1", "DOWNLOADING")
+	close(gate)
+	d.waitPhase("d1", "DONE")
+}
+
+func (d *dlRig) read(id string) dlStatus {
+	d.t.Helper()
+	code, body := d.get(id)
+	var s dlStatus
+	if code != 200 || json.Unmarshal([]byte(body), &s) != nil {
+		d.t.Fatalf("GET download %s: %d %s", id, code, body)
+	}
+	return s
+}
+
+// ---- DELETE ----
+
+// cancelMidFile starts a download that stops half way through the big file, waits for the bytes, and sends the DELETE.
+func cancelMidFile(t *testing.T, query string) (d *dlRig, data []byte, gate chan struct{}, code int, body string) {
+	t.Helper()
+	data = fill(6, 300_000)
+	d = newDL(t, map[string][]byte{"model.safetensors": data, "config.json": []byte("hello\n")}, "model.safetensors")
+	gate = make(chan struct{})
+	d.hold("model.safetensors", 100_000, gate)
+	d.put("d1", dlBody(goodToken, "config.json", "model.safetensors"))
+	d.wait("d1", "the bytes before the stop", func(s dlStatus) bool { return s.DoneBytes >= 100_006 })
+	code, body = d.del("d1", query)
+	return
+}
+
+func TestDeleteDownloadCancelsAndKeepsIncomplete(t *testing.T) {
+	d, data, gate, code, body := cancelMidFile(t, "")
+	wantCall(t, "delete", code, body, 200, `{"id":"d1","phase":"CANCELLED"}`)
+	inc := d.blob(sha256hex(data)) + ".incomplete"
+	if fi, err := os.Stat(inc); err != nil || fi.Size() < 100_000 || fi.Size() >= 300_000 {
+		t.Errorf("the part file after a cancel: %v %v", fi, err)
+	}
+	if !exists(d.blob(gitOid([]byte("hello\n")))) {
+		t.Error("a finished file went with the cancel")
+	}
+	if s := d.read("d1"); s.Phase != "CANCELLED" || s.Error != nil {
+		t.Errorf("GET after the cancel: %+v", s)
+	}
+	if got := d.status(); got != idle("null") {
+		t.Errorf("status after the cancel: %s", got)
+	}
+	// the same PUT again goes on from the part file
+	close(gate)
+	code, body = d.put("d1", dlBody(goodToken, "config.json", "model.safetensors"))
+	wantCall(t, "put after the cancel", code, body, 202, `{"id":"d1","phase":"CHECKING"}`)
+	d.waitPhase("d1", "DONE")
+}
+
+func TestDeletePurgeRemovesIncomplete(t *testing.T) {
+	d, data, _, code, body := cancelMidFile(t, "?purge=1")
+	wantCall(t, "delete", code, body, 200, `{"id":"d1","phase":"CANCELLED"}`)
+	if exists(d.blob(sha256hex(data)) + ".incomplete") {
+		t.Error("purge left the part file")
+	}
+	if !exists(d.blob(gitOid([]byte("hello\n")))) {
+		t.Error("purge removed a finished file")
+	}
+}
+
+func TestDeleteUnknownDownloadIs200Empty(t *testing.T) {
+	d := newDL(t, threeFiles())
+	code, body := d.del("d9", "?purge=1")
+	wantCall(t, "unknown id", code, body, 200, `{}`)
+}
+
+func TestDeleteWaitsOutsideTheLockAndAnswers202WhenTheTransferIsStuck(t *testing.T) {
+	data := fill(8, 300_000)
+	d := newDL(t, map[string][]byte{"model.safetensors": data}, "model.safetensors")
+	d.part(data, 100_000)
+	entered, unblock := d.stuckRehash()
+	defer unblock()
+	d.a.stopWait = 600 * time.Millisecond
+	d.put("d1", dlBody("", "model.safetensors"))
+	awaitEntered(t, entered)
+	type answer struct {
+		code int
+		body string
+	}
+	answered := make(chan answer, 1)
+	go func() { c, b := d.del("d1", ""); answered <- answer{c, b} }()
+	var slowest time.Duration
+	timed := func() string { // a read of the status while the DELETE waits must not wait for it
+		start := time.Now()
+		defer func() { slowest = max(slowest, time.Since(start)) }()
+		return d.status()
+	}
+	eventually(t, "the cancel to start", func() bool { return timed() == idle(`{"id":"d1","phase":"STOPPING"}`) })
+	timed()
+	if slowest > 200*time.Millisecond {
+		t.Errorf("GET /v1/status waited %v for a DELETE", slowest)
+	}
+	select {
+	case a := <-answered:
+		wantCall(t, "delete of a stuck transfer", a.code, a.body, 202, `{"id":"d1","phase":"CHECKING"}`)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the DELETE never answered")
+	}
+	unblock()
+	d.waitPhase("d1", "CANCELLED")
+}
+
+func TestDeleteEngineCancelsTheDownloadOfThatId(t *testing.T) {
+	data := fill(7, 300_000)
+	d := newDL(t, map[string][]byte{"model.safetensors": data}, "model.safetensors")
+	d.part(data, 100_000)
+	entered, unblock := d.stuckRehash()
+	defer unblock()
+	d.put("d1", dlBody("", "model.safetensors"))
+	awaitEntered(t, entered)
+	code, body := callAgent(d.a, "DELETE", "/v1/engine/d1", "", agentKey)
+	wantCall(t, "delete engine", code, body, 202, `{"id":"d1","phase":"STOPPING"}`)
+	code, body = callAgent(d.a, "GET", "/v1/engine/d1", "", agentKey)
+	if code != 200 || !strings.Contains(body, `"phase":"STOPPING"`) {
+		t.Errorf("GET engine while it stops: %d %s", code, body)
+	}
+	unblock()
+	waitGone(t, d.a, "d1")
+	code, body = d.get("d1")
+	wantCall(t, "GET download after it", code, body, 404, `{"code":"unknown_download"}`)
+	if d.f.count(&d.f.ensured) != 0 || d.f.count(&d.f.stops) != 0 {
+		t.Error("the cancel of a download reached Docker")
+	}
+}
+
+// ---- restart ----
+
+func TestRestartResumes(t *testing.T) {
+	data := fill(9, 600_000)
+	r := newRig(t, map[string][]byte{"model.safetensors": data}, "model.safetensors")
+	first := dlAgent(t, r, log.New(io.Discard, "", 0))
+	gate := make(chan struct{})
+	first.hold("model.safetensors", 200_000, gate)
+	first.put("d1", dlBody(goodToken, "model.safetensors"))
+	first.wait("d1", "the bytes before the restart", func(s dlStatus) bool { return s.DoneBytes == 200_000 })
+	first.del("d1", "")
+	fi, err := os.Stat(r.blob(sha256hex(data)) + ".incomplete")
+	if err != nil || fi.Size() != 200_000 {
+		t.Fatalf("the part file the first agent left: %v %v", fi, err)
+	}
+	close(gate)
+
+	again := dlAgent(t, r, log.New(io.Discard, "", 0)) // a new agent: its memory is empty, the cache is the same
+	if code, _ := again.get("d1"); code != 404 {
+		t.Errorf("the new agent knows the download: %d", code)
+	}
+	code, body := again.put("d1", dlBody(goodToken, "model.safetensors"))
+	wantCall(t, "put on the new agent", code, body, 202, `{"id":"d1","phase":"CHECKING"}`)
+	s := again.waitPhase("d1", "DONE")
+	if s.DoneBytes != 600_000 || s.TotalBytes != 600_000 {
+		t.Errorf("after the restart: %+v", s)
+	}
+	cdn := r.hub.seen("cdn")
+	if last := cdn[len(cdn)-1]; last.rng != "bytes=200000-" {
+		t.Errorf("the second transfer asked for %q, want only the missing bytes", last.rng)
+	}
+	r.mustRead(filepath.Join(r.dir(), "snapshots", testRev, "model.safetensors"), data)
+}
+
+// ---- the token ----
+
+func TestTokenCanaryIsInNoLogNoAnswerNoContainer(t *testing.T) {
+	canary := "hf_CANARYtoken9f3a7c1d5b2e4d8e1b7a6c3f"
+	hub := newHub(threeFiles(), "model.safetensors")
+	hub.start(t, false)
+	var out syncBuf
+	d := dlAgent(t, rigFor(t, hub), log.New(&out, "", 0))
+	var treeFails atomic.Bool
+	treeFails.Store(true)
+	hub.onTree = func(w http.ResponseWriter, req *http.Request) bool { // a hub that answers with what it was given
+		if treeFails.Load() {
+			http.Error(w, "denied for "+req.Header.Get("Authorization"), http.StatusInternalServerError)
+		}
+		return treeFails.Load()
+	}
+	hub.onFile = func(w http.ResponseWriter, req *http.Request, stage, p string, data []byte) bool {
+		tok := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+		switch stage {
+		case "resolve": // the token in the address of the redirect
+			http.Redirect(w, req, "/cdn/"+p+"?X-Amz-Signature="+tok, http.StatusFound)
+		case "cdn":
+			http.Error(w, "denied for "+tok+" at "+req.URL.RawQuery, http.StatusInternalServerError)
+		}
+		return stage == "cdn" || stage == "resolve"
+	}
+	body := dlBody(canary, "model.safetensors")
+	for _, tree := range []bool{true, false} { // first the tree call fails, then the file call does
+		treeFails.Store(tree)
+		if code, got := d.put("d1", body); code != 202 {
+			t.Fatalf("put: %d %s", code, got)
+		}
+		if s := d.waitPhase("d1", "FAILED"); s.Error == nil || *s.Error != "network" {
+			t.Fatalf("the download should fail with the code network: %+v", s)
+		}
+	}
+	if h := hub.seen("resolve"); len(h) == 0 || h[0].auth != "Bearer "+canary {
+		t.Fatalf("the token never reached the hub, so the test proves nothing: %+v", h)
+	}
+	code, got := putEngine(d.a, "e1", goodArgs())
+	if code != 202 {
+		t.Fatalf("engine put after the failed download: %d %s", code, got)
+	}
+	waitPhase(t, d.a, "e1", "RUNNING")
+	seen := []string{out.String(), d.status(), fmt.Sprintf("%+v", d.f.spec)}
+	for _, path := range []string{"/v1/download/d1", "/v1/engine/e1", "/v1/engine/d1"} {
+		_, b := callAgent(d.a, "GET", path, "", agentKey)
+		seen = append(seen, b)
+	}
+	_, b := d.get("d1")
+	seen = append(seen, b)
+	for _, s := range seen {
+		if strings.Contains(s, canary) || strings.Contains(s, canary[3:]) || strings.Contains(s, "CANARY") {
+			t.Errorf("the token is in %q", s)
+		}
+	}
+	logged := out.String()
+	for _, want := range []string{"download d1: started", "download d1: network"} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("the log lacks %q: %s", want, logged)
+		}
+	}
+	for _, name := range []string{testRepo, testRev, "model.safetensors", "config.json", "127.0.0.1"} {
+		if strings.Contains(logged, name) {
+			t.Errorf("the log names %q: %s", name, logged)
+		}
+	}
+	env := d.f.spec.Env
+	if _, ok := env["HF_TOKEN"]; ok || len(env) != 1 {
+		t.Errorf("the engine's environment: %v", slices.Sorted(maps.Keys(env)))
+	}
+}
+
+// ---- offline start ----
+
+func markerFor(t *testing.T, cache, repoDir, rev string) {
+	t.Helper()
+	dir := filepath.Join(cache, "hub", repoDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".carmona-complete-"+rev), []byte("config.json\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOfflineIsSetOnlyWhenTheMarkerExists(t *testing.T) {
+	rev := strings.Repeat("a", 40) // the revision of goodArgs
+	for _, c := range []struct {
+		name, folder, rev string // the marker to put in the cache, if any
+		offline           bool
+	}{
+		{"no marker", "", "", false},
+		{"a marker of another revision", "models--org--model", strings.Repeat("b", 40), false},
+		{"a marker of another model", "models--org--other", rev, false},
+		{"the marker of the model and revision", "models--org--model", rev, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake()
+			a := newTestAgent(f)
+			a.cacheDir = t.TempDir()
+			if c.folder != "" {
+				markerFor(t, a.cacheDir, c.folder, c.rev)
+			}
+			putEngine(a, "e1", goodArgs())
+			waitPhase(t, a, "e1", "RUNNING")
+			want := map[string]string{keyEnv: testKey}
+			if c.offline {
+				want["HF_HUB_OFFLINE"] = "1"
+			}
+			if !maps.Equal(f.spec.Env, want) {
+				t.Errorf("the container's environment: %v, want the names %v", slices.Sorted(maps.Keys(f.spec.Env)), slices.Sorted(maps.Keys(want)))
+			}
+			if want := (request{Image: testImage, Args: goodArgs(), Env: map[string]string{keyEnv: testKey}}).hash(); f.spec.Body != want {
+				t.Error("the offline setting changed the body label of the container")
+			}
+		})
+	}
+}
+
+func TestRequestEnvHFHubOfflineIsRefused(t *testing.T) {
+	f := newFake()
+	a := newTestAgent(f)
+	b, _ := json.Marshal(request{Image: testImage, Args: goodArgs(), Env: map[string]string{keyEnv: testKey, "HF_HUB_OFFLINE": "1"}})
+	code, body := callAgent(a, "PUT", "/v1/engine/e1", string(b), agentKey)
+	wantCall(t, "HF_HUB_OFFLINE in the request", code, body, 422, `{"code":"argument_not_allowed","flag":"HF_HUB_OFFLINE"}`)
+	if f.count(&f.ensured) != 0 {
+		t.Error("a refused request reached Docker")
+	}
+}
+
+func TestEnginePutWithoutDownloadIsUnchanged(t *testing.T) {
+	g := loadGolden(t)
+	for _, r := range g.Recipes {
+		t.Run(r.Name, func(t *testing.T) {
+			f := newFake()
+			a := newAgent(agentKey, []string{g.Image}, f, log.New(io.Discard, "", 0))
+			a.cacheDir = t.TempDir()
+			b, _ := json.Marshal(request{Image: g.Image, Args: r.Args, Env: map[string]string{keyEnv: g.EngineKey}})
+			if code, body := callAgent(a, "PUT", "/v1/engine/e1", string(b), agentKey); code != 202 {
+				t.Fatalf("put: %d %s", code, body)
+			}
+			waitPhase(t, a, "e1", "RUNNING")
+			if !slices.Equal(f.spec.Args, r.Args) || !maps.Equal(f.spec.Env, map[string]string{keyEnv: g.EngineKey}) {
+				t.Errorf("recipe %s: args %v env names %v", r.Name, f.spec.Args, slices.Sorted(maps.Keys(f.spec.Env)))
+			}
+		})
+	}
+}
+
+// ---- the setting ----
+
+func TestConfigCacheDir(t *testing.T) {
+	c, err := loadConfig(cfgEnv(t, nil))
+	if err != nil || c.cacheDir != "/cache" {
+		t.Errorf("the default: %q %v", c.cacheDir, err)
+	}
+	c, err = loadConfig(cfgEnv(t, map[string]string{"AGENT_CACHE_DIR": "/data/hf"}))
+	if err != nil || c.cacheDir != "/data/hf" {
+		t.Errorf("a set value: %q %v", c.cacheDir, err)
+	}
+	refused(t, "AGENT_CACHE_DIR", cfgEnv(t, map[string]string{"AGENT_CACHE_DIR": "CANARY/relative"}))
+}
