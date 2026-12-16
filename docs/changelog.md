@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, the list of engine members that never reach a customer is complete
+
+The list was checked against the response classes of the pinned vLLM release and the newer one, and two members were missing: `ec_transfer_params`, which a plain answer of the pinned release carries as a top-level null, and `weight_versions`, which the newer release puts on a choice and on the last choice of a stream. Both are now taken out like the others, whatever they hold. `usage` and its details, `reasoning`, `tool_calls`, `refusal`, `stop_reason` and `logprobs` stay, and a member nobody has named still passes. A `chat_template_kwargs` that is not an object now answers `chat_template_kwargs must be an object.` and no longer the text about `enable_thinking`, and the 400 for `reasoning_effort` `none` with `enable_thinking` `true` has its text on the pages. See the [API reference](api/reference.md) and [Inference](services/inference.md).
+
 ## 2026-12-16, a customer can switch thinking off
 
 A request can now turn a model's thinking off, with `reasoning_effort: "none"` or `chat_template_kwargs: {"enable_thinking": false}`, which are one ask. The engine receives exactly the boolean `enable_thinking`, and the answer is expected to hold no thinking; `reasoning_tokens` is 0 when the engine reports it. A model says it has the switch with `reasoning.enable-thinking` (in a registration, `reasoning.enableThinking`), which needs no levels; without it the request is `400 unsupported_parameter` (`This model has no thinking switch.`). `chat_template_kwargs` is no longer dropped without a word: a member other than `enable_thinking`, or a value that is not a boolean, is a 400 too. A limit reached while the model is thinking, `finish_reason` `length` with `content` null, and `content` that starts with line breaks are now said in the reference. See [the request fields](api/reference.md#request-fields) and [Reasoning level](services/inference.md#reasoning-level).

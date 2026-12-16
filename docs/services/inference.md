@@ -150,7 +150,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
 | 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes |
 | 400 | `unsupported_n` | `n` is present and not 1 |
-| 400 | `unsupported_parameter` | `response_format` other than text, `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |
+| 400 | `unsupported_parameter` | `response_format` other than text, `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a `chat_template_kwargs` that is not an object, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |
 | 400 | `invalid_messages` | `messages` missing, not an array, or empty |
 | 400 | `unsupported_content` | a content part that is not text |
 | 400 | `invalid_max_tokens` | `max_tokens` (or `max_completion_tokens`) outside 1 to the model's `max-output` |
@@ -201,8 +201,8 @@ the model's entry, never by the client:
   false: asking such a model for no thinking is `400 unsupported_parameter` with `This model has no thinking switch.`,
   because a switch the template ignores would leave the model thinking. Any other
   member of `chat_template_kwargs` is `400 unsupported_parameter` (`chat_template_kwargs accepts only enable_thinking.`),
-  as is a value that is not a JSON boolean (`chat_template_kwargs.enable_thinking must be true or false.`): a template
-  member changes the prompt, so it is refused and not dropped. A JSON `null` or an empty object is not sent. With thinking
+  as is a value that is not a JSON boolean (`chat_template_kwargs.enable_thinking must be true or false.`) and a `chat_template_kwargs` that is not an object (`chat_template_kwargs must be an object.`): a template
+  member changes the prompt, so it is refused and not dropped. `reasoning_effort` `none` together with `enable_thinking` `true` is `400 unsupported_parameter` (`reasoning_effort none and chat_template_kwargs.enable_thinking true disagree.`), except on a model that lists `none` as a level. A JSON `null` or an empty object is not sent. With thinking
   off the model is expected to answer with no reasoning tokens, so `completion_tokens` is smaller; `max_tokens` and admission are
   unchanged.
 
