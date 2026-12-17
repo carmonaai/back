@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-17, a GGUF is sized with llama.cpp's own overhead and the image is pinned
+
+The fit rule adds 0.50 GiB for the engine itself to a GGUF model and keeps 1.40 GiB for every other model, so the offers, the launch check and the choice of the file and the pool all follow one function and more GGUF files fit a small card than before. `carmona.deployment.engine.images.llamacpp` is now set in the shipped configuration to the pinned llama.cpp server image; the machine's agent must allow the same image, and an empty value turns GGUF off (it no longer stops the service from starting). See [Catalog](services/catalog.md#gguf-repositories), [Configuration](operations/configuration.md) and [Run on an own machine](operations/own-machine.md).
+
 ## 2026-12-17, the deployment service starts llama.cpp
 
 A rental whose stored spec names the engine `llamacpp` is started after its download, which fetches every shard of the chosen GGUF file, with the arguments of the agent's llamacpp table: the file name (never a path), the alias, one window per slot and a pool of slots x context, the KV word `f16` or `q8_0`, and the key in `LLAMA_API_KEY`. A spec the recipe refuses (another KV word, no file, a pool above 8,388,608 tokens) ends the step with `engine_failed` and the detail `engine_args`, and the agent is not asked. The setting `carmona.deployment.engine.images.llamacpp` has no value in the shipped configuration. A vLLM or basalt rental builds what it did. See [Run on an own machine](operations/own-machine.md) and [Configuration](operations/configuration.md).
