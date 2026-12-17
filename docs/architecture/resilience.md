@@ -115,7 +115,7 @@ a retry would replay tokens the client has — the stream carries the error and 
    `ChatHandler` ends the stream with an OpenAI-shaped error event followed by `data: [DONE]`, and the usage
    event records the outcome as `error`: recorded, and not billed, because the failure is ours.
 5. **The usage is settled either way**: `Admission.settle` runs before the usage event, and the event reaches
-   the Valkey stream whatever happened, so a stream the client cancels is billed for what the last chunk said it generated.
+   the Valkey stream whatever happened, so a cancelled stream is billed for what the engine said (vLLM sends usage with each chunk), and for the chunks relayed when it sent none ([Ending](../requests/ending.md)).
 6. **Each row ends in a different number**, and the difference is the point: two 503s that name a time to
    come back, and a stream that ends with an error the caller must not retry.
 

@@ -200,7 +200,8 @@ time from Valkey rather than from the service, so replicas with drifting clocks 
 comes back.
 
 Inside one tier, the per-organization in-flight cap (`max-in-flight`: trial 2, standard 4, enterprise 16) is
-what stops one organization filling its tier's share of the engine. It is a lease in Valkey,
+what stops one organization filling its tier's share of the engine (it does not apply to an organization's own deployment, which
+names no limits for the tier and which only its owner can call: [Admission](../requests/admission.md#an-own-deployment-has-no-tier-limits)). It is a lease in Valkey,
 `lease:{model}:org:{org}`, one for each request in flight, so every inference replica counts the same
 organization together. Ordering between *waiting* organizations is
 the virtual token counter — the organization with the lowest tokens served-plus-reserved goes first. That is
