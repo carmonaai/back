@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-17, a cancelled answer of llama.cpp or basalt is counted by what was written
+
+An engine that sends its usage only in the last chunk (llama.cpp, basalt) used to leave a stream the client left, or that ended in error or timed out, with 0 output tokens, though hundreds had been written. The usage event now counts one output token for each chunk relayed that carried content or reasoning, and the thinking part from the reasoning ones; a request with usage from the engine is unchanged. For a shared model with a price, a cancelled answer on such an engine is now billed its written output, as it already was on vLLM, and the count is a floor (a chunk may hold more than one token). Pages: [how a request ends](requests/ending.md), [the billing decisions](reference/decisions-product-and-billing.md) and [known gaps](reference/gaps-ceilings.md), whose llama.cpp metrics fixture is now a capture of a running server.
+
 ## 2026-12-17, the backend pins the certificate of an engine and never falls back to http
 
 A replica of a model has an optional `pin`, the sha256 of its engine's certificate, kept by the registry for an `https` url only. The deployment service's engine probe and the inference service's engine client speak TLS 1.3, trust a pinned address by that one certificate (no chain, no name, no system list) and refuse an unpinned self-signed one; the deployment service's identity call proves a certificate with the agent key before its pin is believed, and both registration builders send the `https` address and the pin of a rented machine's engine. [The model service](services/model.md), [known gaps](reference/gaps-ceilings.md) and [the security page](architecture/security.md) say what is and is not closed.
