@@ -192,6 +192,15 @@ change before you push it, install them and run the command CI runs, `mkdocs bui
 - **No third-party code.** Plain `docker` and two actions of GitHub's own, `actions/checkout` and `actions/attest-build-provenance`, each pinned by full commit SHA with its version in a comment, because the workflow can write packages.
 - **One repository setting.** The first push creates the package `machine-agent` private, and nothing in the file can change that. An owner of the organization makes it public once, on the package's settings page, so that a machine pulls with no login. Until then a pull answers `denied`.
 
+## The `agent-rental-image` workflow
+
+`agent-rental-image.yaml` publishes the image of the agent for a machine that is reached over the open internet (`machine-agent/Dockerfile.rental`): Ubuntu 24.04 by digest, the docker engine, the NVIDIA container toolkit and the agent, with the entry script `rental-start.sh`. [TLS mode](own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet) says what the agent does inside it.
+
+- **Trigger.** `workflow_dispatch` only, which the job refuses off `main`. It has no push trigger on purpose: publishing this image is a decision, not a side effect of a change in `machine-agent/`. `docker/check-copies.sh` fails when a push trigger stands in the file.
+- **Pins.** The Dockerfile names the base by digest, writes every package of its install line as `name=exact-version` and checks the two repository keys by sha256. A step of the workflow, and the same two greps in `docker/check-copies.sh`, fail a package without `=`. A version that leaves its repository makes the build fail loudly; the fix is to bump the line from the repository's own index.
+- **The job** is the one of `agent-image`: tests first (`docker build --target test machine-agent`), then login with the workflow's token, the build of `machine-agent/Dockerfile.rental` for `linux/amd64`, a push as `<owner>/agent-rental:<commit>` and `:main` and never `latest`, the digest the registry holds, build provenance for it, and the reference and the verify command in the summary. The limit is 30 minutes.
+- **One repository setting.** The first push creates the package `agent-rental` private. An owner of the organization makes it public once, on the package's settings page, so that a machine pulls with no login. Until then a pull answers `denied`.
+
 ## The `engine-image-basalt` workflow
 
 `engine-image-basalt.yaml` publishes the image of the basalt engine (`engine-images/basalt/`), the second engine besides vLLM, on GitHub's container registry. The image holds no model and no secret: the machine agent downloads the model into a volume and passes the key in the environment, and the image's entry point turns both into a basalt command line. The workflow is a copy of `agent-image`, with the differences below.

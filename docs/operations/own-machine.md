@@ -4,7 +4,7 @@ This page is for the person who runs the stack and has a computer with a GPU of 
 
 ## Before you start
 
-- The machine runs Docker with GPU support, and the computer that runs the stack reaches it over a private network that encrypts its own traffic. The agent speaks plain `http`, so that network is all that stands between the open internet and the agent's key. The Hugging Face token of a gated model, when a launch has one, travels in the body of the download request inside that private link and nowhere else.
+- The machine runs Docker with GPU support, and the computer that runs the stack reaches it over a private network that encrypts its own traffic. The agent speaks plain `http`, so that network is all that stands between the open internet and the agent's key. A machine that is reached over the open internet runs the agent in [TLS mode](#tls-mode-for-a-machine-reached-over-the-open-internet) instead. The Hugging Face token of a gated model, when a launch has one, travels in the body of the download request inside that private link and nowhere else.
 - The rule is one backend stack per machine. The audit stops every engine of the platform's shape that its own database does not know, so a second stack on the same machine would stop the first one's engines.
 - Your real values go in your own `docker/.env`, which git ignores, and in no file of the repository: not the machine's addresses, not its name, not its place. Every address below is a placeholder.
 - A stack with no machine needs none of this. `deployment-service` reads the two secret files and the machine's settings only when a machine is configured.
@@ -223,6 +223,25 @@ The agent reads standard output only, for 5 seconds at most and 64 KiB at most, 
 - The values are the whole card's, not the engine's share.
 
 **Security.** The agent already holds the Docker socket, so exec adds no power. The command is a constant of the agent, the container is found by the agent's own name (`carmona-engine-` and the id, after the id is checked), Docker's exec body is constant, and the answer is parsed numbers, never raw output. Because the command is found by `PATH` inside a container that runs a customer's chosen model code, its output is untrusted, which is why every field is matched strictly. An agent image built before this route answers 400 for it, and the backend reads that as no reading; [update the agent](#install-the-agent-on-the-machine) to get numbers.
+
+## TLS mode, for a machine reached over the open internet
+
+With `AGENT_TLS=1` the agent ends TLS itself, for its own API and for the engine, and proves who it is. Without `AGENT_TLS` nothing on this page changes: plain `http`, the bearer key, the private network. The settings:
+
+| Variable | Value |
+| --- | --- |
+| `AGENT_TLS` | `1`, or empty (plain). Any other value stops the agent at start. |
+| `AGENT_LISTEN` | The API door, as above, for example `0.0.0.0:7870`. |
+| `AGENT_ENGINE_TLS_LISTEN` | The engine door, `host:port` by the same rule and on another port than `AGENT_LISTEN`, for example `0.0.0.0:7871`. Required with `AGENT_TLS=1` and refused without it: a half-set TLS is a mistake, not a mode. |
+| `AGENT_ENGINE_BIND` | With `AGENT_TLS=1` it must be `127.0.0.1` or `::1`. The engine's own port 8000 then stays on loopback, and its only way out is the engine door. |
+| `AGENT_KEY` | The agent key itself, used when `AGENT_KEY_FILE` is unset (a rented machine has no secrets file; the key comes in the environment of its template). The same shape as the file's content, 32 visible characters or more. A set `AGENT_KEY_FILE` always wins. The agent removes the variable from its environment once it has read it. |
+
+- **The certificate.** At start the agent makes one ECDSA P-256 key and a self-signed certificate in memory: no name, no address, valid from one hour before the start to seven days after it, never written to disk, new at every start. Both doors serve TLS 1.3 only and HTTP/1.1 only; a client that offers TLS 1.2 gets a failed handshake, and plain `http` on a door is never served.
+- **The proof.** `GET /v1/identity?nonce=<64 lowercase hex>` needs no `Authorization` header, because the key must never cross a link that is not yet trusted. It answers `{"fingerprint":"<sha256 of the certificate, 64 hex>","proof":"<64 hex>"}`, where the proof is HMAC-SHA256 under the bytes of the agent key of the text `carmona-agent-identity-v1`, a newline, the nonce, a newline and the fingerprint. A client that holds the key checks the proof, then trusts that one fingerprint for the machine's two doors and no other certificate. A bad nonce is a `400` `invalid_request`. Without TLS mode the path is a `404` like any unknown one, and still needs the bearer. Every other route needs the bearer as before. The test vector is `machine-agent/testdata/agent-identity.json`, made with `openssl`.
+- **The engine door** passes four requests to the engine and nothing else: `GET /health`, `GET /metrics`, `GET /v1/models` and `POST /v1/chat/completions`. Any other path or method is a `404` with no body and never reaches the engine. The `Authorization` header goes through untouched, because the engine checks its own key; no client address is added; a streamed answer is passed on at once; an engine that does not answer is a `502` with no text.
+- **The log** holds the listening addresses, `identity ready fingerprint=` and the first 12 characters of the fingerprint, and what the agent logs today. Never a key, a nonce, a proof, a header or a Go network error.
+
+The image `agent-rental` is built for this mode ([the workflow](ci.md#the-agent-rental-image-workflow)): Ubuntu 24.04 by digest, the docker engine, the NVIDIA container toolkit and the agent. Its entry script `rental-start.sh` starts `dockerd`, waits up to 60 seconds for it to answer, creates the cache volume and then becomes the agent, which starts the engine container exactly as on the desktop. The image has no secret, no model and no ssh server. What TLS mode does not do: the owner of the machine reads everything inside it, the key included, because the key is in the environment of the container; and the engine's own `/health` and `/metrics` answer without a key on the engine door, which is the engine's own behaviour and is not changed.
 
 ## Close the network of the engine
 
