@@ -143,7 +143,7 @@ another window or other hardware has its own `C` and `q`, and its entry no longe
 `queue`, `context-window` and `max-output` are required, with no default. The limits of a tier, the
 timeouts and the prefill allowance can be per model too, each falling back to the global key. A model's
 `tiers.<tier>` replaces that tier's per-minute budgets and `max-in-flight` for that model alone; the tier's
-ceiling is still the global fraction of that model's own `C` and `q`. No number on this page is a number for any
+ceiling is still the global fraction of that model's own `C` and `q`, except on an organization's own deployment ([below](#an-own-deployment-has-the-whole-fleet)). No number on this page is a number for any
 other model: [Adding a model](../services/inference-add-a-model.md) says what to set for one that has not been
 benched, and what to measure before it serves customers.
 
@@ -177,6 +177,14 @@ are 2, 3 and 6. Since every organization cap is at or above its tier's ceiling, 
 cap while the tier ceiling is doing the work. On a model with more slots the ceilings rise above the cap and it
 starts to bind, so it is a limit waiting for a bigger engine and not one that carries load today.
 
+**An own deployment has the whole fleet.** A model an organization registered for itself (an id that starts with `org-`) is paid
+for as a machine and callable by its owner alone, so a tier's share of it protects nobody. When its registration names no limits
+for the caller's tier, `tierCap` gives that tier what enterprise gets, `C+q`, for live calls, and the organization cap does not
+apply (and no per-minute bucket either: [Admission](../requests/admission.md#an-own-deployment-has-no-tier-limits)). Its batch
+and flex lines keep half of the slots, which is no limit of the tier: it keeps the customer's own batch from starving the
+customer's own chat. A registration that names `tiers.<tier>` keeps that tier's limits and its share. What protects the machine
+is the same as for any model: the replica gates, the wait for a slot, the KV token budget, the context and output ceilings.
+
 **Flex is a lane, not a tier.** `service_tier: "flex"` takes the same ceiling as a batch line — half the model
 — keeps the organization's own rate buckets, and runs at priority 30 behind every interactive tier. It is
 billed in its own mode with its own price rows, and refused with `resource_unavailable` when there is no spare
@@ -203,7 +211,7 @@ gives the exact figure, so an SDK that honours the millisecond header does not b
   equivalent is DRR or flow control in a router, which does not exist here. The leases keep the ceilings fleet-wide,
   but the order of waiters is per replica.
 - **`metrics` reports the ceiling per tier** as `carmona_inference_capacity`, so a dashboard can show how
-  close each tier is to its line. The in-flight gauge of a replica counts the leases that replica holds, so the
+  close each tier is to its line (for an own deployment with no limits for a tier, that line is `C+q`). The in-flight gauge of a replica counts the leases that replica holds, so the
   fleet's figure is the sum over its replicas.
 
 ## Where to look

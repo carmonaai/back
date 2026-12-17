@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-17, an organization's own deployment runs without its tier's limits
+
+A model an organization registered for itself (an id that starts with `org-`) no longer has the limits of the caller's tier unless its registration names limits for that tier: no per-minute bucket and no `x-ratelimit-*` header, no cap on the organization's requests in flight, and the whole fleet, slots plus queue places, for live calls. Its batch and flex lines keep half of the slots. A model of the configuration keeps every limit, and so does everything that protects the machine, including the gateway's flood brake. Pages: [admission](requests/admission.md#an-own-deployment-has-no-tier-limits), [capacity](inference/capacity.md), [the configuration of the inference service](services/inference-configuration.md), [tenancy](data/tenancy.md) and [the API](api/index.md). The page on [resilience](architecture/resilience.md) now agrees with [how a request ends](requests/ending.md) about what a cancelled stream is billed.
+
 ## 2026-12-17, a cancelled answer of llama.cpp or basalt is counted by what was written
 
 An engine that sends its usage only in the last chunk (llama.cpp, basalt) used to leave a stream the client left, or that ended in error or timed out, with 0 output tokens, though hundreds had been written. The usage event now counts one output token for each chunk relayed that carried content or reasoning, and the thinking part from the reasoning ones; a request with usage from the engine is unchanged. For a shared model with a price, a cancelled answer on such an engine is now billed its written output, as it already was on vLLM, and the count is a floor (a chunk may hold more than one token). Pages: [how a request ends](requests/ending.md), [the billing decisions](reference/decisions-product-and-billing.md) and [known gaps](reference/gaps-ceilings.md), whose llama.cpp metrics fixture is now a capture of a running server.

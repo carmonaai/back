@@ -210,9 +210,13 @@ by four. Each running request sets aside its `max_tokens` against the output all
 leaves room for more requests. Over a limit: 429 `rate_limit_exceeded`, with the message saying whether
 requests, input tokens or output tokens ran out, and `Retry-After`, `Retry-After-Ms`. Every answer from
 `/v1/chat/completions` that got this far carries `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`,
-`x-ratelimit-limit-tokens` and `x-ratelimit-remaining-tokens` (the token pair is the input allowance).
+`x-ratelimit-limit-tokens` and `x-ratelimit-remaining-tokens` (the token pair is the input allowance). A model you
+registered for your own organization (an id that starts with `org-`) has none of these limits, and so no `x-ratelimit-*`
+headers, unless its registration names limits for your tier: only the flood brake above and the machine's capacity bound it
+([Admission](../requests/admission.md#an-own-deployment-has-no-tier-limits)).
 
-**3. Capacity.** The tier's share of the model's slots, and the organization's requests in flight. A standard
+**3. Capacity.** The tier's share of the model's slots, and the organization's requests in flight (on a model you registered
+for yourself with no limits for your tier: every slot, and no cap on your requests). A standard
 or enterprise request that finds no slot waits up to 1.5 seconds before it is refused; a trial request is refused at once.
 429 `model_busy` means the model is at capacity for this tier; 429 `rate_limit_exceeded` with the message "Too many requests
 in flight for this organization" means the organization's own cap; 429 `resource_unavailable` is the same for a

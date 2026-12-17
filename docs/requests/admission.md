@@ -10,7 +10,9 @@ Admission is a check of the replicas and then two gates in a fixed order. First 
 take new work (the [replica gates](../inference/replicas.md)); with none, the answer is a
 503 at once. Then come three per-minute buckets in Valkey, and then two in-flight caps held as slot leases in Valkey ([why](../decisions/0001-slot-leases-in-shared-store.md)),
 which every inference-service replica counts. Failing the buckets is an immediate 429; failing a cap is a 429 too,
-unless the tier pays — those may wait 1.5 seconds for a slot first.
+unless the tier pays — those may wait 1.5 seconds for a slot first. An organization's own deployment, a model with an
+`org-` id that only its owner can call, that names no limits for the caller's tier has neither the buckets nor the
+organization cap: the machine is its only limit ([own deployments](#an-own-deployment-has-no-tier-limits)).
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -163,6 +165,27 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
 8. **Passing both gates returns a permit** that carries the reservation, held until the request ends and
    released there, however it ends.
 
+## An own deployment has no tier limits
+
+A model whose id starts with `org-` is an organization's own deployment: the organization pays for the whole machine, and
+only it can call the model. When the model's registration has no `tiers.<tier>` for the caller's tier, admission treats the
+call differently from steps 1 to 6:
+
+- **No buckets.** The script of step 1 does not run and no `x-ratelimit-*` header is set (a number made up for the client
+  would be a lie), nothing is written under `rl:`, and settlement charges no bucket either. A prompt larger than the tier's
+  whole per-minute input is bounded by the model's context window alone.
+- **No organization cap.** The only organization that can call the model is its owner.
+- **The whole fleet for live calls**, whichever tier the key has: `C+q`, what enterprise gets (`tierCap`), so
+  `carmona_inference_capacity` reads that for every tier of the model.
+- **Batch and flex keep half of the slots**, `C/2`, as on every model. That is no limit of the tier: it keeps the
+  customer's own batch from starving the customer's own chat.
+
+A registration that does name limits for a tier keeps them for that tier, buckets and `max-in-flight` included; its other
+tiers have none. What protects the machine does not change: the replica gates and their 503, the wait for a slot and its
+bounds, the KV token budget, the context and output ceilings, the timeouts, the credit rules. The gateway's flood brake per
+key (a burst of 6,000 and 100 a second, [API](../api/index.md)) stays too: it is a backstop for the machine, not a quota. Every other model
+keeps every limit of its tier.
+
 ## What admission answers
 
 Every refusal is an OpenAI-shaped body. A 429 carries `retry-after` in whole seconds, rounded up and at least 1, and
@@ -238,7 +261,7 @@ way. The caps fall back to each replica's own share of the slots, so for a while
 caps allow, and the engine's own limits bound it.
 
 **Batch and flex use spare capacity only.** A batch line skips the buckets and the organization cap and takes
-the model at half of `C`; a flex request keeps its own buckets and cap but takes the same half. Both run at
+the model at half of `C`; a flex request keeps its own buckets and cap (an own deployment with no limits for the tier has none) but takes the same half. Both run at
 priority 30, behind every interactive tier, and both are recorded in mode `batch`, which has its own price rows.
 A batch line gets one more check here, because it never passed the gateway's credit check: if the organization has
 a `no_credit:{organization}` key in Valkey it is answered 402 `insufficient_balance`, and if Valkey cannot say, 503
