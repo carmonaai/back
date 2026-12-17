@@ -1,0 +1,22 @@
+#!/bin/sh
+# The entry of the rental image: start dockerd, wait until it answers, then become the agent. Everything the agent needs comes
+# from the environment of the template (AGENT_*); this script prints no environment and holds no secret.
+set -eu
+
+dockerd >/var/log/dockerd.log 2>&1 &
+
+i=0
+until docker info >/dev/null 2>&1; do
+  i=$((i + 1))
+  if [ "$i" -ge 60 ]; then
+    echo "rental-start: dockerd did not answer within 60 s" >&2
+    exit 1
+  fi
+  sleep 1
+done
+
+# the model cache is a docker volume, so the agent's free-space check must measure the disk that holds it
+docker volume create carmona-hf-cache >/dev/null
+export AGENT_CACHE_DIR=/var/lib/docker/volumes/carmona-hf-cache/_data
+
+exec /machine-agent
