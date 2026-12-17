@@ -55,7 +55,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		kind, ref := parseEntry(e)
 		_, known := kinds[kind]
 		if !known || !imageRe.MatchString(ref) || refs[ref] {
-			return fail("AGENT_ALLOWED_IMAGES", "must be a comma list of entries, each an image reference that ends in @sha256: and 64 hex, once, optionally after vllm= or basalt=")
+			return fail("AGENT_ALLOWED_IMAGES", "must be a comma list of entries, each an image reference that ends in @sha256: and 64 hex, once, optionally after vllm=, basalt= or llamacpp=")
 		}
 		refs[ref] = true
 		c.entries = append(c.entries, e)

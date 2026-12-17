@@ -125,12 +125,12 @@ func validate(allowed []string, r request) *refusal {
 	}
 	table := kinds[kind]
 	for _, name := range slices.Sorted(maps.Keys(r.Env)) {
-		if name != keyEnv {
+		if name != table.keyEnv {
 			return notAllowed(name)
 		}
 	}
-	if !keyRe.MatchString(r.Env[keyEnv]) {
-		return notAllowed(keyEnv)
+	if !keyRe.MatchString(r.Env[table.keyEnv]) {
+		return notAllowed(table.keyEnv)
 	}
 	a := r.Args
 	if len(a) == 0 || len(a[0]) > 200 || !repoRe.MatchString(a[0]) {
@@ -725,11 +725,12 @@ func (a *Agent) del(w http.ResponseWriter, r *http.Request, id string) {
 // DELETE that arrived meanwhile leaves no container that would load a model after the machine was released.
 func (a *Agent) run(ctx context.Context, r *record, req request) {
 	defer close(r.done)
+	kind, _ := kindOf(a.entries, req.Image) // validate has found it
 	fail := func(code, step string, err error) {
 		if ctx.Err() != nil { // cancelled: the DELETE owns the end
 			return
 		}
-		a.log.Printf("engine %s: %s: %s", r.id, step, a.redact(err, req.Env[keyEnv]))
+		a.log.Printf("engine %s: %s: %s", r.id, step, a.redact(err, req.Env[kinds[kind].keyEnv]))
 		a.mu.Lock()
 		r.phase, r.err = phaseFailed, code
 		a.mu.Unlock()
@@ -747,7 +748,6 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	name := containerName(r.id)
 	a.touchUsed(req.Args[0]) // the model is in use from here: the deletion for room puts it last
 	// An engine whose model is complete in the cache starts offline (the container's environment only; the request and its hash stay).
-	kind, _ := kindOf(a.entries, req.Image) // validate has found it
 	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req)}); err != nil {
 		fail("engine_start_failed", "create", err)
 		return
