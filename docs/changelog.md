@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-17, the check of a starting engine survives an engine that closes its connection
+
+An engine that closes its socket after every answer without saying so (HTTP/1.0) made the completion request of the launch check fail on a healthy engine, because the JDK repeats a GET that meets a closed socket and never a POST. The completion now goes out on a client of its own, built like the shared one with the same certificate pin and closed afterwards; the other reads still share one. A missed check is now one log line with the deployment, the run, the code and the try. See [Resilience](architecture/resilience.md).
+
 ## 2026-12-17, a cancelled answer of llama.cpp or basalt is counted by what was written
 
 An engine that sends its usage only in the last chunk (llama.cpp, basalt) used to leave a stream the client left, or that ended in error or timed out, with 0 output tokens, though hundreds had been written. The usage event now counts one output token for each chunk relayed that carried content or reasoning, and the thinking part from the reasoning ones; a request with usage from the engine is unchanged. For a shared model with a price, a cancelled answer on such an engine is now billed its written output, as it already was on vLLM, and the count is a floor (a chunk may hold more than one token). Pages: [how a request ends](requests/ending.md), [the billing decisions](reference/decisions-product-and-billing.md) and [known gaps](reference/gaps-ceilings.md), whose llama.cpp metrics fixture is now a capture of a running server.
