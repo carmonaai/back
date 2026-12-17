@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-17, the check of a starting engine survives an engine that closes its connection
+
+An engine that closes its socket after every answer without saying so (HTTP/1.0) made the completion request of the launch check fail on a healthy engine, because the JDK repeats a GET that meets a closed socket and never a POST. The completion now goes out on a client of its own, built like the shared one with the same certificate pin and closed afterwards; the other reads still share one. A missed check is now one log line with the deployment, the run, the code and the try. See [Resilience](architecture/resilience.md).
+
 ## 2026-12-17, the backend pins the certificate of an engine and never falls back to http
 
 A replica of a model has an optional `pin`, the sha256 of its engine's certificate, kept by the registry for an `https` url only. The deployment service's engine probe and the inference service's engine client speak TLS 1.3, trust a pinned address by that one certificate (no chain, no name, no system list) and refuse an unpinned self-signed one; the deployment service's identity call proves a certificate with the agent key before its pin is believed, and both registration builders send the `https` address and the pin of a rented machine's engine. [The model service](services/model.md), [known gaps](reference/gaps-ceilings.md) and [the security page](architecture/security.md) say what is and is not closed.
