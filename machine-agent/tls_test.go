@@ -450,6 +450,34 @@ func TestProxyUpstreamErrorIs502WithNoText(t *testing.T) {
 	}
 }
 
+func TestProxyStreamCutMidBodyLogsNothing(t *testing.T) {
+	var std syncBuf // after the first byte the ErrorHandler is not called: Go's proxy writes "read error during body copy" to the ErrorLog
+	log.SetOutput(&std)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		c, buf, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		io.WriteString(buf, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabcd") // 4 of 100 bytes, then a reset
+		buf.Flush()
+		c.(*net.TCPConn).SetLinger(0)
+		c.Close()
+	})
+	res, err := http.Post(u.proxy(t).URL+"/v1/chat/completions", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if _, err := io.ReadAll(res.Body); err == nil {
+		t.Fatal("the cut stream ended cleanly: the test did not cut anything")
+	}
+	if std.String() != "" {
+		t.Errorf("the proxy logged %q", std.String())
+	}
+}
+
 // ---- the log ----
 
 func freeAddr(t *testing.T) string {
