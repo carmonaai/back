@@ -1,0 +1,53 @@
+# The rental image (MS-42, WIRE-S4 section 2, variant A): the agent as a process inside a rented machine, next to its own dockerd.
+#   docker build -f machine-agent/Dockerfile.rental machine-agent
+#
+# The machine has no repository and no build: a template names this image by digest. The agent starts the engine container
+# exactly as on the desktop, so this image holds Ubuntu, the docker engine, the NVIDIA container toolkit and the agent. No
+# sshd, no secret (the key comes in the template's environment), no model.
+#
+# Nothing floats: the base is named by digest, every package of the install line is `name=exact-version` (the workflow's grep
+# step fails the build of a line without `=`), and the two repository keys are checked by sha256 when they are fetched. A pinned
+# version that leaves its repository makes the build fail loudly; the fix is to bump the line (read the versions from the apt
+# index the day, never from memory). The two repositories keep old versions, so a pin lasts.
+#
+# builder: the same stage as Dockerfile (same pinned Go image).
+FROM golang:1.26.6@sha256:0d1d3a794be25f809dd2cb3160d8c73276c4056a9f8242a138e908ddeee7b6b6 AS builder
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/machine-agent .
+
+# keys: the two repository keys, each checked by its sha256 when it is fetched, then turned into the binary keyring form that apt reads
+# with no gnupg in the final image (the Ubuntu base has none, and an armored key would need it). The builder image has gpg.
+FROM builder AS keys
+ADD --checksum=sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570 https://download.docker.com/linux/ubuntu/gpg /keys/docker.asc
+ADD --checksum=sha256:c880576d6cf75a48e5027a871bac70fd0421ab07d2b55f30877b21f1c87959c9 https://nvidia.github.io/libnvidia-container/gpgkey /keys/nvidia.asc
+RUN gpg --dearmor -o /keys/docker.gpg /keys/docker.asc && gpg --dearmor -o /keys/nvidia.gpg /keys/nvidia.asc
+
+# ubuntu:24.04 as read from the registry on the day this line was written.
+FROM ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+
+# The base image has no CA bundle, so apt cannot reach an https repository: the builder's bundle is copied in (it is also what the
+# agent needs to reach the model hub).
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=keys /keys/docker.gpg /keys/nvidia.gpg /etc/apt/keyrings/
+
+# One package per line, each `name=version`. `nvidia-ctk` writes the nvidia runtime into /etc/docker/daemon.json (no daemon needed).
+RUN printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu noble stable\n' > /etc/apt/sources.list.d/docker.list \
+ && printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/nvidia.gpg] https://nvidia.github.io/libnvidia-container/stable/deb/amd64 /\n' > /etc/apt/sources.list.d/nvidia.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+    containerd.io=2.4.3-1~ubuntu.24.04~noble \
+    docker-ce=5:29.10.2-1~ubuntu.24.04~noble \
+    docker-ce-cli=5:29.10.2-1~ubuntu.24.04~noble \
+    libnvidia-container1=1.20.3-1 \
+    libnvidia-container-tools=1.20.3-1 \
+    nvidia-container-toolkit-base=1.20.3-1 \
+    nvidia-container-toolkit=1.20.3-1 \
+ && nvidia-ctk runtime configure --runtime=docker \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /out/machine-agent /machine-agent
+COPY --chmod=0755 rental-start.sh /opt/carmona/rental-start.sh
+
+# The template's startup_commands names the same script, so either precedence reaches it.
+ENTRYPOINT ["/opt/carmona/rental-start.sh"]
