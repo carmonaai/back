@@ -163,7 +163,7 @@ broke, and a stream the client abandoned all stop producing frames. Only the sig
 |---|---|---|
 | `ok` | real usage | input (cached included) + output |
 | `error` — our failure | real or partial usage | nothing: the event is stored with `status = error` and left out of the window's sums |
-| `cancelled` — the client hung up | real usage if the engine has sent it, nothing otherwise | a stream: input + output generated; a non-streamed request: the estimated input only |
+| `cancelled` — the client hung up | real usage if the engine has sent it, nothing otherwise | a stream: input + output generated (with no usage from the engine: the estimated input and one token for each chunk of text relayed); a non-streamed request: the estimated input only |
 
 **The settlement goes before the event because the settlement is what the next request reads.** A usage
 event that cannot be written retries with exponential backoff for tens of seconds; if it went first, the
@@ -202,6 +202,12 @@ log, the access log and a database dump for a canary string to prove it.
 - **A cancelled stream before the engine's first chunk is estimated**: it carries no usage, so its input is the
   body's bytes ÷ 4 (`Tracker`, marked there as a guess). vLLM sends continuous usage, so a stream that was cut
   after its first chunks is billed with the real counts.
+- **A cancelled stream of an engine that reports usage only at the end is counted by its chunks.** llama.cpp and
+  basalt send no usage before the last chunk, so a stream the client leaves has none: its input is the estimate
+  above and its output is the number of chunks relayed that carried content or reasoning (the role chunk and an
+  empty delta count 0), of which the reasoning ones are the thinking part. A chunk holds at least one token, so
+  the count is never more than was written and is a floor, not the engine's own number. The same count stands
+  for a stream that ended in error or timed out; only a request with usage is left exactly as the engine said.
 - **The usage event id is a random UUID minted as the request ends.** A time-ordered UUIDv7 minted at
   admission was the other option; nothing in the pipeline depends on which of the two it is.
 - **The relay deletes before it acknowledges.** If a delete succeeds and the acknowledgement fails, the
