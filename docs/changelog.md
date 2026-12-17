@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, llama.cpp is an engine word of its own
+
+The engine word `llamacpp` is accepted wherever the word is checked (the model registry, the inference configuration and the name table), the launch check asks a llama.cpp engine for its own four metric families and the window at `meta.n_ctx`, and its KV size is the slots times the context of one slot, as it has no KV gauge. Its token budget is that registered number and its `/metrics` is read for nothing but the gauges and the prefix cache. Nothing changes for vLLM or basalt. Restart the model and inference services before the deployment service registers a llama.cpp model: an older registry answers 400 and the row fails with `registry_refused`. See [model service](services/model.md), [inference configuration](operations/configuration-inference.md), [observability](operations/observability.md) and [known gaps and ceilings](reference/gaps-ceilings.md).
+
 ## 2026-12-17, the machine agent knows the llamacpp kind
 
 The agent's kind table has a third row, `llamacpp`: an entry `llamacpp=reference` starts llama-server from the GGUF file the download made, with `-m` built by the agent from the repository, the revision and a file name, and with the flags that keep the model on the GPU (`-ngl all`, `--fit off`) and the probe alive (`--metrics`) required. The engine key now has a name per kind, `LLAMA_API_KEY` for llamacpp, and the agent's log and returned tail hide whichever one the container holds. See [Architecture decision 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) and [Run on an own machine](operations/own-machine.md).
