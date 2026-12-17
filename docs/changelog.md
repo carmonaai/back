@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-17, the backend pins the certificate of an engine and never falls back to http
+
+A replica of a model has an optional `pin`, the sha256 of its engine's certificate, kept by the registry for an `https` url only. The deployment service's engine probe and the inference service's engine client speak TLS 1.3, trust a pinned address by that one certificate (no chain, no name, no system list) and refuse an unpinned self-signed one; the deployment service's identity call proves a certificate with the agent key before its pin is believed, and both registration builders send the `https` address and the pin of a rented machine's engine. [The model service](services/model.md), [known gaps](reference/gaps-ceilings.md) and [the security page](architecture/security.md) say what is and is not closed.
+
 ## 2026-12-17, the agent can end TLS itself and prove who it is
 
 With `AGENT_TLS=1` the machine agent serves its API and a narrow door to the engine over TLS 1.3 with one certificate made in memory at start, and answers `GET /v1/identity` with an HMAC proof under the agent key, so that a client can pin the certificate; `AGENT_KEY` carries the key when there is no file. The engine's create body now switches off the image's own health check for every engine. The `agent-rental` image and its manual workflow are in the repository and nothing is published. Pages: [TLS mode](operations/own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet), [the workflow](operations/ci.md#the-agent-rental-image-workflow), [configuration](operations/configuration.md), [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md), [known gaps](reference/gaps-ceilings.md).

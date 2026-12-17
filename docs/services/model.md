@@ -82,7 +82,7 @@ do not have is a 400, not read with a default.
 started with (`--served-model-name`). `ownerOrganizationId` is the organization that rented the machine, or absent for a public model;
 an owned model's namespace is exactly `org-<owner uuid>` and a public one never starts with `org-`, so the two cannot meet. `apiKey`
 is the bearer token the engine expects: 16 to 256 printable ASCII characters, no space. `spec` carries `contextWindow` and `maxOutput`
-(at most `carmona.model.max-context-window`), 1 to 16 `replicas` (`url`, `slots`, `queue`, `kvTokens`) and, all optional, `reasoning`,
+(at most `carmona.model.max-context-window`), 1 to 16 `replicas` (`url`, `slots`, `queue`, `kvTokens` and `pin`, the sha256 of the engine's certificate as 64 lower-case hex characters, which is allowed for an `https` url only and is never shown in a log or an error) and, all optional, `reasoning`,
 `tiers`, the three timeouts, `prefill` and `engine` (the engine word, `vllm`, `basalt` or `llamacpp`: the platform sets it, a customer never does, and absent means `vllm`), with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). `reasoning`
 holds `efforts`, `defaultEffort`, `templateKwarg` and `enableThinking`, the last a boolean that says the model has a thinking switch
 ([Reasoning level](inference.md#reasoning-level)); it stands without `efforts`. A
