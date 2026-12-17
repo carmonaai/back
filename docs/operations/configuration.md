@@ -72,7 +72,7 @@ Each route carries its own timeouts in its `metadata`. All routes connect in 100
 | `inference` | 660 s | 64 | 8 |
 | `batch` | 60 s | 16 | 4 |
 | `deployment-launch` | 25 s | none | none |
-| `catalog`, `catalog-offers`, `catalog-check`, `catalog-smaller` | 20 s | none | none |
+| `catalog`, `catalog-offers`, `catalog-check`, `catalog-smaller`, `catalog-presets` | 20 s | none | none |
 | `usage-deployment`, `usage-deployment-requests` | 30 s | none | none |
 | `auth`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `account-rename`, `account-email-change`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-actions` | 15 s | none | none |
 

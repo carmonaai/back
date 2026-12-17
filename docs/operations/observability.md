@@ -174,7 +174,10 @@ the window's samples, nothing is known and the slack becomes the theoretical bou
 Without the second term the check would warn on every window boundary.
 
 The engine counters are `vllm:prompt_tokens_total` and `vllm:generation_tokens_total`; the first includes cache hits. The first
-pass, and the first one after an engine replica restarted (its counter went back), only take readings.
+pass, and the first one after an engine replica restarted (its counter went back), only take readings. The names are one table per
+engine word, and the comparison is made for vLLM only: a basalt engine is scraped for its running, waiting and prefix cache figures and
+its token counters are not compared with usage until they are measured, so the verdict stays absent for its model. A figure an engine
+does not report (basalt has no cache fill) is absent, never 0.
 
 The verdict is published as `carmona_inference_reconcile_mismatch{model}`: `1` when the two disagree, `0` when they agree, and
 **absent** until a model has two readings to compare. `GET /actuator/reconcile` on the management port runs the same check on demand.

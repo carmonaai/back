@@ -4,6 +4,18 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, one metric name table per engine, read as plain text
+
+The metric names of an engine are one table per engine word in inference-service, and the launch check of deployment-service holds its own list per engine. Every read of an engine's `/metrics` asks for `text/plain`, because basalt answers JSON to a request with no `Accept`. A basalt engine is scraped for its running, waiting and prefix cache figures and is checked on `context_length` and its own six families; its token counters are not compared with usage until they are measured, and a figure it does not report is absent, never 0. See [observability](operations/observability.md), [inference configuration](operations/configuration-inference.md) and [known gaps and ceilings](reference/gaps-ceilings.md).
+
+## 2026-12-16, a registered model carries the engine word, and the request fields follow it
+
+A registered model, its entry in the registry and a deployment's spec now carry an engine word, `vllm` or `basalt`, set by the platform and never by a customer; absent means `vllm`, and any other word is refused at registration and keeps a configured model from starting. `priority`, `cache_salt` and `continuous_usage_stats` go to a vLLM engine only; a basalt engine gets `stream_options` of `{"include_usage": true}` and nothing else of the three, while the thinking switch is sent to every engine. The engine's `timings` object is taken out of an answer like vLLM's `metrics`. See [model-service](services/model.md), [deployment-service](services/deployment.md), [inference-service](services/inference.md) and [tenancy](data/tenancy.md).
+
+## 2026-12-16, presets, and a launch by preset
+
+`GET /organizations/{org}/catalog/presets` answers the three presets of one checked-in file of the service: one that can start on a machine with its card (the others are shown as soon), each with the numbers its source measured and a code word for how. A launch with `preset` no longer needs a repository: it starts the pack of the preset on the basalt engine through the download step, or is refused with the new words `preset_unknown` and `preset_not_startable`. See [Catalog](services/catalog.md#presets), [Deployment](services/deployment.md#a-launch), [API reference](api/reference-usage.md) and [Known gaps](reference/gaps-ceilings.md).
+
 ## 2026-12-16, the platform starts the basalt engine
 
 The machine agent now knows engine kinds: an entry of `AGENT_ALLOWED_IMAGES` is `kind=reference`, the kind comes from the image and never from a request, and a bare entry is vLLM. The deployment service builds the basalt request for a rental whose stored spec names that engine: the repository, the revision, the model file (or `--mock`), the alias, the context, the slots and, when given, the KV type and the PLE placement; a vLLM rental builds what it always did. Two settings are new: `carmona.deployment.engine.images` (one digest-pinned image per other kind) and `carmona.deployment.engine.basalt-mock`, which the service refuses to start with outside the profile `test` or `walk`. See [Run on an own machine](operations/own-machine.md), [Configuration](operations/configuration.md) and [the decision](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).

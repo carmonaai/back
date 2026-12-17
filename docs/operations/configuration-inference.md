@@ -49,7 +49,7 @@ The most a body may be is not a setting. It is the larger of two numbers, times 
 | `max-output` | none | The cap on `max_tokens`, from 1 to the window. Required. |
 | `slots` | none | Requests one replica runs at once, at least 1. Required, on the model or on each replica. |
 | `queue` | none | Places that may wait at one replica. `0` is allowed. Required. |
-| `kv-tokens` | none | The replica's KV cache in tokens. The engine's own `vllm:cache_config_info` wins when it exposes one. |
+| `kv-tokens` | none | The replica's KV cache in tokens. The engine's own `vllm:cache_config_info` wins when it exposes one (a basalt engine: its `basalt_kv_cache_capacity_tokens` gauge). |
 | `reasoning.efforts`, `.default`, `.template-kwarg` | none | The levels a client may ask for with `reasoning_effort`. |
 | `reasoning.enable-thinking` | unset (false) | `true` when the model has a thinking switch: a client may then turn thinking off. Needs no `efforts`. |
 | `tiers` | none | This model's own limits per tier, replacing the global ones for this model. An entry states all four limits. |
@@ -66,7 +66,7 @@ Under `carmona.inference.`. Each block is written out in the yaml as comments, w
 | `contract.startup-grace`, `contract.recheck-every` | `120s`, `10m` | How long an engine that does not answer is asked again before one warning; the pause between two full readings. |
 | `contract.fail-fast` | `false` | `true` exits the service when the first complete reading fails a check. |
 | `contract.capacity-ratio` | `0.8` | The share of the KV cache one full-window request may take before the check warns. |
-| `contract.required-families` | the eight vLLM families | The metric families every replica must expose. Compose sets four for the simulator (`CARMONA_INFERENCE_CONTRACT_REQUIREDFAMILIES`). |
+| `contract.required-families` | the eight vLLM families | The metric families every replica of a vLLM model must expose. Compose sets four for the simulator (`CARMONA_INFERENCE_CONTRACT_REQUIREDFAMILIES`). A basalt model is asked for its own six (requests running and waiting, prompt and generation tokens, prefix cache query and hit tokens) and the list does not apply to it; the checks that read vLLM's cache config (`kv_tokens`, `capacity`, `prefix_caching`) are not made for it. Every read of an engine's `/metrics` asks for `text/plain`. |
 | `control-tokens.enabled` | `true` | The guard against client text that looks like the chat template's role markers. |
 | `control-tokens.hard-mode`, `.soft-mode` | `neutralize` | `neutralize` sends a copy upstream with a zero-width space inserted. `reject` answers 400 `control_token_in_content`. |
 | `control-tokens.roles` | `system, user, assistant, tool` | The roles a message may have. Any other is a 400 `invalid_role`. A model may list its own. |
