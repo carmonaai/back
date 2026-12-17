@@ -94,5 +94,15 @@ kept=$(codes api/usage-service/$J/usage/RefusalRecord.java ERROR_CODES)
 # 6. The golden file of the machine agent: the Go tests read the first file, the Java tests the copy in deployment-service, so the two must be equal.
 same agent-contract.json '' machine-agent/testdata/agent-contract.json api/deployment-service/src/test/resources/agent-contract.json
 
+# 7. The agent's identity: the golden vector of GET /v1/identity (the Go tests read the first file, the Java tests the copy; the proof in it was made with openssl),
+# and the rental image: its workflow runs by hand only (publishing it is a decision, not a side effect of a push) and every apt package of its Dockerfile is `name=version`.
+same agent-identity.json '' machine-agent/testdata/agent-identity.json api/deployment-service/src/test/resources/agent-identity.json
+wf=.github/workflows/agent-rental-image.yaml rf=machine-agent/Dockerfile.rental
+[[ -f $wf && -f $rf ]] || fail "$wf or $rf is missing"
+! grep -qE '^[[:space:]]*(push|pull_request|pull_request_target|schedule|workflow_run|release|create)[[:space:]]*:' "$wf" || fail "$wf has a trigger other than workflow_dispatch"
+grep -qE '^[[:space:]]+workflow_dispatch:' "$wf" || fail "$wf has no workflow_dispatch trigger"
+! grep -qE '^[[:space:]]+[a-z0-9][a-z0-9.+-]*[[:space:]]*\\?$' "$rf" || fail "$rf has an apt package without =version"
+grep -qE '^[[:space:]]+[a-z0-9][a-z0-9.+-]*=[^[:space:]]+' "$rf" || fail "$rf has no pinned apt package"
+
 (( bad == 0 )) || exit 1
-echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden file equals its Java copy"
+echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned"
