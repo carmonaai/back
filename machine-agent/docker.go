@@ -244,8 +244,10 @@ func (d *dockerClient) Logs(ctx context.Context, name string, n int) ([]string, 
 	}
 	secret := ""
 	for _, e := range c.Config.Env {
-		if v, ok := strings.CutPrefix(e, keyEnv+"="); ok {
-			secret = v
+		for _, k := range kinds { // the container carries the one key of its kind
+			if v, ok := strings.CutPrefix(e, k.keyEnv+"="); ok {
+				secret = v
+			}
 		}
 	}
 	resp, err := d.do(ctx, "GET", "/containers/"+name+"/logs", url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {strconv.Itoa(n)}}, nil)

@@ -173,11 +173,11 @@ counted by the engine and not yet, or no longer, by usage, by at most its weight
 the window's samples, nothing is known and the slack becomes the theoretical bound, (slots + queue places) × context window.
 Without the second term the check would warn on every window boundary.
 
-The engine counters are `vllm:prompt_tokens_total` and `vllm:generation_tokens_total`; the first includes cache hits. The first
+The engine counters are `vllm:prompt_tokens_total` and `vllm:generation_tokens_total`; the first includes cache hits (llama.cpp's `llamacpp:prompt_tokens_total` leaves them out, so its prompt count is that family plus `llamacpp:prompt_tokens_cached_total`). The first
 pass, and the first one after an engine replica restarted (its counter went back), only take readings. The names are one table per
-engine word, and the comparison is made for vLLM only: a basalt engine is scraped for its running, waiting and prefix cache figures and
+engine word, and the comparison is made for vLLM only: a basalt or llama.cpp engine is scraped for its running, waiting and prefix cache figures and
 its token counters are not compared with usage until they are measured, so the verdict stays absent for its model. A figure an engine
-does not report (basalt has no cache fill) is absent, never 0.
+does not report (basalt and llama.cpp have no cache fill) is absent, never 0.
 
 The verdict is published as `carmona_inference_reconcile_mismatch{model}`: `1` when the two disagree, `0` when they agree, and
 **absent** until a model has two readings to compare. `GET /actuator/reconcile` on the management port runs the same check on demand.
