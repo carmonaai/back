@@ -10,9 +10,10 @@ type kindTable struct {
 	flags    map[string]rule
 	required []string
 	extra    func(seen map[string]bool) string // first flag that breaks a rule between flags, "" when none
+	keyEnv   string                            // the one environment name the request may carry: the engine key of this kind
 }
 
-var kinds = map[string]kindTable{"vllm": {flags, required, nil}, "basalt": basaltTable}
+var kinds = map[string]kindTable{"vllm": {flags, required, nil, keyEnv}, "basalt": basaltTable, "llamacpp": llamacppTable}
 
 // basaltTable: the arguments of our basalt image (engine-images/basalt). The first argument is the repository, as for vllm;
 // the agent drops it, --revision and --model-file when it builds the command (engineCmd). No --host and no --port: the
@@ -29,12 +30,47 @@ var basaltTable = kindTable{
 		"--mock":       {},
 	},
 	required: []string{"--revision", "--alias", "--context", "--slots"},
+	keyEnv:   keyEnv,
 	extra: func(seen map[string]bool) string {
 		if seen["--mock"] == seen["--model-file"] {
 			return "--model-file"
 		}
 		return ""
 	},
+}
+
+// llamacppTable: the arguments of the llama-server image. The first argument is the repository; the agent drops it, --revision and
+// --gguf-file and builds -m from them (engineCmd). The flags that keep the model on the GPU and the probe alive are required: a
+// misfit must fail at load, never spill to the CPU, and the probe reads /metrics. -fa, -ctk and -ctv are optional. No -hf, no
+// --model, no -m, no --timeout: the file is the one the download made. --kv-unified-per-slot is the context of one slot; -c is the whole pool.
+var llamacppTable = kindTable{
+	flags: map[string]rule{
+		"--revision":            {matches(revRe)},
+		"--gguf-file":           {func(v string) bool { return safeRel(v) && strings.HasSuffix(v, ".gguf") }},
+		"--alias":               {matches(nameRe)},
+		"--host":                {exactly("0.0.0.0")},
+		"--port":                {exactly("8000")},
+		"-np":                   {between(1, 64)},
+		"-c":                    {between(256, 8388608)},
+		"--kv-unified":          {},
+		"--kv-unified-per-slot": {between(256, 1048576)},
+		"-ngl":                  {exactly("all")},
+		"--fit":                 {exactly("off")},
+		"-fa":                   {exactly("on")},
+		"-ctk":                  {oneOf("f16", "q8_0")},
+		"-ctv":                  {oneOf("f16", "q8_0")},
+		"--jinja":               {},
+		"--metrics":             {},
+		"--no-webui":            {},
+	},
+	required: []string{"--revision", "--gguf-file", "--alias", "--host", "--port", "-np", "-c", "--kv-unified", "--kv-unified-per-slot", "-ngl", "--fit", "--jinja", "--metrics", "--no-webui"},
+	keyEnv:   "LLAMA_API_KEY",
+}
+
+// snapshotFile is the path of a file of a downloaded model inside the engine container: built from the repository, the revision
+// and a file name that validate has checked, never taken from the request.
+func snapshotFile(repo, rev, file string) string {
+	return cacheTarget + "/hub/" + modelDir(repo) + "/snapshots/" + rev + "/" + file
 }
 
 // parseEntry splits an AGENT_ALLOWED_IMAGES entry: "basalt=ref" is basalt and ref, a bare ref is vllm. A kind that is not in
@@ -58,8 +94,29 @@ func kindOf(allowed []string, image string) (string, bool) {
 
 // engineCmd is the command of the engine's container, built from the arguments validate has accepted. vllm gets them as sent.
 // basalt gets a path the agent builds from the repository, the revision and a file name (never a path from the request),
-// then the settings; a mock gets no path, no --kv and no --ple-io.
+// then the settings; a mock gets no path, no --kv and no --ple-io. llamacpp gets -m and that path, then the other flags as sent.
 func engineCmd(kind string, args []string) []string {
+	if kind == "llamacpp" {
+		var rev, file string
+		rest := []string{}
+		for i := 1; i < len(args); i++ {
+			switch f := args[i]; {
+			case f == "--revision":
+				i++
+				rev = args[i]
+			case f == "--gguf-file":
+				i++
+				file = args[i]
+			default:
+				rest = append(rest, f)
+				if llamacppTable.flags[f].ok != nil {
+					i++
+					rest = append(rest, args[i])
+				}
+			}
+		}
+		return append([]string{"-m", snapshotFile(args[0], rev, file)}, rest...)
+	}
 	if kind != "basalt" {
 		return args
 	}
@@ -75,7 +132,7 @@ func engineCmd(kind string, args []string) []string {
 	_, mock := v["--mock"]
 	cmd := []string{"--mock"}
 	if !mock {
-		cmd = []string{"--model", cacheTarget + "/hub/" + modelDir(args[0]) + "/snapshots/" + v["--revision"] + "/" + v["--model-file"]}
+		cmd = []string{"--model", snapshotFile(args[0], v["--revision"], v["--model-file"])}
 	}
 	cmd = append(cmd, "--alias", v["--alias"], "--context", v["--context"], "--slots", v["--slots"])
 	for _, f := range []string{"--kv", "--ple-io"} {
