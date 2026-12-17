@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-17, the deployment service starts llama.cpp
+
+A rental whose stored spec names the engine `llamacpp` is started after its download, which fetches every shard of the chosen GGUF file, with the arguments of the agent's llamacpp table: the file name (never a path), the alias, one window per slot and a pool of slots x context, the KV word `f16` or `q8_0`, and the key in `LLAMA_API_KEY`. A spec the recipe refuses (another KV word, no file, a pool above 8,388,608 tokens) ends the step with `engine_failed` and the detail `engine_args`, and the agent is not asked. The setting `carmona.deployment.engine.images.llamacpp` has no value in the shipped configuration. A vLLM or basalt rental builds what it did. See [Run on an own machine](operations/own-machine.md) and [Configuration](operations/configuration.md).
+
 ## 2026-12-17, a GGUF repository can be looked up, listed, fitted and launched
 
 A repository of GGUF files is a model of its own format: its files are versions with a size and a quantization word, its attention numbers come from the header of the smallest file, and a launch starts llama.cpp with the file asked for or the biggest that fits the pool of slots x context. `GET /catalog/models` takes `format`, and the offers take `file` and `slots`. Nothing is served until a llama.cpp image is configured. See [Catalog](services/catalog.md#gguf-repositories), [Deployment](services/deployment.md#a-launch) and [known gaps and ceilings](reference/gaps-ceilings.md).
