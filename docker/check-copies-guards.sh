@@ -7,8 +7,8 @@ work="$(mktemp -d)"
 bak="$(mktemp -d)"
 trap 'rm -rf "$work" "$bak"' EXIT
 (cd "$here/.." && find api -path '*/src/*' -type f ! -path '*/target/*' \( -name '*.java' -o -name '*.sql' -o -name '*.yaml' \) -print0 | xargs -0 cp --parents -t "$work")
-# the golden file of the machine agent and its Java copy (check-copies.sh, section 6): one file outside api/ and one JSON inside a module
-(cd "$here/.." && cp --parents machine-agent/testdata/agent-contract.json api/deployment-service/src/test/resources/agent-contract.json "$work")
+# the golden files of the machine agent and their Java copies (check-copies.sh, sections 6 and 7): one file outside api/ and one JSON inside a module each, and the rental image's two files
+(cd "$here/.." && cp --parents machine-agent/testdata/agent-contract.json api/deployment-service/src/test/resources/agent-contract.json machine-agent/testdata/agent-identity.json api/deployment-service/src/test/resources/agent-identity.json machine-agent/Dockerfile.rental .github/workflows/agent-rental-image.yaml "$work")
 find "$work" -type f -exec sed -i 's/\r$//' {} +   # a Windows checkout may hold CRLF; sed -i here would then change every line and fool "changed nothing"
 J=src/main/java/ai/carmona
 T=src/test/java/ai/carmona
@@ -80,6 +80,14 @@ breaks 'the refusal codes differ' 's/"nesting_too_deep"/"nesting_too_deeper"/' "
 # 6. The golden file of the machine agent: the Go tests read the first file, the Java tests the second, and the two must be equal.
 breaks 'agent-contract.json: ' 's/golden-file-placeholder/golden-file-placeholdex/' "api/deployment-service/src/test/resources/agent-contract.json"
 breaks 'agent-contract.json: ' 's/golden-file-placeholder/golden-file-placeholdex/' "machine-agent/testdata/agent-contract.json"
+
+# 7. The agent's identity vector, and the rental image: a push trigger in the workflow, a package without a version.
+breaks 'agent-identity.json: ' 's/placeholder-agent-key/placeholder-agent-kex/' "api/deployment-service/src/test/resources/agent-identity.json"
+breaks 'agent-identity.json: ' 's/placeholder-agent-key/placeholder-agent-kex/' "machine-agent/testdata/agent-identity.json"
+breaks '.github/workflows/agent-rental-image.yaml has a trigger other than' 's/^on:/on:\n  push:\n    branches: [main]/' ".github/workflows/agent-rental-image.yaml"
+breaks '.github/workflows/agent-rental-image.yaml has no workflow_dispatch' 's/^  workflow_dispatch:/  workflow_call:/' ".github/workflows/agent-rental-image.yaml"
+breaks 'machine-agent/Dockerfile.rental has an apt package without' 's/^\(    nvidia-container-toolkit\)=[^ ]* /\1 /' "machine-agent/Dockerfile.rental"
+breaks 'machine-agent/Dockerfile.rental has no pinned apt package' 's/^\(    [a-z0-9.-]*\)=[^ ]*/\1/' "machine-agent/Dockerfile.rental"
 
 # the one thing that may differ: the callees
 f="$work/api/account-service/$J/account/InternalToken.java"

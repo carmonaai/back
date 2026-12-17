@@ -1,0 +1,131 @@
+# Publishes the RENTAL image (machine-agent/Dockerfile.rental) to GitHub's container registry and attests where it came from.
+#
+# What it is: Ubuntu 24.04 by digest, the docker engine, the NVIDIA container toolkit and the agent, for a GPU machine that is
+# rented by the hour and reached over the open internet. A rented machine never gets this repository: a template names the image
+# by its digest. Nothing is built on the machine. Tags (the commit and `main`) are for people to read; a machine names the digest.
+# No `latest` tag is made on purpose. The image is for linux/amd64 only.
+#
+# It runs by hand ONLY (`workflow_dispatch`), never on a push: publishing it needs the owner's yes (stage 4, SCOPE-S4 P2-14 and
+# P2-19), and no change of machine-agent/ may publish it by accident. `docker/check-copies.sh` fails when a push trigger stands
+# in this file. A manual run is refused unless it is on `main`.
+#
+# Who may change it: whoever can merge to `main`. The image runs as root next to a docker engine on someone's machine and holds
+# the agent key in its environment, so review a change here like code that runs as root there.
+#
+# One repository setting is needed, and nothing in this file can set it: the package `agent-rental` must be Public (the package's
+# own settings page, an organization owner), so that a machine pulls it with no login and no stored token. The first push creates
+# it private; until the owner makes it public no rental can start. `docs/operations/ci.md` says where.
+#
+# The first-party actions below are pinned by full commit SHA, as in agent-image.yaml (the same SHAs). Everything else is plain `docker`.
+
+name: agent-rental-image
+
+on:
+  workflow_dispatch:
+
+# Least privilege. Anything not listed is `none`, which is why `contents: read` is written out.
+#   contents: read       checkout
+#   packages: write      push the image to ghcr.io
+#   id-token: write      the OIDC token the attestation is signed with
+#   attestations: write  store the attestation
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+# Two runs never publish at once, and one in flight is never cancelled: a half-pushed image is worse than a late one.
+concurrency:
+  group: agent-rental-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash   # -eo pipefail, so a failed command in a pipe stops the step
+    steps:
+      # The agent has no submodule, so none is fetched.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # go vet and the Go tests with the race detector, in the Dockerfile's test stage. No image is published from code whose tests fail.
+      - name: Test the agent
+        run: docker build --target test machine-agent
+
+      # P2-9: a package of the rental image's install line without an exact version would float. The install line is the one with
+      # `apt-get install`; each package after it is `name=version` on a line of its own. A bare word on such a line fails the build,
+      # and so does a file with no pinned line at all. docker/check-copies.sh runs the same two greps on every push.
+      - name: Check that every package is pinned
+        run: |
+          f=machine-agent/Dockerfile.rental
+          if grep -qE '^[[:space:]]+[a-z0-9][a-z0-9.+-]*[[:space:]]*\\?$' "$f"; then
+            echo "::error::$f has an apt package without =version"; exit 1
+          fi
+          grep -qE '^[[:space:]]+[a-z0-9][a-z0-9.+-]*=[^[:space:]]+' "$f" || { echo "::error::$f has no pinned apt package"; exit 1; }
+
+      # The workflow's own token, through standard input: no personal token and no stored secret.
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # The owner part of a registry name must be lower case. The `source` label links the package to this repository.
+      - name: Build the image
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agent-rental"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build --platform linux/amd64 -f machine-agent/Dockerfile.rental \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.title=Carmona agent for a rented machine" \
+            --label "org.opencontainers.image.description=The machine agent with its own docker engine, ending TLS itself, for a rented GPU machine." \
+            -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:main" machine-agent
+
+      - name: Push the image
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:main"
+
+      # What the registry holds now, not what was built: the digest the attestation and the machines name.
+      - name: Read the pushed digest
+        id: digest
+        run: |
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA" 2>/dev/null || true)
+          digest=${ref#*@}
+          if [[ $ref != "$IMAGE@sha256:"* || ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::no registry digest for $IMAGE:$GITHUB_SHA after the push (RepoDigests gave '$ref')"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # subject-name is the image name with no tag. The storage record is a metadata feature that needs `artifact-metadata: write`,
+      # a permission this workflow does not ask for, so it is off.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Write the reference and the verify command
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          {
+            echo '### Rental image'
+            echo
+            echo "Reference: \`$IMAGE@$DIGEST\`"
+            echo
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo
+            echo 'Verify it from any computer with `gh`, then pull it by that reference:'
+            echo
+            echo "    gh attestation verify oci://$IMAGE@$DIGEST --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/agent-rental-image.yaml"
+          } >> "$GITHUB_STEP_SUMMARY"

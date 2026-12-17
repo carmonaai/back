@@ -165,6 +165,7 @@ func (d *dockerClient) Create(ctx context.Context, s Spec) error {
 		"Labels":       map[string]string{labelEngine: s.ID, labelBody: s.Body},
 		"ExposedPorts": map[string]struct{}{port: {}},
 		"StopTimeout":  stopGrace,
+		"Healthcheck":  map[string][]string{"Test": {"NONE"}}, // the image's own check (llama.cpp asks port 8080) is switched off for every engine
 		"HostConfig": map[string]any{
 			"DeviceRequests": []map[string]any{{"Driver": "nvidia", "Count": -1, "Capabilities": [][]string{{"gpu"}}}},
 			"ShmSize":        int64(2 << 30),

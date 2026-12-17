@@ -404,7 +404,7 @@ func TestCreateBodyHasGpuAndShmAndStopTimeoutAndLabels(t *testing.T) {
 	body := d.createdBody()
 	hc := body["HostConfig"].(map[string]any)
 	// the field sets are closed: nothing the plan does not name (a bind, privileged, host networking) can be added unseen
-	sameJSON(t, "top-level fields", slices.Sorted(maps.Keys(body)), `["Cmd","Env","ExposedPorts","HostConfig","Image","Labels","StopTimeout"]`)
+	sameJSON(t, "top-level fields", slices.Sorted(maps.Keys(body)), `["Cmd","Env","ExposedPorts","Healthcheck","HostConfig","Image","Labels","StopTimeout"]`)
 	sameJSON(t, "HostConfig fields", slices.Sorted(maps.Keys(hc)), `["DeviceRequests","Mounts","PortBindings","RestartPolicy","SecurityOpt","ShmSize"]`)
 	sameJSON(t, "DeviceRequests", hc["DeviceRequests"], `[{"Driver":"nvidia","Count":-1,"Capabilities":[["gpu"]]}]`)
 	sameJSON(t, "ShmSize", hc["ShmSize"], `2147483648`)
@@ -413,6 +413,7 @@ func TestCreateBodyHasGpuAndShmAndStopTimeoutAndLabels(t *testing.T) {
 	sameJSON(t, "RestartPolicy", hc["RestartPolicy"], `{"Name":"no"}`)
 	sameJSON(t, "SecurityOpt", hc["SecurityOpt"], `["no-new-privileges"]`)
 	sameJSON(t, "StopTimeout", body["StopTimeout"], `660`)
+	sameJSON(t, "Healthcheck", body["Healthcheck"], `{"Test":["NONE"]}`) // the image's own health check (llama.cpp asks port 8080) must not mark a healthy engine unhealthy
 	sameJSON(t, "Labels", body["Labels"], `{"carmona.engine":"e1","carmona.body":"abc123"}`)
 	sameJSON(t, "ExposedPorts", body["ExposedPorts"], `{"8000/tcp":{}}`)
 	sameJSON(t, "Image", body["Image"], `"`+testImage+`"`)

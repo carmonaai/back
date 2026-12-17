@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-17, the agent can end TLS itself and prove who it is
+
+With `AGENT_TLS=1` the machine agent serves its API and a narrow door to the engine over TLS 1.3 with one certificate made in memory at start, and answers `GET /v1/identity` with an HMAC proof under the agent key, so that a client can pin the certificate; `AGENT_KEY` carries the key when there is no file. The engine's create body now switches off the image's own health check for every engine. The `agent-rental` image and its manual workflow are in the repository and nothing is published. Pages: [TLS mode](operations/own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet), [the workflow](operations/ci.md#the-agent-rental-image-workflow), [configuration](operations/configuration.md), [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md), [known gaps](reference/gaps-ceilings.md).
+
 ## 2026-12-17, a GGUF is sized with llama.cpp's own overhead and the image is pinned
 
 The fit rule adds 0.50 GiB for the engine itself to a GGUF model and keeps 1.40 GiB for every other model, so the offers, the launch check and the choice of the file and the pool all follow one function and more GGUF files fit a small card than before. `carmona.deployment.engine.images.llamacpp` is now set in the shipped configuration to the pinned llama.cpp server image; the machine's agent must allow the same image, and an empty value turns GGUF off (it no longer stops the service from starting). See [Catalog](services/catalog.md#gguf-repositories), [Configuration](operations/configuration.md) and [Run on an own machine](operations/own-machine.md).

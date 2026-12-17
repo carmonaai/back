@@ -1,2 +1,4 @@
 *.go text eol=lf
 Dockerfile text eol=lf
+Dockerfile.rental text eol=lf
+rental-start.sh text eol=lf
