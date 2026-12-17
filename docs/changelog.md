@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-16, llama.cpp is an engine word of its own
+
+The engine word `llamacpp` is accepted wherever the word is checked (the model registry, the inference configuration and the name table), the launch check asks a llama.cpp engine for its own four metric families and the window at `meta.n_ctx`, and its KV size is the slots times the context of one slot, as it has no KV gauge. Its token budget is that registered number and its `/metrics` is read for nothing but the gauges and the prefix cache. Nothing changes for vLLM or basalt. Restart the model and inference services before the deployment service registers a llama.cpp model: an older registry answers 400 and the row fails with `registry_refused`. See [model service](services/model.md), [inference configuration](operations/configuration-inference.md), [observability](operations/observability.md) and [known gaps and ceilings](reference/gaps-ceilings.md).
+
 ## 2026-12-16, one metric name table per engine, read as plain text
 
 The metric names of an engine are one table per engine word in inference-service, and the launch check of deployment-service holds its own list per engine. Every read of an engine's `/metrics` asks for `text/plain`, because basalt answers JSON to a request with no `Accept`. A basalt engine is scraped for its running, waiting and prefix cache figures and is checked on `context_length` and its own six families; its token counters are not compared with usage until they are measured, and a figure it does not report is absent, never 0. See [observability](operations/observability.md), [inference configuration](operations/configuration-inference.md) and [known gaps and ceilings](reference/gaps-ceilings.md).
