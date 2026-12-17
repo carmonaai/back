@@ -167,6 +167,11 @@ check_values() {
   for p in docs/inference/index.md docs/services/inference.md; do
     tr -s "[:space:]" " " < $p | grep -qE "vLLM engine( only)?,? \`continuous_usage_stats\`|\`continuous_usage_stats\` is vLLM" || fail "$p does not say that continuous_usage_stats goes to a vLLM engine only"
   done
+  # the replica key `pin`: the properties record binds it, so both pages that list the replica keys must name it
+  grep -qF "String pin" $API_DIR/inference-service/src/main/java/ai/carmona/inference/InferenceProperties.java || fail "InferenceProperties.Replica no longer has a pin: the replica pages say it does"
+  for p in docs/services/inference-configuration.md docs/operations/configuration-inference.md; do
+    grep -qE "^\| \`pin\` \|" $p || fail "$p has no row for the replica key pin"
+  done
   ok "values: key prefixes, batch retention, body caps, rate limits, tiers and Retry-After read from the code and found on their pages"
 }
 
