@@ -3,7 +3,7 @@
 # from the environment of the template (AGENT_*); this script prints no environment and holds no secret.
 set -eu
 
-dockerd >/var/log/dockerd.log 2>&1 &
+env -u AGENT_KEY dockerd >/var/log/dockerd.log 2>&1 &
 
 i=0
 until docker info >/dev/null 2>&1; do

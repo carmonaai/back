@@ -91,6 +91,7 @@ func newTLSServer(addr string, h http.Handler, id *identity) *http.Server {
 		Handler:           h,
 		ReadHeaderTimeout: 5 * time.Second,
 		ErrorLog:          log.New(io.Discard, "", 0),
+		TLSNextProto:      map[string]func(*http.Server, *tls.Conn, http.Handler){}, // non-nil and empty: Go adds no h2
 		TLSConfig: &tls.Config{
 			Certificates: []tls.Certificate{id.cert},
 			MinVersion:   tls.VersionTLS13,
@@ -111,7 +112,6 @@ func newEngineProxy(upstream string) http.Handler {
 		Rewrite:       func(r *httputil.ProxyRequest) { r.SetURL(target) },
 		FlushInterval: -1,
 		ErrorLog:      log.New(io.Discard, "", 0), // a cut stream after the first byte would log a Go network error
-		ErrorHandler:  func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !engineDoor[r.Method+" "+r.URL.Path] {

@@ -561,3 +561,23 @@ func TestLogsHoldNoSecret(t *testing.T) {
 		}
 	}
 }
+
+func TestDoorSpeaksHTTP11Only(t *testing.T) {
+	id, err := newIdentity(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := serveTLS(t, newTestAgent(newFake()), id)
+	if c, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}}); err == nil {
+		c.Close()
+		t.Error("a client that offers only h2 got a handshake")
+	}
+	c, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2", "http/1.1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if p := c.ConnectionState().NegotiatedProtocol; p != "http/1.1" {
+		t.Errorf("negotiated %q, want http/1.1", p)
+	}
+}
