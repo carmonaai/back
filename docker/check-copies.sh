@@ -104,5 +104,15 @@ grep -qE '^[[:space:]]+workflow_dispatch:' "$wf" || fail "$wf has no workflow_di
 ! grep -qE '^[[:space:]]+[a-z0-9][a-z0-9.+-]*[[:space:]]*\\?$' "$rf" || fail "$rf has an apt package without =version"
 grep -qE '^[[:space:]]+[a-z0-9][a-z0-9.+-]*=[^[:space:]]+' "$rf" || fail "$rf has no pinned apt package"
 
+# 8. The certificate pin (MS-43): what a client of a rented machine trusts. deployment-service (the probe, the agent calls) and inference-service (its engine client)
+# each hold a copy of the pin book and of the trust manager, with the test certificates and the tests of both, and the two must stay equal: a rule in one and not in
+# the other is a replica that is trusted by one service and refused by the other, or worse, trusted by neither check. The proof of the identity call is made in one
+# place only (AgentIdentity; the agent that signs it is Go and has its own golden vector, section 7).
+P=src/main/java/ai/carmona
+TP=src/test/java/ai/carmona
+for c in PinBook PinTrust; do same "$c" '/^package /d;/^import ai\.carmona\./d' api/deployment-service/$P/deployment/$c.java api/inference-service/$P/inference/$c.java; done
+for c in TestCerts PinBookTest PinTrustTest; do same "$c" '/^package /d;/^import ai\.carmona\./d' api/deployment-service/$TP/deployment/$c.java api/inference-service/$TP/inference/$c.java; done
+spelled only '"carmona-agent-identity-v1\n"' api/deployment-service/$P/deployment/AgentIdentity.java
+
 (( bad == 0 )) || exit 1
-echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned"
+echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned, and the certificate pin's book and trust manager are the same in the two services that use them"

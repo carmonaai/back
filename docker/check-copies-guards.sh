@@ -88,6 +88,15 @@ breaks '.github/workflows/agent-rental-image.yaml has a trigger other than' 's/^
 breaks '.github/workflows/agent-rental-image.yaml has no workflow_dispatch' 's/^  workflow_dispatch:/  workflow_call:/' ".github/workflows/agent-rental-image.yaml"
 breaks 'machine-agent/Dockerfile.rental has an apt package without' 's/^\(    nvidia-container-toolkit\)=[^ ]* /\1 /' "machine-agent/Dockerfile.rental"
 breaks 'machine-agent/Dockerfile.rental has no pinned apt package' 's/^\(    [a-z0-9.-]*\)=[^ ]*/\1/' "machine-agent/Dockerfile.rental"
+# 8. The certificate pin: a rule changed in one copy of the book, the trust manager, the test certificates or their tests, and the identity message spelled in a second reader.
+breaks 'PinBook: ' 's/MISS_NANOS = 30_000_000_000L/MISS_NANOS = 60_000_000_000L/' "api/inference-service/$J/inference/PinBook.java"
+breaks 'PinTrust: ' 's/MessageDigest.isEqual/Arrays.equals/' "api/deployment-service/$J/deployment/PinTrust.java"
+breaks 'PinTrust: ' 's/"TLSv1.3"/"TLSv1.2"/' "api/inference-service/$J/inference/PinTrust.java"
+breaks 'TestCerts: ' 's/HOST = "127.0.0.1"/HOST = "127.0.0.2"/' "api/inference-service/$T/inference/TestCerts.java"
+breaks 'PinBookTest: ' 's/@Test/@org.junit.jupiter.api.Test/' "api/deployment-service/$T/deployment/PinBookTest.java"
+breaks 'PinTrustTest: ' 's/@Test/@org.junit.jupiter.api.Test/' "api/inference-service/$T/inference/PinTrustTest.java"
+breaks '"carmona-agent-identity-v1\n" is in' 's/^package .*/&\nclass Reader { static final String M = "carmona-agent-identity-v1\\n"; }/' "api/inference-service/$J/inference/PinWatcher.java"
+breaks '"carmona-agent-identity-v1\n" is in' 's/carmona-agent-identity-v1/carmona-agent-identity-v2/' "api/deployment-service/$J/deployment/AgentIdentity.java"
 
 # the one thing that may differ: the callees
 f="$work/api/account-service/$J/account/InternalToken.java"
