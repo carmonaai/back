@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -68,7 +70,6 @@ func TestParseEntry(t *testing.T) {
 func TestLoadConfigRefusesABadKindAndTwiceTheSameRef(t *testing.T) {
 	for _, bad := range []string{
 		"CANARY=" + testBasalt,                         // a kind that does not exist
-		"llamacpp=" + testBasalt,                       // a kind that is not built yet
 		"basalt=CANARY/x@sha256:" + "short",            // the part after = still has the digest rule
 		"basalt=",                                      // nothing after =
 		testImage + "," + testImage,                    // the same ref twice
@@ -86,6 +87,9 @@ func TestLoadConfigRefusesABadKindAndTwiceTheSameRef(t *testing.T) {
 	}
 	if c, err = loadConfig(cfgEnv(t, map[string]string{"AGENT_ALLOWED_IMAGES": "vllm=" + testImage})); err != nil || !slices.Equal(c.entries, []string{"vllm=" + testImage}) {
 		t.Errorf("a vllm= entry is kept as written: got %v %v", c.entries, err)
+	}
+	if c, err = loadConfig(cfgEnv(t, map[string]string{"AGENT_ALLOWED_IMAGES": "llamacpp=" + testLlama})); err != nil || !slices.Equal(c.entries, []string{"llamacpp=" + testLlama}) {
+		t.Errorf("a llamacpp= entry is accepted and kept as written: got %v %v", c.entries, err)
 	}
 }
 
@@ -269,5 +273,240 @@ func TestStatusImagesAreBare(t *testing.T) {
 	_, body := callAgent(a, "GET", "/v1/status", "", agentKey)
 	if want := `{"version":"2","images":["` + testImage + `","` + testBasalt + `","` + second + `"],"engine":null,"download":true}`; body != want {
 		t.Errorf("got %s, want %s", body, want)
+	}
+}
+
+// ---- llamacpp: the table, the command, the key of its own ----
+
+const testLlama = "ghcr.io/example-owner/engine-llamacpp@sha256:" + "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+const llamaRev = "bc640142c66e1fdd12af0bd68f40445458f3869b"
+const llamaKey = "LLAMA_API_KEY"
+
+var threeEntries = []string{testImage, "basalt=" + testBasalt, "llamacpp=" + testLlama}
+
+// llamaGood is the 31 tokens of WIRE section 1, the repository and every value counted.
+func llamaGood() []string {
+	return []string{"Qwen/Qwen3-4B-GGUF", "--revision", llamaRev, "--gguf-file", "Qwen3-4B-Q4_K_M.gguf", "--alias", "carmona/qwen3-4b-gguf",
+		"--host", "0.0.0.0", "--port", "8000", "-np", "2", "-c", "16384", "--kv-unified", "--kv-unified-per-slot", "8192",
+		"-ngl", "all", "--fit", "off", "-fa", "on", "-ctk", "f16", "-ctv", "f16", "--jinja", "--metrics", "--no-webui"}
+}
+
+// llamaDrop removes the flag and the n-1 tokens after it (n = 2 for a flag with a value, 1 for a flag alone).
+func llamaDrop(flag string, n int) []string {
+	a := llamaGood()
+	i := slices.Index(a, flag)
+	return slices.Delete(a, i, i+n)
+}
+
+func llamaSwap(flag, value string) []string {
+	a := llamaGood()
+	a[slices.Index(a, flag)+1] = value
+	return a
+}
+
+func validateLlama(args []string, env map[string]string) *refusal {
+	return validate(threeEntries, request{Image: testLlama, Args: args, Env: env})
+}
+
+func llamaEnv() map[string]string { return map[string]string{llamaKey: testKey} }
+
+func putLlama(t *testing.T, args []string) Spec {
+	t.Helper()
+	f := newFake()
+	a := newAgent(agentKey, threeEntries, f, log.New(io.Discard, "", 0))
+	b, _ := json.Marshal(request{Image: testLlama, Args: args, Env: llamaEnv()})
+	if code, body := callAgent(a, "PUT", "/v1/engine/e1", string(b), agentKey); code != 202 {
+		t.Fatalf("%d %s", code, body)
+	}
+	waitPhase(t, a, "e1", "RUNNING")
+	return f.spec
+}
+
+// llamaRow is one request and the flag it is refused for ("" = accepted).
+type llamaRow struct {
+	name string
+	args []string
+	flag string
+}
+
+func TestLlamaFlagTable(t *testing.T) {
+	bare := append(slices.Clone(llamaGood()[:22]), "--jinja", "--metrics", "--no-webui") // up to --fit off: no -fa, -ctk, -ctv
+	rows := []llamaRow{
+		{"every flag", llamaGood(), ""},
+		{"without the optional -fa, -ctk, -ctv", bare, ""},
+		{"a folder in the file name", llamaSwap("--gguf-file", "Q8_0/model-00001-of-00002.gguf"), ""},
+		{"ctk q8_0", llamaSwap("-ctk", "q8_0"), ""},
+		{"ctv q8_0", llamaSwap("-ctv", "q8_0"), ""},
+		{"ctk q4_0", llamaSwap("-ctk", "q4_0"), "-ctk"},
+		{"ctv bf16", llamaSwap("-ctv", "bf16"), "-ctv"},
+		{"revision a branch", llamaSwap("--revision", "main"), "--revision"},
+		{"alias with a space", llamaSwap("--alias", "a b"), "--alias"},
+		{"file that climbs", llamaSwap("--gguf-file", "../a.gguf"), "--gguf-file"},
+		{"file that climbs in the middle", llamaSwap("--gguf-file", "a/../b.gguf"), "--gguf-file"},
+		{"file absolute", llamaSwap("--gguf-file", "/etc/a.gguf"), "--gguf-file"},
+		{"file with an empty segment", llamaSwap("--gguf-file", "a//b.gguf"), "--gguf-file"},
+		{"file safetensors", llamaSwap("--gguf-file", "a.safetensors"), "--gguf-file"},
+		{"file basalt", llamaSwap("--gguf-file", "a.basalt"), "--gguf-file"},
+		{"file with a space", llamaSwap("--gguf-file", "a b.gguf"), "--gguf-file"},
+		{"host loopback", llamaSwap("--host", "127.0.0.1"), "--host"},
+		{"port 8080", llamaSwap("--port", "8080"), "--port"},
+		{"np low", llamaSwap("-np", "1"), ""},
+		{"np high", llamaSwap("-np", "64"), ""},
+		{"np zero", llamaSwap("-np", "0"), "-np"},
+		{"np above", llamaSwap("-np", "65"), "-np"},
+		{"c low", llamaSwap("-c", "256"), ""},
+		{"c high", llamaSwap("-c", "8388608"), ""},
+		{"c below", llamaSwap("-c", "255"), "-c"},
+		{"c above", llamaSwap("-c", "8388609"), "-c"},
+		{"c not a number", llamaSwap("-c", "16k"), "-c"},
+		{"per slot low", llamaSwap("--kv-unified-per-slot", "256"), ""},
+		{"per slot high", llamaSwap("--kv-unified-per-slot", "1048576"), ""},
+		{"per slot below", llamaSwap("--kv-unified-per-slot", "255"), "--kv-unified-per-slot"},
+		{"per slot above", llamaSwap("--kv-unified-per-slot", "1048577"), "--kv-unified-per-slot"},
+		{"ngl 99", llamaSwap("-ngl", "99"), "-ngl"},
+		{"ngl minus one", llamaSwap("-ngl", "-1"), "-ngl"},
+		{"fit on", llamaSwap("--fit", "on"), "--fit"},
+		{"fa off", llamaSwap("-fa", "off"), "-fa"},
+		{"kv-unified with a value", append(slices.Clone(llamaGood()[:16]), append([]string{"x"}, llamaGood()[16:]...)...), "--kv-unified"},
+		{"a repeated flag", append(llamaGood(), "-np", "2"), "-np"},
+		{"a flag without its value", append(slices.Clone(bare), "-fa"), "-fa"},
+		{"timeout", append(llamaGood(), "--timeout", "600"), "--timeout"},
+		{"-hf", append(llamaGood(), "-hf", "Qwen/Qwen3-4B-GGUF"), "-hf"},
+		{"--model", append(llamaGood(), "--model", "/etc/x"), "--model"},
+		{"-m", append(llamaGood(), "-m", "/etc/x"), "-m"},
+		{"a vllm flag", append(llamaGood(), "--max-model-len", "4096"), "--max-model-len"},
+		{"a basalt flag", append(llamaGood(), "--slots", "2"), "--slots"},
+		{"mmproj", append(llamaGood(), "--mmproj", "x.gguf"), "--mmproj"},
+		{"repository that climbs", append([]string{"../x"}, llamaGood()[1:]...), "repository"},
+	}
+	// a flag that is required, missing, is named; the other three are optional
+	for _, f := range []string{"--revision", "--gguf-file", "--alias", "--host", "--port", "-np", "-c", "--kv-unified", "--kv-unified-per-slot", "-ngl", "--fit", "--jinja", "--metrics", "--no-webui"} {
+		n := 2
+		if slices.Contains([]string{"--kv-unified", "--jinja", "--metrics", "--no-webui"}, f) {
+			n = 1
+		}
+		rows = append(rows, llamaRow{"missing " + f, llamaDrop(f, n), f})
+	}
+	for _, f := range []string{"-fa", "-ctk", "-ctv"} {
+		rows = append(rows, llamaRow{"optional " + f + " missing", llamaDrop(f, 2), ""})
+	}
+	for _, r := range rows {
+		got := validateLlama(r.args, llamaEnv())
+		switch {
+		case r.flag == "" && got != nil:
+			t.Errorf("%s: refused: %+v", r.name, *got)
+		case r.flag != "" && got == nil:
+			t.Errorf("%s: accepted", r.name)
+		case r.flag != "" && (got.status != 422 || got.code != "argument_not_allowed" || got.flag != r.flag):
+			t.Errorf("%s: got %d %s %q, want 422 argument_not_allowed %q", r.name, got.status, got.code, got.flag, r.flag)
+		}
+	}
+}
+
+func TestLlamaCmd(t *testing.T) {
+	rest := []string{"--alias", "carmona/qwen3-4b-gguf", "--host", "0.0.0.0", "--port", "8000", "-np", "2", "-c", "16384", "--kv-unified",
+		"--kv-unified-per-slot", "8192", "-ngl", "all", "--fit", "off", "-fa", "on", "-ctk", "f16", "-ctv", "f16", "--jinja", "--metrics", "--no-webui"}
+	for _, c := range []struct{ file, path string }{
+		{"Qwen3-4B-Q4_K_M.gguf", "Qwen3-4B-Q4_K_M.gguf"},
+		{"Q8_0/model-00001-of-00002.gguf", "Q8_0/model-00001-of-00002.gguf"},
+	} {
+		s := putLlama(t, llamaSwap("--gguf-file", c.file))
+		want := append([]string{"-m", "/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-GGUF/snapshots/" + llamaRev + "/" + c.path}, rest...)
+		if !slices.Equal(s.Args, want) {
+			t.Errorf("%s: the container got %q, want %q", c.file, s.Args, want)
+		}
+		if s.Image != testLlama || !maps.Equal(s.Env, llamaEnv()) {
+			t.Errorf("%s: the image is the bare reference and the key is the one variable: %+v", c.file, s)
+		}
+		for _, gone := range []string{"Qwen/Qwen3-4B-GGUF", "--revision", llamaRev, "--gguf-file", c.file, "-hf", "--model"} {
+			if slices.Contains(s.Args, gone) {
+				t.Errorf("%q must not reach the container: %q", gone, s.Args)
+			}
+		}
+	}
+}
+
+// The name of the key is the kind's: the const of the first engine is not read for the others. Reading it in validate goes red here.
+func TestKeyNameIsPerKind(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		image string
+		args  []string
+		env   map[string]string
+		flag  string // "" = accepted
+	}{
+		{"llama key on llamacpp", testLlama, llamaGood(), llamaEnv(), ""},
+		{"vllm key on llamacpp", testLlama, llamaGood(), map[string]string{keyEnv: testKey}, keyEnv},
+		{"both keys on llamacpp", testLlama, llamaGood(), map[string]string{keyEnv: testKey, llamaKey: testKey}, keyEnv},
+		{"no key on llamacpp", testLlama, llamaGood(), nil, llamaKey},
+		{"a short llama key", testLlama, llamaGood(), map[string]string{llamaKey: "short"}, llamaKey},
+		{"llama key on vllm", testImage, goodArgs(), llamaEnv(), llamaKey},
+		{"llama key on basalt", testBasalt, basaltGood(), llamaEnv(), llamaKey},
+		{"vllm key on vllm", testImage, goodArgs(), map[string]string{keyEnv: testKey}, ""},
+		{"vllm key on basalt", testBasalt, basaltGood(), map[string]string{keyEnv: testKey}, ""},
+	} {
+		got := validate(threeEntries, request{Image: c.image, Args: c.args, Env: c.env})
+		switch {
+		case c.flag == "" && got != nil:
+			t.Errorf("%s: refused: %+v", c.name, *got)
+		case c.flag != "" && (got == nil || got.status != 422 || got.code != "argument_not_allowed" || got.flag != c.flag):
+			t.Errorf("%s: got %+v, want 422 argument_not_allowed %q", c.name, got, c.flag)
+		}
+	}
+}
+
+// R2, SCOPE 6: the only environment name that ever reaches an engine is its key.
+func TestHfTokenEnvIsRefusedForEveryKind(t *testing.T) {
+	for _, c := range []struct {
+		image string
+		args  []string
+		key   string
+	}{{testImage, goodArgs(), keyEnv}, {testBasalt, basaltGood(), keyEnv}, {testLlama, llamaGood(), llamaKey}} {
+		for _, name := range []string{"HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_HUB_OFFLINE"} {
+			got := validate(threeEntries, request{Image: c.image, Args: c.args, Env: map[string]string{c.key: testKey, name: "x"}})
+			if got == nil || got.code != "argument_not_allowed" || got.flag != clean(name) {
+				t.Errorf("%s on %s: got %+v", name, c.image[:20], got)
+			}
+		}
+	}
+}
+
+// The MS-22 recipes still pass on an allow list that holds the three kinds (the golden test checks them against their own).
+func TestVllmAndBasaltAreUnchanged(t *testing.T) {
+	g := loadGolden(t)
+	for _, r := range g.Recipes {
+		if got := validate(threeEntries, request{Image: g.Image, Args: r.Args, Env: map[string]string{keyEnv: g.EngineKey}}); got != nil {
+			t.Errorf("vllm %s: refused: %+v", r.Name, *got)
+		}
+	}
+	for _, k := range g.Kinds {
+		if k.Kind != "basalt" {
+			continue
+		}
+		for _, r := range k.Recipes {
+			if got := validate(threeEntries, request{Image: k.Image, Args: r.Args, Env: map[string]string{keyEnv: g.EngineKey}}); got != nil {
+				t.Errorf("basalt %s: refused: %+v", r.Name, *got)
+			}
+			if got := engineCmd("basalt", r.Args); !slices.Equal(got, r.Cmd) {
+				t.Errorf("basalt %s: the command is %q, want %q", r.Name, got, r.Cmd)
+			}
+		}
+	}
+}
+
+// The key of a llamacpp engine is *** in the log of a failed start.
+func TestRunRedactsTheLlamaKey(t *testing.T) {
+	canary := "CANARY-llama-key-9f3a7c1d5b2e"
+	var out syncBuf
+	f := newFake()
+	f.ensureErr = fmt.Errorf("pull failed with %s", canary) // a daemon that echoes what it was given
+	a := newAgent(agentKey, threeEntries, f, log.New(&out, "", 0))
+	b, _ := json.Marshal(request{Image: testLlama, Args: llamaGood(), Env: map[string]string{llamaKey: canary}})
+	if code, body := callAgent(a, "PUT", "/v1/engine/e1", string(b), agentKey); code != 202 {
+		t.Fatalf("%d %s", code, body)
+	}
+	waitPhase(t, a, "e1", "FAILED")
+	if got := out.String(); strings.Contains(got, canary) || !strings.Contains(got, "***") {
+		t.Errorf("the key must be *** in the log: %q", got)
 	}
 }

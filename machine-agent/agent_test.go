@@ -46,6 +46,7 @@ type golden struct {
 	Kinds    []struct {
 		Kind    string
 		Image   string
+		KeyEnv  string
 		Recipes []struct {
 			Name string
 			Args []string
@@ -107,13 +108,22 @@ func TestGoldenRefusalsAreRefusedWithTheirCode(t *testing.T) {
 // is refused with its code, with the vllm image and the kind's image both on the allow list.
 func TestGoldenKindsAreAcceptedAndRefused(t *testing.T) {
 	g := loadGolden(t)
-	if len(g.Kinds) != 1 || g.Kinds[0].Kind != "basalt" || len(g.Kinds[0].Recipes) != 2 || len(g.Kinds[0].Refusals) < 9 {
-		t.Fatalf("the golden file must hold the basalt kind with two recipes and nine refusals, it holds %+v", g.Kinds)
+	// each kind: its name, the key it carries, the recipes and refusals it must hold at least
+	for i, want := range []struct {
+		kind, key         string
+		recipes, refusals int
+	}{{"basalt", "VLLM_API_KEY", 2, 9}, {"llamacpp", "LLAMA_API_KEY", 2, 12}} {
+		if i >= len(g.Kinds) || g.Kinds[i].Kind != want.kind || g.Kinds[i].KeyEnv != want.key || len(g.Kinds[i].Recipes) != want.recipes || len(g.Kinds[i].Refusals) < want.refusals {
+			t.Fatalf("the golden file must hold the kind %s with key %s, %d recipes and %d refusals, it holds %+v", want.kind, want.key, want.recipes, want.refusals, g.Kinds)
+		}
+	}
+	if len(g.Kinds) != 2 {
+		t.Fatalf("the golden file holds basalt and llamacpp, it holds %d kinds", len(g.Kinds))
 	}
 	for _, k := range g.Kinds {
 		allowed := []string{g.Image, k.Kind + "=" + k.Image}
 		for _, r := range k.Recipes {
-			if got := validate(allowed, request{Image: k.Image, Args: r.Args, Env: map[string]string{keyEnv: g.EngineKey}}); got != nil {
+			if got := validate(allowed, request{Image: k.Image, Args: r.Args, Env: map[string]string{k.KeyEnv: g.EngineKey}}); got != nil {
 				t.Errorf("%s: refused: %+v", r.Name, *got)
 			}
 			if got := engineCmd(k.Kind, r.Args); !slices.Equal(got, r.Cmd) {

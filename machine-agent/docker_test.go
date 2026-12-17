@@ -377,6 +377,22 @@ func TestKeyIsReplacedInTheLog(t *testing.T) {
 	sameLines(t, "lines", got, []string{"api key *** loaded", "again *** split"})
 }
 
+// The key a llamacpp container carries is masked too, also when a frame cut it; leaving the const in Logs goes red here.
+func TestLogsMaskTheLlamaKey(t *testing.T) {
+	const secret = "LLAMASECRET-012345678901234567890123456789"
+	d := newDaemon(t)
+	var stream []byte
+	for _, f := range [][]byte{frame(1, "api key "+secret+" loaded\n"), frame(2, "again "+secret[:20]), frame(2, secret[20:]+" split\n")} {
+		stream = append(stream, f...)
+	}
+	d.add(&daemonCtr{name: engineName, id: "id-1", state: "running", env: []string{"PATH=/bin", "LLAMA_API_KEY=" + secret}, logs: stream})
+	got, err := daemonClient(d).Logs(context.Background(), engineName, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameLines(t, "lines", got, []string{"api key *** loaded", "again *** split"})
+}
+
 func TestCreateBodyHasGpuAndShmAndStopTimeoutAndLabels(t *testing.T) {
 	d := newDaemon(t)
 	err := daemonClient(d).Create(context.Background(), Spec{ID: "e1", Name: engineName, Body: "abc123", Image: testImage,
