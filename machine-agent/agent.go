@@ -256,6 +256,7 @@ type Agent struct {
 	mu      sync.Mutex
 	rec     *record
 	dl      *dlRecord // the download, active or finished; its slot is the engine's (under mu)
+	ident   *identity // TLS mode only (tls.go): the certificate made at start and what GET /v1/identity answers
 
 	hub       *hubClient
 	cacheDir  string        // the agent's view of the model cache: hub/models--org--name/...
@@ -325,6 +326,10 @@ func (a *Agent) engine(ctx context.Context) (*engine, error) {
 // ---- HTTP ----
 
 func (a *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if a.ident != nil && r.URL.Path == "/v1/identity" && r.Method == http.MethodGet { // TLS mode: before the bearer, which never crosses an unpinned link
+		a.serveIdentity(w, r)
+		return
+	}
 	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || len(got) != len(a.key) || subtle.ConstantTimeCompare([]byte(got), []byte(a.key)) != 1 {
 		w.WriteHeader(http.StatusUnauthorized)

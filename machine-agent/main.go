@@ -22,8 +22,9 @@ import (
 )
 
 type config struct {
-	listen, key, bind, volume, socket, cacheDir string
-	entries                                     []string
+	listen, key, bind, volume, socket, cacheDir, engineTLS string
+	entries                                                []string
+	tls                                                    bool
 }
 
 var (
@@ -36,17 +37,24 @@ func loadConfig(getenv func(string) string) (config, error) {
 	var c config
 	fail := func(name, rule string) (config, error) { return config{}, fmt.Errorf("%s %s", name, rule) }
 
+	const listenRule = "must be host:port with a host (an empty host or :: is refused) and a port from 1 to 65535"
 	c.listen = getenv("AGENT_LISTEN")
-	host, port, err := net.SplitHostPort(c.listen)
-	n, perr := strconv.ParseUint(port, 10, 16)
-	if a, aerr := netip.ParseAddr(host); err != nil || host == "" || perr != nil || n == 0 || aerr == nil && a.Is6() && a.IsUnspecified() {
-		return fail("AGENT_LISTEN", "must be host:port with a host (an empty host or :: is refused) and a port from 1 to 65535")
+	agentPort, ok := listenPort(c.listen)
+	if !ok {
+		return fail("AGENT_LISTEN", listenRule)
 	}
 
-	b, err := os.ReadFile(cmp.Or(getenv("AGENT_KEY_FILE"), "/run/secrets/agent_key"))
-	c.key = strings.TrimRight(string(b), "\r\n")
-	if err != nil || !secretRe.MatchString(c.key) {
-		return fail("AGENT_KEY_FILE", "must name a readable file with a key of 32 characters or more, visible and without spaces")
+	// the key: the file when AGENT_KEY_FILE is set, else AGENT_KEY, else the default file. A set file is never skipped for a good env key.
+	if file, env := getenv("AGENT_KEY_FILE"), getenv("AGENT_KEY"); file == "" && env != "" {
+		if c.key = env; !secretRe.MatchString(c.key) {
+			return fail("AGENT_KEY", "must be a key of 32 characters or more, visible and without spaces")
+		}
+	} else {
+		b, err := os.ReadFile(cmp.Or(file, "/run/secrets/agent_key"))
+		c.key = strings.TrimRight(string(b), "\r\n")
+		if err != nil || !secretRe.MatchString(c.key) {
+			return fail("AGENT_KEY_FILE", "must name a readable file with a key of 32 characters or more, visible and without spaces")
+		}
 	}
 
 	refs := map[string]bool{}
@@ -66,6 +74,26 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return fail("AGENT_ENGINE_BIND", "must be an IP address, never 0.0.0.0 or ::")
 	}
 
+	// TLS mode: the agent ends TLS for itself and for the engine, so the engine's own port must stay on loopback, next to its own door.
+	// A half-set TLS (the engine door without TLS, TLS without the engine door) is a mistake, not a mode.
+	c.engineTLS = getenv("AGENT_ENGINE_TLS_LISTEN")
+	switch getenv("AGENT_TLS") {
+	case "":
+		if c.engineTLS != "" {
+			return fail("AGENT_ENGINE_TLS_LISTEN", "is set without AGENT_TLS=1")
+		}
+	case "1":
+		c.tls = true
+		if p, ok := listenPort(c.engineTLS); !ok || p == agentPort {
+			return fail("AGENT_ENGINE_TLS_LISTEN", listenRule+", other than the port of AGENT_LISTEN; it is required with AGENT_TLS=1")
+		}
+		if a, _ := netip.ParseAddr(c.bind); !a.IsLoopback() {
+			return fail("AGENT_ENGINE_BIND", "must be 127.0.0.1 or ::1 with AGENT_TLS=1: the engine's port stays next to its own TLS door")
+		}
+	default:
+		return fail("AGENT_TLS", "must be empty or 1")
+	}
+
 	c.volume = cmp.Or(getenv("AGENT_CACHE_VOLUME"), "carmona-hf-cache")
 	if !volumeRe.MatchString(c.volume) {
 		return fail("AGENT_CACHE_VOLUME", "must be a volume name of letters, digits, _ . - (a path is refused)")
@@ -83,22 +111,37 @@ func loadConfig(getenv func(string) string) (config, error) {
 	return c, nil
 }
 
+// listenPort reads host:port by the rule of AGENT_LISTEN: a host (not empty, not ::) and a port from 1 to 65535.
+func listenPort(s string) (uint64, bool) {
+	host, port, err := net.SplitHostPort(s)
+	n, perr := strconv.ParseUint(port, 10, 16)
+	a, aerr := netip.ParseAddr(host)
+	return n, err == nil && host != "" && perr == nil && n != 0 && !(aerr == nil && a.Is6() && a.IsUnspecified())
+}
+
 func main() {
 	l := log.New(os.Stderr, "machine-agent: ", log.LstdFlags)
 	c, err := loadConfig(os.Getenv)
 	if err != nil {
 		l.Fatal(err)
 	}
+	os.Unsetenv("AGENT_KEY") // read once; the engine container and anything the agent starts must not inherit it
 	a := newAgent(c.key, c.entries, newDocker(c.socket, c.bind, c.volume), l)
 	a.cacheDir = c.cacheDir
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if c.tls {
+		if err := runTLS(ctx, c, a, l); err != nil {
+			l.Fatal("TLS mode: a door ended") // not err: a Go network error text is never logged here
+		}
+		return
+	}
 	srv := &http.Server{
 		Addr:              c.listen,
 		Handler:           a,
 		ReadHeaderTimeout: 5 * time.Second,
 		ErrorLog:          l,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	done := make(chan struct{})
 	go func() { // docker stop sends SIGTERM: finish what is in flight, then leave
 		defer close(done)

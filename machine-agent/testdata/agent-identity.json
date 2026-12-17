@@ -1,0 +1,7 @@
+{
+  "comment": "Golden vector of GET /v1/identity (WIRE-S4 section 1). The proof was made with openssl, not with the agent: printf \"carmona-agent-identity-v1\\n<nonce>\\n<fingerprint>\" | openssl dgst -sha256 -hmac <key>. The backend reads the copy of this file in api/deployment-service/src/test/resources; docker/check-copies.sh keeps the two equal. Every value is a placeholder.",
+  "key": "golden-file-placeholder-agent-key-0000000",
+  "nonce": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+  "fingerprint": "65666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f8081828384",
+  "proof": "435a844de2b670f483f856b611ab6430c68c0642f2867952c5225ca27c8ecdec"
+}
