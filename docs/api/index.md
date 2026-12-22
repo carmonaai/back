@@ -218,7 +218,7 @@ headers, unless its registration names limits for your tier: only the flood brak
 **3. Capacity.** The tier's share of the model's slots, and the organization's requests in flight (on a model you registered
 for yourself with no limits for your tier: every slot, and no cap on your requests). A standard
 or enterprise request that finds no slot waits up to 1.5 seconds before it is refused; a trial request is refused at once.
-429 `model_busy` means the model is at capacity for this tier; 429 `rate_limit_exceeded` with the message "Too many requests
+429 `model_busy` means the model is at capacity; 429 `rate_limit_exceeded` with the message "Too many requests
 in flight for this organization" means the organization's own cap; 429 `resource_unavailable` is the same for a
 `service_tier: flex` request. All three carry `Retry-After: 1` and `Retry-After-Ms: 1000`.
 
