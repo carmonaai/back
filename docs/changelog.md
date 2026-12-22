@@ -7,6 +7,17 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 ## 2026-12-22, the capacity refusal no longer names a tier
 
 The message of the 429 `model_busy` now reads "The model is at capacity; retry shortly." for every caller. One refusal answers a full model and a used-up tier share alike, and a model an organization registered for itself may have no tier limits at all, so "for this tier" was often wrong. The status, the code, the retry headers and the refusal of a `service_tier: flex` request are unchanged. Page: [the API](api/index.md).
+## 2026-12-22, a machine with several GPUs is judged by the cards its engine uses
+
+The fit counted the memory of every card for every engine, and the engine's own part once whatever the count, so a model could be called fitting and then fail to load. vLLM now counts all the cards of a machine and its 1.40 GiB on each of them, and llama.cpp and basalt count one card. A number of cards vLLM cannot split the model over (one that does not divide its attention heads, or above 8) is `does_not_fit` with `gpu_count_not_splittable`, and a launch answers 422 with the same word. Pages: [the fit rule](services/catalog.md#does-a-model-fit), [the API reference](api/reference-usage.md) and [recorded ceilings](reference/gaps-ceilings.md).
+
+## 2026-12-22, each offer of the catalog says how far the machine is
+
+A machine far from the platform's server starts every answer later, and nothing showed it before a choice. Each offer of the catalog now has `latencyMs`, the round trip from that server to the machine, with `latencyMeasured` saying whether it was measured (an own machine that answers) or estimated from where the machine is by a static table of round trips, rounded to 50 ms and wrong by about 25 %. It also has `downloadMbps`, the download speed a source states, as the source states it. Pages: [the catalog](services/catalog.md#latency) and [the product decisions](reference/decisions-product-and-billing.md).
+
+## 2026-12-22, the backend looks at its machines by itself
+
+A far machine could show as unavailable although it worked: each read of the offers asked every machine live and gave it one second for a whole new connection. deployment-service now looks at every machine by itself, at the start and every 10 seconds, with 5 seconds for each look, and the offers and presets answer from that memory without asking any machine. A machine is unavailable once it has given no good answer for 60 seconds, so one that goes off can still show as available for that long, and after a restart each shows as unavailable until its first look answers. The connect limit to an agent is now 3 seconds. Pages: [deployment](services/deployment.md#is-a-machine-there), [an own machine](operations/own-machine.md), [the catalog](services/catalog.md), [the API](api/reference-usage.md), [resilience](architecture/resilience.md), [hardening](architecture/hardening.md) and [the product decisions](reference/decisions-product-and-billing.md).
 
 ## 2026-12-17, an organization's own deployment runs without its tier's limits
 
