@@ -145,7 +145,7 @@ curl -s "$G/organizations/$ORG/deployments/$DEP" -H "Authorization: Bearer $TOKE
 
 ### GET /organizations/{org}/offers
 
-200: the machines a deployment can run on, each with `id` (what `offerId` takes), `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `country`, `place`, `pricePerHourMicroBrl` (0 while there is no price) and `available`, which is false while a deployment holds the machine or when it did not answer within a second. It never carries a provider name or an address. The [catalog](../services/catalog.md) lists the same machines at `GET /organizations/{org}/catalog/offers`, with the market's machines as information and whether a model fits each.
+200: the machines a deployment can run on, each with `id` (what `offerId` takes), `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `country`, `place`, `pricePerHourMicroBrl` (0 while there is no price) and `available`, which is false while a deployment holds the machine or when the service has had no good answer from it in the last 60 seconds. The service [asks the machines by itself](../services/deployment.md#is-a-machine-there): this request asks none. It never carries a provider name or an address. The [catalog](../services/catalog.md) lists the same machines at `GET /organizations/{org}/catalog/offers`, with the market's machines as information and whether a model fits each.
 
 ### POST /organizations/{org}/deployments/launch
 
@@ -175,7 +175,7 @@ curl -s -X POST "$G/organizations/$ORG/deployments/launch" \
 
 202: the deployment in the state `requested`, with `spec` filled and the header `Location: /organizations/{org}/deployments/{name}`. The same request again under the same key answers 200 with that header and the deployment as it is by then. Poll the deployment or its events until it is `serving` or `failed`.
 
-The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds, with the token when one was sent) and refuses one that does not fit the machine. A launch the facts check refuses (422, `model_gated` or `model_access_denied`) leaves no row, so its key stays free and the same key can be sent again with a token. The token is not part of what a key stands for: the same key with another token, or none, answers the first row, so a changed token needs a new key. The rule counts 1.40 GiB for the engine itself (0.50 GiB for a GGUF, which llama.cpp serves), and reads the numbers of the model from the top of its `config.json` or from its `text_config` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
+The checks run in this order, and a refusal leaves nothing behind: role, organization status, body and header, key, name, offer, balance, model. The balance is read only for a machine with a price above 0, and a repeat under the same key answers first. For the model the service reads its size from Hugging Face (up to 12 seconds, with the token when one was sent) and refuses one that does not fit the machine. A launch the facts check refuses (422, `model_gated` or `model_access_denied`) leaves no row, so its key stays free and the same key can be sent again with a token. The token is not part of what a key stands for: the same key with another token, or none, answers the first row, so a changed token needs a new key. The rule counts 1.40 GiB for the engine itself on each card it uses (0.50 GiB for a GGUF, which llama.cpp serves and which is sized on one card), refuses a number of cards that vLLM cannot split the model over (`gpu_count_not_splittable`), and reads the numbers of the model from the top of its `config.json` or from its `text_config` ([Catalog](../services/catalog.md#does-a-model-fit) has the rule).
 
 ### GET /organizations/{org}/deployments/{name}/events
 
@@ -234,6 +234,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `model_facts_incomplete` | the configuration of the model does not say enough to size it |
 | 422 | `context_too_large` | the context is larger than the model supports |
 | 422 | `model_does_not_fit` | the model does not fit the machine at this context |
+| 422 | `gpu_count_not_splittable` | the model cannot be split over this number of GPUs |
 | 422 | `model_not_runnable` | the model is not one the engine can run, for example a format made for another runtime, a draft model, a task that is not chat, or a model that reads images and has no chat template |
 | 422 | `model_architecture_unsupported` | the architecture of the model is not supported by the engine versions the platform runs |
 | 422 | `model_access_denied` | the model needs access that the token does not give |
