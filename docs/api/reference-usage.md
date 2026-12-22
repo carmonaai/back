@@ -145,7 +145,7 @@ curl -s "$G/organizations/$ORG/deployments/$DEP" -H "Authorization: Bearer $TOKE
 
 ### GET /organizations/{org}/offers
 
-200: the machines a deployment can run on, each with `id` (what `offerId` takes), `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `country`, `place`, `pricePerHourMicroBrl` (0 while there is no price) and `available`, which is false while a deployment holds the machine or when it did not answer within a second. It never carries a provider name or an address. The [catalog](../services/catalog.md) lists the same machines at `GET /organizations/{org}/catalog/offers`, with the market's machines as information and whether a model fits each.
+200: the machines a deployment can run on, each with `id` (what `offerId` takes), `gpuName`, `gpuCount`, `gpuMemoryGb` (of one GPU), `country`, `place`, `pricePerHourMicroBrl` (0 while there is no price) and `available`, which is false while a deployment holds the machine or when the service has had no good answer from it in the last 60 seconds. The service [asks the machines by itself](../services/deployment.md#is-a-machine-there): this request asks none. It never carries a provider name or an address. The [catalog](../services/catalog.md) lists the same machines at `GET /organizations/{org}/catalog/offers`, with the market's machines as information and whether a model fits each.
 
 ### POST /organizations/{org}/deployments/launch
 

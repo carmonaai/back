@@ -100,6 +100,12 @@ A budget counts from the start of the state. Past one of the first six the deplo
 
 **The watch and the audit.** Ten misses in a row of the engine's `/health` (5 minutes) fail a serving deployment: `engine_lost` when the agent answers and the engine does not run, `machine_lost` when the agent is silent too. An outage of the agent alone never fails a healthy deployment. Every 5 minutes the audit asks each machine what it runs and stops an engine named `<deployment id>-<run>` that no deployment owns, with the event `orphan_stopped`. An engine with another name is left alone, hence one backend stack for each machine. After a restart the lease runs out and the next tick repeats the step, and every step can be repeated.
 
+### Is a machine there
+
+The service looks at every configured machine by itself: `GET /v1/status` on its agent, at the start and then every 10 seconds. A look has 5 seconds for the whole exchange, at most 3 of them to connect, and each machine has one look open at most, so a machine that hangs holds up no other. A look that answers 200 is a good one. A machine is there while its last good look is at most 60 seconds old, about six missed looks, and one good look brings it back.
+
+The offers and the presets answer from that memory and ask no machine, so a far machine, whose new connection alone takes three round trips, never makes a reader wait. Each instance of the service keeps the memory for itself: after a start a machine is unavailable until its first look answers. Every other call to the agent (the launch, the pipeline, the audit, the GPU reading) asks the machine at that moment, and the launch's own check of the machine is what decides.
+
 ### Events
 
 Each move of state and a few notes write a row of `deployment_event`, which `GET .../events` lists in order. The codes are `requested`, `renting`, `model_downloading`, `engine_starting`, `model_loading`, `checking`, `live`, `stopping`, `resumed`, `stopped`, `ended`, `failed`, `end_requested`, `engine_log`, `retire_failed`, `release_pending`, `released` and `orphan_stopped`. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, masked, 500 characters at most.

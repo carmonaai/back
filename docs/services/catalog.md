@@ -37,7 +37,7 @@ The offers answer holds the exchange rate (`fxMicroBrlPerUsd`, `fxAsOf`, `fxSour
 | `id`, `source` | `own:<machine id>` for a machine the platform runs, `<source>:<the source's id>` for a market offer; `source` is `own`, `lium` or `runcrate` |
 | `provider`, `rental`, `hostClass`, `reliability` | the market vendor, `on-demand` or `spot`, `datacenter` or `community`, and a score from 0 to 100: null on an own machine, and the score is set by one source only |
 | `gpuName`, `gpuCount`, `gpuMemoryGb`, `country`, `place` | the machine; the memory is of one GPU, and a field a source does not say is null |
-| `available` | true, false or null when the source does not say; on an own machine false while a deployment holds it or when it did not answer within a second |
+| `available` | true, false or null when the source does not say; on an own machine false while a deployment holds it or when it [has not answered](deployment.md#is-a-machine-there) for 60 seconds |
 | `pricePerHourMicroBrl`, `pricePerHourMicroUsd` | an own machine's price as configured, 0 when nobody priced it; a market offer's price in both, the reais null until a rate was read |
 | `seenAt` | when the source was read (now, for an own machine) |
 | `rentable`, `notRentableReason` | whether a launch can name this `id`, and why not |
