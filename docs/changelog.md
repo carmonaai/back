@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-22, the capacity refusal no longer names a tier
+
+The message of the 429 `model_busy` now reads "The model is at capacity; retry shortly." for every caller. One refusal answers a full model and a used-up tier share alike, and a model an organization registered for itself may have no tier limits at all, so "for this tier" was often wrong. The status, the code, the retry headers and the refusal of a `service_tier: flex` request are unchanged. Page: [the API](api/index.md).
+
 ## 2026-12-17, an organization's own deployment runs without its tier's limits
 
 A model an organization registered for itself (an id that starts with `org-`) no longer has the limits of the caller's tier unless its registration names limits for that tier: no per-minute bucket and no `x-ratelimit-*` header, no cap on the organization's requests in flight, and the whole fleet, slots plus queue places, for live calls. Its batch and flex lines keep half of the slots. A model of the configuration keeps every limit, and so does everything that protects the machine, including the gateway's flood brake. Pages: [admission](requests/admission.md#an-own-deployment-has-no-tier-limits), [capacity](inference/capacity.md), [the configuration of the inference service](services/inference-configuration.md), [tenancy](data/tenancy.md) and [the API](api/index.md). The page on [resilience](architecture/resilience.md) now agrees with [how a request ends](requests/ending.md) about what a cancelled stream is billed.
