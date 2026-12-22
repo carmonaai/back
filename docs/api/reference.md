@@ -31,6 +31,9 @@ organization in the path; anyone else gets 404.
 | `POST /auth/logout` | Refresh cookie | 204 | [console](reference-console.md) |
 | `POST /auth/logout-all` | Token | 204 | [console](reference-console.md) |
 | `GET /auth/whoami` | Token | 200 | [console](reference-console.md) |
+| `POST /auth/personal-tokens` | Token | 201 | [console](reference-console.md) |
+| `GET /auth/personal-tokens` | Token | 200 | [console](reference-console.md) |
+| `DELETE /auth/personal-tokens/{id}` | Token | 204 | [console](reference-console.md) |
 | `POST /accounts/verify-email` | Nobody | 204 | [console](reference-console.md) |
 | `POST /accounts/verify-email/resend` | Nobody | 202 | [console](reference-console.md) |
 | `POST /accounts/confirm-email` | Nobody | 204 | [console](reference-console.md) |

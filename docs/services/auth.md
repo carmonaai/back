@@ -4,7 +4,7 @@
 
 `auth-service` owns the `auth` schema and answers exactly one question: who is this? It turns an email and a
 password into a console session, issues the RS256 access token the gateway verifies, publishes the JWKS that
-verification uses, and stores API keys in a form that is useless to whoever steals the database.
+verification uses, and stores API keys and personal tokens in a form that is useless to whoever steals the database.
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -81,7 +81,8 @@ the session ends for whoever holds it.</figcaption>
 `JwtService` signs with RS256 using a key built from `carmona.jwt.private-key` (base64 PKCS#8 DER); the
 public half is derived from the private key and the key id is the JWK thumbprint. The claims are `iss`
 (`ai.carmona`), `sub` (the account id), `iat` and `exp` — and nothing else. No name, no email, no roles: the
-token is a bearer credential that travels through a browser, so it carries identifiers only.
+token is a bearer credential that travels through a browser, so it carries identifiers only. The token that an
+exchange of a [personal token](#personal-tokens) returns also carries `jti` and `mcp`, and lasts 2 minutes.
 
 The 15-minute lifetime is a constant in the class, not a configuration key, and it is what makes the rotation
 story work: the refresh cookie is the long-lived thing, and it is opaque, rotating and revocable.
@@ -113,7 +114,8 @@ job at 03:23 deletes sessions past either limit.
 
 Logout is deliberately narrow: `close()` deletes the session only if the presented cookie is the *current*
 one, so a stale copy cannot end someone else's session. `POST /auth/logout-all` is the wide version for a signed-in
-caller: it deletes every session row of the account in the access token, this one included, and needs no cookie. An
+caller: it deletes every session row of the account in the access token, this one included, and every
+[personal token](#personal-tokens) of that account, and needs no cookie. An
 access token already issued keeps working until it expires, at most 15 minutes; only the refresh stops.
 `DELETE /auth/sessions/accounts/{idAccount}` is the same delete, internal only, and it is called when the account is
 erased and when a password is reset.
@@ -177,6 +179,56 @@ a rotation's new secret exists only in the response. A revocation therefore take
 cases listed under *What would change it*. An expiry needs no delete: it travels in the cached value, and the gateway compares it with
 the clock on every request.
 
+## Personal tokens
+
+A personal token is what an AI client signs in with, so that it can act for the person who created it. It belongs
+to the account, not to an organization. `PersonalTokenService` holds the rules.
+
+| Operation | Endpoint | Answer |
+|---|---|---|
+| create | `POST /auth/personal-tokens` with `name`, `scope`, `expiresInDays` and `password` | 201, `Location`, `Cache-Control: no-store`, the token once |
+| list | `GET /auth/personal-tokens` | 200, every token of the account, newest first, not paged |
+| revoke | `DELETE /auth/personal-tokens/{id}` | 204, or 404 for an unknown id and for another account's |
+| exchange | `POST /personal-tokens/exchange` with `hash`; the gateway calls it and holds no secret | 200 with `id`, `accountId`, `scope` and `jwt`, or 404 for an unknown, expired or missing hash |
+
+The token is `cmn_pat_` followed by the same 49 characters as an API key, checksum included. Only its SHA-256 is
+stored, with the last four characters as `hint`. `name` is 1 to 64 characters with no control character,
+surrounding spaces removed. `scope` is one word, `read`, `manage` or `spend`, each including the one before.
+`expiresInDays` is 1 to 365, and 30 when left out. An account has at most 10 tokens that have not expired. An
+expired one frees its place and stays in the list until the nightly job deletes it.
+
+**Creating a token takes the password.** A console session left open must not be enough to make a credential that
+can live for a year. auth-service reads the account's email and asks account-service to check the password, as
+at login. A wrong password is 403 `wrong_password`, never 401, which the console reads as signed out.
+
+**Wrong passwords are braked.** The Valkey key `pat:pw:{account}` counts the attempts: 5 are looked at, the next
+is 429 `rate_limit_exceeded` without looking at the password. The count ends an hour after the last attempt that
+was looked at, so once braked, an hour after the fifth. A right password clears it. An attempt is counted before the check, so attempts sent together cannot pass the limit, and
+it is given back when the check failed with a 5xx or did not answer. With Valkey down no token is created.
+
+**The exchange.** The token itself goes no further than the gateway, which sends its SHA-256 here and gets a JWT
+of the account that lasts 2 minutes and carries `jti`, the personal token's id, and `mcp`, its scope. Nothing
+is cached, so a revoked token stops at its next call. An exchange stamps `last_used_at`, at most once a minute,
+and a stamp that fails does not fail the exchange.
+
+**How a token ends.** On its date, when revoked, and with every session of the account: on logging out
+everywhere, on a password reset and on erasure, all through `SessionService.closeAll`. Rows are deleted, never
+flagged. `closeAll` is one transaction: if the tokens cannot be deleted, the sessions stay too and the call
+fails. A change of email ends nothing. A nightly job at 03:31 deletes the rows that expired more than 30 days
+ago. What a revoke or a sign-out does not reach is recorded in [rows 76 and 77 of the
+ceilings](../reference/gaps-ceilings.md).
+
+The refusals carry a stable `code` in the body:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_name` | the name is not 1 to 64 characters, or holds a control character |
+| 400 | `invalid_scope` | `scope` is not `read`, `manage` or `spend` |
+| 400 | `invalid_expires_in_days` | `expiresInDays` is outside 1 to 365 |
+| 403 | `wrong_password` | the password is wrong |
+| 409 | `token_limit_reached` | the account already has 10 tokens that have not expired |
+| 429 | `rate_limit_exceeded` | the 5 attempts are used |
+
 ## Why it is like this
 
 **Two credentials with two lifetimes.** A 15-minute bearer token cannot be revoked without a lookup on every
@@ -238,13 +290,15 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 | `POST /auth/register` | public, anonymous, **403 by default** | 202 when `registration-open` is true (400 for invalid input or a terms or privacy version that is not current, 503 when the mail fails), else 403 `registration_closed` |
 | `POST /auth/refresh` | public, the cookie | 200 with a new token and cookie (no cookie for one spent less than 10 seconds ago), or 401 |
 | `POST /auth/logout` | public, the cookie | 204, cookie expired |
-| `POST /auth/logout-all` | public, console session | 204, every session of the account ends, cookie expired |
+| `POST /auth/logout-all` | public, console session | 204, every session and personal token of the account ends, cookie expired |
 | `GET /auth/whoami` | public, console session | the account's `AccountOut`, read from account-service |
 | `GET /auth/jwks` | open internal | the public key set the gateway verifies tokens with |
 | `GET /api-keys/{hash}` | open internal | the key's organization, status, tier and expiry; stamps `last_used_at` at most once a minute |
-| `DELETE /auth/sessions/accounts/{idAccount}` | internal token | every session of the account ends |
+| `POST /personal-tokens/exchange` | open internal | a live personal token's account, scope and 2 minute JWT, by its SHA-256; stamps `last_used_at` at most once a minute |
+| `DELETE /auth/sessions/accounts/{idAccount}` | internal token | every session and personal token of the account ends |
 | `DELETE /api-keys/cache/organizations/{organization}` | internal token | 204 |
 | `POST`, `GET`, `DELETE /organizations/{organization}/api-keys...` | public, console session | the table under API keys |
+| `POST`, `GET /auth/personal-tokens`, `DELETE /auth/personal-tokens/{id}` | public, console session | the table under Personal tokens |
 
 The five `POST /auth/...` session endpoints are guarded at the gateway by `OriginFilter`: a request that sends an
 `Origin` header must send a console origin (`carmona.console.origins`, from `CONSOLE_ORIGINS`), or it gets a 403.
@@ -265,12 +319,13 @@ The refusals of the API-key endpoints carry a stable `code` in the body:
 
 ### Tables
 
-Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.09.001`.
+Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.22.001`.
 
 | Table | Holds | Notes |
 |---|---|---|
 | `api_key` | id, organization, name, 4-character hint, `secret_hash` (unique), `created_at`, `revoked_at`, `expires_at`, `last_used_at` | index on the organization; `last_used_at` is null until the first lookup |
 | `session` | id, account, `token_hash`, `created_at`, `last_used_at`, `expires_at`, `previous_hash` | index on the account; `previous_hash` is null until the first refresh |
+| `personal_token` | id, account, `name`, `secret_hash` (unique), 4-character hint, `scope`, `created_at`, `expires_at`, `last_used_at` | index on the account; no revoked state, a row is deleted |
 
 ### Jobs, settings and calls
 
@@ -279,14 +334,18 @@ Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.09.001`.
 | session sweep | daily at 03:23, deletes sessions past the idle or the absolute limit | `SessionService` |
 | idle and absolute limits | 7 and 30 days, constants | `SessionService` |
 | access token life | 15 minutes, constant | `JwtService` |
+| JWT of a personal-token exchange | 2 minutes, constant | `JwtService` |
+| personal-token sweep | daily at 03:31, deletes rows that expired more than 30 days ago | `PersonalTokenService` |
+| personal tokens | at most 10 unexpired per account; 5 password attempts, then 429 until an hour after the fifth | `PersonalTokenService` |
 | `carmona.jwt.private-key` | base64 PKCS#8 DER, from `JWT_PRIVATE_KEY` | `application.yaml` |
 | `carmona.keys.prefix` | `cmn_test_`, and `cmn_live_` under the `prod` profile | `application.yaml`, `application-prod.yaml` |
 | API-key cache at the gateway | 60 seconds, misses included | `ApiKeyAuthenticationManager` |
 
 auth-service calls account-service (the credential check, `findById`, `create`) and organization-service
 (`member`, `tenant`), each with a 1 s connect and 3 s read timeout, a circuit breaker and a bulkhead of 25. A 4xx
-from them passes through, and anything else answers a bare 503. It deletes cache entries in Valkey with a 1 s
-timeout. It publishes no metric of its own; the standard JVM and HTTP series are on the management port 8081.
+from them passes through (a 401 to the password check of a new personal token becomes 403 `wrong_password`), and
+anything else answers a bare 503. It deletes cache entries in Valkey and counts password attempts there, with a
+1 s timeout. It publishes no metric of its own; the standard JVM and HTTP series are on the management port 8081.
 
 ## Where to look
 
@@ -295,5 +354,6 @@ timeout. It publishes no metric of its own; the standard JVM and HTTP series are
 - [SessionService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/SessionService.java) — the rotation, the grace for the loser of a race, the reuse check and the idle and absolute limits; `AuthResource` builds the `Set-Cookie` from what it returns.
 - [ApiKeyService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/ApiKeyService.java) — the cap, the expiry rule and the transactional rotate.
 - [ApiKeys.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/ApiKeys.java) — the key's shape, mirrored by the gateway.
+- [PersonalTokenService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/PersonalTokenService.java) — the limits of a personal token, the password brake and the exchange.
 - [First call](../start/first-call.md) — create a key and use it, step by step.
 - [API reference: sessions, accounts, organizations and keys](../api/reference-console.md) — these routes as a caller sees them.

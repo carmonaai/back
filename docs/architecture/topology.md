@@ -136,7 +136,7 @@ appears to pass behind a service rather than through it. The edge to deployment-
 | Service | Schema | Holds | Reached by the gateway at |
 |---|---|---|---|
 | `gateway-service` | — | no data; it is the edge | — |
-| `auth-service` | `auth` | `api_key`, `session` | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/organizations/{organization}/api-keys/**` |
+| `auth-service` | `auth` | `api_key`, `session`, `personal_token` | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/auth/personal-tokens`, `/auth/personal-tokens/{id}`, `/organizations/{organization}/api-keys/**` |
 | `account-service` | `accounts` | `account`, `account_token`, `terms_acceptance` | `/accounts/{id}` (read, rename, erase), `/accounts/{id}/export`, `/accounts/{id}/email-change`, the public email endpoints |
 | `organization-service` | `organizations` | `organization`, `membership` | `/organizations`, `/organizations/{id}`, `/organizations/{id}/members`, `/organizations/{id}/members/{idMember}` |
 | `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model`, `deployment_event` | `/organizations/{organization}/deployments/**` |
@@ -158,6 +158,7 @@ Valkey holds things that expire or are rebuilt, on purpose. Every key has one wr
 | Key | Written by | TTL |
 |---|---|---|
 | `apikey:{sha256}` | gateway (from auth-service's lookup); auth-service deletes it on revoke | 60 s, misses cached too |
+| `pat:pw:{account}` | auth-service (the password attempts for a new personal token) | 1 h from the last attempt looked at (the fifth, at most); deleted by a right password |
 | `no_credit:{org}` | billing-service (`CreditFlags`); read by the gateway and by inference for batch lines | none — state, re-synced every `reconcile-every` (10 min) |
 | `rl:gw:{key:\|account:\|anonymous:}<id>` | gateway's flood brake (a hash: `tokens`, `last`) | at least 120 s, longer when a refill takes longer |
 | `rl:{org:model}:requests\|input\|output` | inference's rate buckets (a hash: `level`, `at`) | until full again plus 1 s, about a minute at most |
@@ -199,7 +200,7 @@ containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/
 |---|---|---|---|
 | `gateway-service` | `auth-service` | WebClient | `GET /api-keys/{hash}` on a cache miss, and `GET /auth/jwks` |
 | `account-service` | `organization-service` | Feign `OrganizationController` | memberships for export and erasure |
-| `account-service`, `auth-service` | each other | Feign `AuthController` / `AccountController` | `closeSessions` on erasure, credential check and `whoami` |
+| `account-service`, `auth-service` | each other | Feign `AuthController` / `AccountController` | `closeSessions` on erasure and password reset, the personal tokens of an export, credential check and `whoami` |
 | `auth-service` | `organization-service` | Feign `OrganizationController` | `tenant(id)` for key authentication, `member(id, idAccount)` |
 | `organization-service` | `account-service`, `auth-service`, `billing-service` | Feign, three clients | an account lookup by email to add a member, and by ids to list members; the eviction of an organization's keys from auth's cache; opening the balance of a new organization |
 | `usage-service` | `organization-service` | Feign | membership check behind the customer summary |
