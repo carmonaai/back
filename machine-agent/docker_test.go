@@ -1117,7 +1117,17 @@ func TestEngineAnswerSaysHowFarItsPullIs(t *testing.T) {
 	time.Sleep(50 * time.Millisecond) // a few samples of the first figure
 	send(t, feed, layerAt("Downloading", "bbb", 2000, 3000))
 	eventually(t, "a speed", func() bool { return figures().BytesPerSecond > 0 })
-	eventually(t, "a second with no message", func() bool { return figures().IdleSeconds == 1 })
+	// Docker's containerd store says a layer's last line again every 100 ms while nothing moves; the lines of several layers come in turn.
+	idleWhileSaid := func(what string, lines ...string) {
+		eventually(t, what, func() bool {
+			send(t, feed, lines...)
+			return figures().IdleSeconds == 1
+		})
+	}
+	idleWhileSaid("a second of one line again and again", layerAt("Downloading", "bbb", 2000, 3000))
+	send(t, feed, layerAt("Downloading", "ccc", 500, 1000))
+	eventually(t, "new bytes to count as movement", func() bool { return figures().IdleSeconds == 0 })
+	idleWhileSaid("a second of two layers' lines in turn", layerAt("Downloading", "bbb", 2000, 3000), layerAt("Downloading", "ccc", 500, 1000))
 	send(t, feed, layerAt("Download complete", "bbb", 0, 0), layerAt("Download complete", "ccc", 0, 0))
 	eventually(t, "all downloaded", func() bool { p := figures(); return p.DoneBytes == 4000 && p.IdleSeconds == 0 })
 	eventually(t, "a second of silent unpacking", func() bool { return figures().IdleSeconds == 1 })
@@ -1129,7 +1139,7 @@ func TestEngineAnswerSaysHowFarItsPullIs(t *testing.T) {
 	if body := getE1(a); !strings.HasSuffix(body, `"pull":null}`) {
 		t.Errorf("a running engine: %s", body)
 	}
-	if got := logs.String(); got != "pull: 2 layers, 4000 bytes, downloaded after 1 s, unpacked after 2 s\n" {
+	if got := logs.String(); got != "pull: 2 layers, 4000 bytes, downloaded after 2 s, unpacked after 3 s\n" {
 		t.Errorf("log: %q", got)
 	}
 }

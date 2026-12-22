@@ -168,6 +168,7 @@ func (d *dockerClient) EnsureImage(ctx context.Context, image string, report fun
 	// The answer is 200 and a stream of progress messages; a pull that fails says so inside the stream.
 	dec := json.NewDecoder(resp.Body)
 	layers := map[string]layer{}
+	said := map[string][3]any{} // per id, the status, current and total it said last
 	for {
 		var m struct {
 			ID, Status     string
@@ -183,6 +184,12 @@ func (d *dockerClient) EnsureImage(ctx context.Context, image string, report fun
 		if m.Error != "" || m.ErrorDetail.Message != "" {
 			return errors.New("docker: pull failed: " + m.ErrorDetail.Message + m.Error)
 		}
+		// The containerd store says a layer's line again every 100 ms while nothing moves: a repeat is no movement and is not reported.
+		now := [3]any{m.Status, m.ProgressDetail.Current, m.ProgressDetail.Total}
+		if said[m.ID] == now {
+			continue
+		}
+		said[m.ID] = now
 		// The words of both of Docker's stores (classic and containerd). Any other word, and the message with the tag as its id, is movement only.
 		switch l := layers[m.ID]; m.Status {
 		case "Pulling fs layer", "Waiting":

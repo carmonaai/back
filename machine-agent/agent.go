@@ -210,7 +210,7 @@ type Container struct {
 // must have a timeout of their own: the agent's lock is held around Find.
 type Docker interface {
 	// EnsureImage inspects the image and pulls it when it is missing; a pull that fails, also inside a 200 stream, is an error.
-	// report gets the figures after every message of a pull's stream.
+	// report gets the figures after every message of a pull's stream that is not a repeat.
 	EnsureImage(ctx context.Context, image string, report func(pullFigures)) error
 	// Create makes the container (not started) with the labels of s.
 	Create(ctx context.Context, s Spec) error
@@ -332,7 +332,7 @@ func (a *Agent) engine(ctx context.Context) (*engine, error) {
 type pull struct {
 	over                    chan struct{} // closed when the pull has ended
 	fig                     pullFigures
-	start, last, downloaded time.Time // of the start, of the last message, and of the end of the last layer's download
+	start, last, downloaded time.Time // of the start, of the last change, and of the end of the last layer's download
 	done, bps               atomic.Int64
 }
 
