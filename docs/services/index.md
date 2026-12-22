@@ -108,7 +108,7 @@ or a log, and the JDBC-only services add `currentSchema` and a 5 s `statement_ti
 | Service | Schema | Migrations | What it owns | Page |
 |---|---|---|---|---|
 | `gateway-service` | none | — | the only published port, authentication, rate limiting, the access log | [Gateway](gateway.md) |
-| `auth-service` | `auth` | 5 | login, JWTs, sessions, API keys | [Auth](auth.md) |
+| `auth-service` | `auth` | 6 | login, JWTs, sessions, API keys, personal tokens | [Auth](auth.md) |
 | `account-service` | `accounts` | 7 | the person: password, email, export, erasure | [Account](account.md) |
 | `organization-service` | `organizations` | 1 | the tenant: status, tier, memberships | [Organization](organization.md) |
 | `model-service` | `models` | 1 | the models registered while the stack runs: entries and their sealed engine keys | [Model](model.md) |
