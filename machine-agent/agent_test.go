@@ -458,7 +458,7 @@ func (f *fakeDocker) ExecRunning(ctx context.Context, id string) (bool, error) {
 	return f.running, f.runningErr
 }
 
-func (f *fakeDocker) EnsureImage(ctx context.Context, image string) error {
+func (f *fakeDocker) EnsureImage(ctx context.Context, image string, _ func(pullFigures)) error {
 	f.mu.Lock()
 	f.ensured++
 	gate, ignore, err := f.gate, f.ignoreCtx, f.ensureErr
@@ -790,7 +790,7 @@ func TestDeleteDuringAPullCancelsItAndLeavesNoContainer(t *testing.T) {
 		wantCall(t, "delete", code, body, 202, `{"id":"e1","phase":"STOPPING"}`)
 		if ignore { // the pull is still running: the slot stays taken until its goroutine has returned
 			code, body = callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
-			wantCall(t, "stopping", code, body, 200, `{"id":"e1","phase":"STOPPING","exitCode":null,"error":null,"log":[]}`)
+			wantCall(t, "stopping", code, body, 200, `{"id":"e1","phase":"STOPPING","exitCode":null,"error":null,"log":[],"pull":null}`)
 			code, body = putEngine(a, "e1", goodArgs())
 			wantCall(t, "the same engine while it stops", code, body, 409, `{"code":"machine_busy"}`)
 		}
@@ -872,7 +872,7 @@ func TestCreatedContainerNoOneDrivesIsFailedEngineStartFailed(t *testing.T) {
 	f.ctr = &Container{ID: "e1", Body: "x", State: "created"} // the agent restarted between create and start
 	a := newTestAgent(f)
 	code, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
-	wantCall(t, "get", code, body, 200, `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":[]}`)
+	wantCall(t, "get", code, body, 200, `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":[],"pull":null}`)
 	code, body = callAgent(a, "GET", "/v1/status", "", agentKey)
 	wantCall(t, "status", code, body, 200, `{"version":"2","images":["`+testImage+`"],"engine":{"id":"e1","phase":"FAILED"},"download":true}`)
 	callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
@@ -933,7 +933,7 @@ func TestPullAndStartFailuresAreFailed(t *testing.T) {
 	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "FAILED")
 	_, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
-	if want := `{"id":"e1","phase":"FAILED","exitCode":null,"error":"image_pull_failed","log":[]}`; body != want {
+	if want := `{"id":"e1","phase":"FAILED","exitCode":null,"error":"image_pull_failed","log":[],"pull":null}`; body != want {
 		t.Errorf("pull failure: got %s", body)
 	}
 	code, body := putEngine(a, "e1", goodArgs())
@@ -948,7 +948,7 @@ func TestPullAndStartFailuresAreFailed(t *testing.T) {
 	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "FAILED")
 	_, body = callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
-	if want := `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":[]}`; body != want {
+	if want := `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":[],"pull":null}`; body != want {
 		t.Errorf("start failure: got %s", body)
 	}
 	callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)

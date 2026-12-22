@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-22, the agent says how far an image pull is, and a rented machine pulls at start
+
+`GET /v1/engine/{id}` of the machine agent has a new last member, `pull`: the downloaded and total bytes of the engine image, the speed and the seconds since Docker last said anything, or null. With `AGENT_PULL_AT_START=1`, which the entry script of the `agent-rental` image sets, the agent pulls its one engine image as soon as it starts, beside the model download, and an engine start waits for that pull instead of making its own. A machine of one's own gets the figures with a new agent image; the backend does not read them yet. See [the image pull](operations/own-machine.md#the-image-pull).
+
 ## 2026-12-17, an organization's own deployment runs without its tier's limits
 
 A model an organization registered for itself (an id that starts with `org-`) no longer has the limits of the caller's tier unless its registration names limits for that tier: no per-minute bucket and no `x-ratelimit-*` header, no cap on the organization's requests in flight, and the whole fleet, slots plus queue places, for live calls. Its batch and flex lines keep half of the slots. A model of the configuration keeps every limit, and so does everything that protects the machine, including the gateway's flood brake. Pages: [admission](requests/admission.md#an-own-deployment-has-no-tier-limits), [capacity](inference/capacity.md), [the configuration of the inference service](services/inference-configuration.md), [tenancy](data/tenancy.md) and [the API](api/index.md). The page on [resilience](architecture/resilience.md) now agrees with [how a request ends](requests/ending.md) about what a cancelled stream is billed.

@@ -124,7 +124,38 @@ func pullQuery(image string) url.Values {
 	return url.Values{"fromImage": {name}, "tag": {digest}}
 }
 
-func (d *dockerClient) EnsureImage(ctx context.Context, image string) error {
+// pullFigures is how far a pull is, as the stream of Docker has said it so far.
+type pullFigures struct {
+	done, total int64 // downloaded bytes of all layers; total is 0 until every layer has a size
+	layers      int
+	left        int // layers whose download is not over
+}
+
+type layer struct {
+	done, total int64
+	downloaded  bool
+}
+
+// figures sums the layers. Docker says a size only when a layer starts, so the total waits for the last of them; a layer that is over with no size
+// (it was there already) adds none.
+func figures(layers map[string]layer) pullFigures {
+	f := pullFigures{layers: len(layers)}
+	sized := true
+	for _, l := range layers {
+		f.done += l.done
+		f.total += l.total
+		if !l.downloaded {
+			f.left++
+			sized = sized && l.total > 0
+		}
+	}
+	if !sized {
+		f.total = 0
+	}
+	return f
+}
+
+func (d *dockerClient) EnsureImage(ctx context.Context, image string, report func(pullFigures)) error {
 	err := d.get(ctx, "/images/"+image+"/json", nil, &struct{}{})
 	if err == nil || !absent(err) {
 		return err
@@ -136,10 +167,13 @@ func (d *dockerClient) EnsureImage(ctx context.Context, image string) error {
 	defer resp.Body.Close()
 	// The answer is 200 and a stream of progress messages; a pull that fails says so inside the stream.
 	dec := json.NewDecoder(resp.Body)
+	layers := map[string]layer{}
 	for {
 		var m struct {
-			Error       string
-			ErrorDetail struct{ Message string }
+			ID, Status     string
+			ProgressDetail struct{ Current, Total int64 }
+			Error          string
+			ErrorDetail    struct{ Message string }
 		}
 		if err := dec.Decode(&m); err == io.EOF {
 			return nil
@@ -149,6 +183,17 @@ func (d *dockerClient) EnsureImage(ctx context.Context, image string) error {
 		if m.Error != "" || m.ErrorDetail.Message != "" {
 			return errors.New("docker: pull failed: " + m.ErrorDetail.Message + m.Error)
 		}
+		// The words of both of Docker's stores (classic and containerd). Any other word, and the message with the tag as its id, is movement only.
+		switch l := layers[m.ID]; m.Status {
+		case "Pulling fs layer", "Waiting":
+			layers[m.ID] = l
+		case "Downloading":
+			layers[m.ID] = layer{done: m.ProgressDetail.Current, total: m.ProgressDetail.Total}
+		case "Verifying Checksum", "Download complete", "Extracting", "Pull complete", "Already exists": // the download is over; the numbers here are the unpacking's
+			l.done, l.downloaded = l.total, true
+			layers[m.ID] = l
+		}
+		report(figures(layers))
 	}
 }
 

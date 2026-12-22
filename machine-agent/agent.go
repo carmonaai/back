@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -209,7 +210,8 @@ type Container struct {
 // must have a timeout of their own: the agent's lock is held around Find.
 type Docker interface {
 	// EnsureImage inspects the image and pulls it when it is missing; a pull that fails, also inside a 200 stream, is an error.
-	EnsureImage(ctx context.Context, image string) error
+	// report gets the figures after every message of a pull's stream.
+	EnsureImage(ctx context.Context, image string, report func(pullFigures)) error
 	// Create makes the container (not started) with the labels of s.
 	Create(ctx context.Context, s Spec) error
 	Start(ctx context.Context, name string) error
@@ -256,11 +258,12 @@ type Agent struct {
 	mu      sync.Mutex
 	rec     *record
 	dl      *dlRecord // the download, active or finished; its slot is the engine's (under mu)
+	pull    *pull     // the image pull under way, one at a time (under mu)
 	ident   *identity // TLS mode only (tls.go): the certificate made at start and what GET /v1/identity answers
 
 	hub       *hubClient
 	cacheDir  string        // the agent's view of the model cache: hub/models--org--name/...
-	speedTick time.Duration // the gap of the samples behind bytesPerSecond
+	speedTick time.Duration // the gap of the samples behind bytesPerSecond (the download's and the pull's)
 	stopWait  time.Duration // how long DELETE /v1/download waits for the transfer to end
 
 	free func(dir string) (uint64, error) // free bytes under dir (space_linux.go); tests replace it
@@ -321,6 +324,70 @@ func (a *Agent) engine(ctx context.Context) (*engine, error) {
 		e.phase, e.errCode = phaseFailed, "engine_start_failed"
 	}
 	return e, nil
+}
+
+// ---- the image pull ----
+
+// pull is the image pull under way. fig and the times are under a.mu.
+type pull struct {
+	over                    chan struct{} // closed when the pull has ended
+	fig                     pullFigures
+	start, last, downloaded time.Time // of the start, of the last message, and of the end of the last layer's download
+	done, bps               atomic.Int64
+}
+
+// pullAnswer is the member pull of GET /v1/engine/{id}.
+type pullAnswer struct {
+	DoneBytes      int64 `json:"doneBytes"`
+	TotalBytes     int64 `json:"totalBytes"`
+	BytesPerSecond int64 `json:"bytesPerSecond"`
+	IdleSeconds    int64 `json:"idleSeconds"`
+}
+
+// pullImage makes sure the image is on the machine, one pull at a time. A caller that finds a pull under way (the one at start) waits for its end,
+// or for its own context, and then looks for itself: an image that arrived is only inspected, and after a failed pull it pulls again.
+func (a *Agent) pullImage(ctx context.Context, image string) error {
+	a.mu.Lock()
+	for a.pull != nil {
+		over := a.pull.over
+		a.mu.Unlock()
+		select {
+		case <-over:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		a.mu.Lock()
+	}
+	now := time.Now()
+	p := &pull{over: make(chan struct{}), start: now, last: now}
+	a.pull = p
+	a.mu.Unlock()
+	go sample(p.over, p.done.Load, &p.bps, a.speedTick)
+	err := a.docker.EnsureImage(ctx, image, func(f pullFigures) {
+		p.done.Store(f.done)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		p.fig, p.last = f, time.Now()
+		if f.left > 0 {
+			p.downloaded = time.Time{}
+		} else if p.downloaded.IsZero() {
+			p.downloaded = p.last
+		}
+	})
+	a.mu.Lock()
+	a.pull = nil
+	fig, down := p.fig, p.downloaded
+	a.mu.Unlock()
+	close(p.over)
+	if err == nil && fig.layers > 0 { // no layer: the image was there
+		end := time.Now()
+		if down.IsZero() {
+			down = end
+		}
+		a.log.Printf("pull: %d layers, %d bytes, downloaded after %d s, unpacked after %d s",
+			fig.layers, fig.done, int(down.Sub(p.start).Seconds()), int(end.Sub(p.start).Seconds()))
+	}
+	return err
 }
 
 // ---- HTTP ----
@@ -442,6 +509,10 @@ const logTail = 200
 func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 	a.mu.Lock()
 	e, err := a.engine(r.Context())
+	var pulling *pullAnswer
+	if p := a.pull; p != nil && e != nil && e.phase == phasePulling {
+		pulling = &pullAnswer{p.fig.done, p.fig.total, p.bps.Load(), int64(time.Since(p.last).Seconds())}
+	}
 	a.mu.Unlock()
 	if err != nil {
 		a.unavailable(w, "GET /v1/engine", err)
@@ -460,12 +531,13 @@ func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 		lines = append([]string{}, lines[max(0, len(lines)-logTail):]...)
 	}
 	out := struct {
-		ID       string   `json:"id"`
-		Phase    string   `json:"phase"`
-		ExitCode *int     `json:"exitCode"`
-		Error    *string  `json:"error"`
-		Log      []string `json:"log"`
-	}{e.id, e.phase, e.exit, nil, lines}
+		ID       string      `json:"id"`
+		Phase    string      `json:"phase"`
+		ExitCode *int        `json:"exitCode"`
+		Error    *string     `json:"error"`
+		Log      []string    `json:"log"`
+		Pull     *pullAnswer `json:"pull"`
+	}{e.id, e.phase, e.exit, nil, lines, pulling}
 	if e.phase == phaseFailed && e.errCode != "" {
 		out.Error = &e.errCode
 	}
@@ -740,7 +812,7 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 		r.phase, r.err = phaseFailed, code
 		a.mu.Unlock()
 	}
-	if err := a.docker.EnsureImage(ctx, req.Image); err != nil {
+	if err := a.pullImage(ctx, req.Image); err != nil {
 		fail("image_pull_failed", "pull", err)
 		return
 	}
@@ -769,6 +841,14 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 		a.rec = nil
 	}
 	a.mu.Unlock()
+}
+
+// bootPull is the pull at start (AGENT_PULL_AT_START, a rented machine): the one allowed image, while the model downloads. A failure is one line of
+// the log and no more: the start of an engine pulls by itself.
+func (a *Agent) bootPull(ctx context.Context) {
+	if err := a.pullImage(ctx, a.images[0]); err != nil && ctx.Err() == nil {
+		a.log.Printf("pull at start: %s", a.redact(err))
+	}
 }
 
 // stop waits for the goroutine of run, then stops and removes whatever container exists; the record goes either way

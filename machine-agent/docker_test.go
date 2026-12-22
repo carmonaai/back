@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"maps"
@@ -49,6 +50,7 @@ type fakeDaemon struct {
 	ctrs     map[string]*daemonCtr
 	hasImage bool
 	pull     string         // the body of the 200 answer to a pull
+	feed     chan string    // when set, a pull sends what the test sends, line by line, until the test closes it
 	created  map[string]any // the body of the last create call
 	fail     int            // when set, every call answers with this status and daemonText
 
@@ -118,9 +120,7 @@ func (d *fakeDaemon) serve(w http.ResponseWriter, r *http.Request) {
 			say(w, 404, "No such image")
 		}
 	case r.Method == "POST" && path == "images/create":
-		w.WriteHeader(200) // a pull that fails says so inside this 200
-		io.WriteString(w, d.pull)
-		d.hasImage = !strings.Contains(d.pull, "errorDetail")
+		d.pullAnswer(w, r)
 	case r.Method == "POST" && path == "containers/create":
 		d.create(w, r, q.Get("name"))
 	case r.Method == "GET" && path == "containers/json":
@@ -132,6 +132,33 @@ func (d *fakeDaemon) serve(w http.ResponseWriter, r *http.Request) {
 		d.container(w, r, name, verb)
 	default:
 		say(w, 404, "page not found")
+	}
+}
+
+// pullAnswer is the 200 stream of a pull; a pull that fails says so inside it. d.mu is held, and released while the test feeds the stream.
+func (d *fakeDaemon) pullAnswer(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(200)
+	feed := d.feed
+	if feed == nil {
+		io.WriteString(w, d.pull)
+		d.hasImage = !strings.Contains(d.pull, "errorDetail")
+		return
+	}
+	w.(http.Flusher).Flush()
+	d.mu.Unlock()
+	defer d.mu.Lock()
+	for {
+		select {
+		case <-r.Context().Done(): // the caller gave up
+			return
+		case line, more := <-feed:
+			if !more {
+				d.with(func() { d.hasImage = true })
+				return
+			}
+			io.WriteString(w, line+"\n")
+			w.(http.Flusher).Flush()
+		}
 	}
 }
 
@@ -466,7 +493,7 @@ func TestFailedPullInsideA200IsFailedImagePullFailed(t *testing.T) {
 	d.with(func() {
 		d.pull = `{"status":"Pulling from vllm/vllm-openai"}` + "\n" + `{"errorDetail":{"message":"manifest unknown"},"error":"manifest unknown"}` + "\n"
 	})
-	if err := daemonClient(d).EnsureImage(context.Background(), testImage); err == nil {
+	if err := daemonClient(d).EnsureImage(context.Background(), testImage, func(pullFigures) {}); err == nil {
 		t.Error("a pull that failed inside the 200 stream was taken for a success")
 	}
 	a := agentOver(d)
@@ -874,4 +901,248 @@ func TestTheGpuReadOverTheRealClient(t *testing.T) {
 	if n := len(d.seen("POST /containers/" + engineName + "/exec")); n != 2 {
 		t.Errorf("%d exec calls, want 2 (the first read and the one that did not end)", n)
 	}
+}
+
+// ---- the pull: how far it is, and the pull at start ----
+
+// Both stores of Docker: the classic one says Waiting and Verifying Checksum, the containerd one unpacks by a clock and not by bytes, and may finish a
+// small layer with no Downloading at all. Every message is one report: the downloaded bytes and the total, which is 0 until every layer has a size.
+func TestPullReportsTheDownloadedBytesOfAllLayers(t *testing.T) {
+	type step struct {
+		line        string
+		done, total int64
+	}
+	for _, c := range []struct {
+		name   string
+		layers int
+		steps  []step
+	}{
+		{"classic store", 3, []step{
+			{`{"status":"Pulling from vllm/vllm-openai","id":"v0.30.0"}`, 0, 0}, // the tag is not a layer
+			{`{"status":"Already exists","progressDetail":{},"id":"aaa"}`, 0, 0},
+			{`{"status":"Pulling fs layer","progressDetail":{},"id":"bbb"}`, 0, 0},
+			{`{"status":"Pulling fs layer","progressDetail":{},"id":"ccc"}`, 0, 0},
+			{`{"status":"Waiting","progressDetail":{},"id":"ccc"}`, 0, 0},
+			{`{"status":"Downloading","progressDetail":{"current":100,"total":1000},"progress":"[=> ]","id":"bbb"}`, 100, 0}, // ccc has no size yet
+			{`{"status":"Downloading","progressDetail":{"current":50,"total":500},"id":"ccc"}`, 150, 1500},
+			{`{"status":"Retrying in 5 seconds","progressDetail":{},"id":"ccc"}`, 150, 1500}, // an unknown word is movement only
+			{`{"status":"Verifying Checksum","progressDetail":{},"id":"bbb"}`, 1050, 1500},
+			{`{"status":"Download complete","progressDetail":{},"id":"bbb"}`, 1050, 1500},
+			{`{"status":"Extracting","progressDetail":{"current":7,"total":1000},"id":"bbb"}`, 1050, 1500}, // unpacked bytes are not downloaded ones
+			{`{"status":"Download complete","progressDetail":{},"id":"ccc"}`, 1500, 1500},
+			{`{"status":"Pull complete","progressDetail":{},"id":"bbb"}`, 1500, 1500},
+			{`{"status":"Status: Downloaded newer image for vllm/vllm-openai"}`, 1500, 1500},
+		}},
+		{"containerd store", 2, []step{
+			{`{"status":"Pulling fs layer","progressDetail":{},"id":"ddd"}`, 0, 0},
+			{`{"status":"Pulling fs layer","progressDetail":{},"id":"eee"}`, 0, 0},
+			{`{"status":"Downloading","progressDetail":{"current":200,"total":2000},"id":"ddd"}`, 200, 0},
+			{`{"status":"Download complete","progressDetail":{},"id":"eee"}`, 200, 2000}, // over with no size: it adds none and holds nothing up
+			{`{"status":"Extracting","progressDetail":{"current":3,"units":"s"},"id":"ddd"}`, 2000, 2000},
+			{`{"status":"Pull complete","progressDetail":{},"id":"ddd"}`, 2000, 2000},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDaemon(t)
+			var lines []string
+			for _, s := range c.steps {
+				lines = append(lines, s.line)
+			}
+			d.with(func() { d.pull = strings.Join(lines, "\n") })
+			var got []pullFigures
+			if err := daemonClient(d).EnsureImage(context.Background(), testImage, func(f pullFigures) { got = append(got, f) }); err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != len(c.steps) {
+				t.Fatalf("%d reports for %d messages", len(got), len(c.steps))
+			}
+			for i, s := range c.steps {
+				if got[i].done != s.done || got[i].total != s.total {
+					t.Errorf("after %s: got %d of %d, want %d of %d", s.line, got[i].done, got[i].total, s.done, s.total)
+				}
+			}
+			if last := got[len(got)-1]; last.layers != c.layers || last.left != 0 {
+				t.Errorf("at the end: %d layers, %d left, want %d and 0", last.layers, last.left, c.layers)
+			}
+		})
+	}
+}
+
+// fedDaemon is a daemon whose pull says what the test sends.
+func fedDaemon(t *testing.T) (*fakeDaemon, chan string) {
+	t.Helper()
+	d, feed := newDaemon(t), make(chan string)
+	d.with(func() { d.feed = feed })
+	return d, feed
+}
+
+// send gives the pull under way its next messages; with no pull that takes them the test fails and does not hang.
+func send(t *testing.T, feed chan string, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
+		select {
+		case feed <- line:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no pull takes the stream")
+		}
+	}
+}
+
+func layerAt(status, id string, current, total int) string {
+	return fmt.Sprintf(`{"status":%q,"progressDetail":{"current":%d,"total":%d},"id":%q}`, status, current, total, id)
+}
+
+// atStart runs the pull at start as main does; the channel closes when it has ended.
+func atStart(a *Agent) <-chan struct{} {
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		a.bootPull(context.Background())
+	}()
+	return ended
+}
+
+func awaitEnd(t *testing.T, ended <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pull at start did not end")
+	}
+}
+
+func getE1(a *Agent) string {
+	_, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
+	return body
+}
+
+const anyWait = 100 * time.Millisecond // room for an engine start to make a pull of its own, were it to
+
+func TestPullAtStartAndEngineStartShareOnePull(t *testing.T) {
+	d, feed := fedDaemon(t)
+	a := agentOver(d)
+	ended := atStart(a)
+	send(t, feed, layerAt("Downloading", "bbb", 1000, 4000))
+	if code, body := putEngine(a, "e1", goodArgs()); code != 202 {
+		t.Fatalf("PUT: got %d %s, want 202", code, body)
+	}
+	time.Sleep(anyWait)
+	var golden struct{ PullingEngine json.RawMessage }
+	b, err := os.ReadFile("testdata/agent-contract.json")
+	if err == nil {
+		err = json.Unmarshal(b, &golden)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want bytes.Buffer
+	if err := json.Compact(&want, golden.PullingEngine); err != nil {
+		t.Fatal(err)
+	}
+	if got := getE1(a); got != want.String() { // byte for byte: pull is the last member
+		t.Errorf("the answer while the image is pulled:\n got  %s\n want %s", got, &want)
+	}
+	close(feed)
+	waitPhase(t, a, "e1", "RUNNING")
+	awaitEnd(t, ended)
+	sameLines(t, "pulls", d.seen("POST /images/create"), []string{"POST /images/create?fromImage=vllm/vllm-openai&tag=" + imageDigest})
+}
+
+func TestFailedPullAtStartIsOneLineAndTheEngineStartPullsAgain(t *testing.T) {
+	d, feed := fedDaemon(t)
+	logs := &syncBuf{}
+	a := newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(logs, "", 0))
+	ended := atStart(a)
+	send(t, feed, `{"status":"Pulling from vllm/vllm-openai"}`)
+	putEngine(a, "e1", goodArgs())
+	time.Sleep(anyWait)
+	d.with(func() { d.feed = nil }) // the next pull gets pullOK
+	send(t, feed, `{"errorDetail":{"message":"manifest unknown"}}`)
+	awaitEnd(t, ended)
+	waitPhase(t, a, "e1", "RUNNING")
+	if n := len(d.seen("POST /images/create")); n != 2 {
+		t.Errorf("%d pulls, want the failed one and the engine's own", n)
+	}
+	if got := logs.String(); got != "pull at start: docker: pull failed: manifest unknown\n" {
+		t.Errorf("log: %q", got)
+	}
+}
+
+func TestDeleteOfAnEngineThatWaitsLeavesThePullAtStartRunning(t *testing.T) {
+	d, feed := fedDaemon(t)
+	a := agentOver(d)
+	ended := atStart(a)
+	send(t, feed, layerAt("Downloading", "bbb", 1000, 4000))
+	putEngine(a, "e1", goodArgs())
+	time.Sleep(anyWait)
+	code, body := callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
+	wantCall(t, "delete", code, body, 202, `{"id":"e1","phase":"STOPPING"}`)
+	waitGone(t, a, "e1")
+	select {
+	case <-ended:
+		t.Fatal("the delete ended the pull at start")
+	default:
+	}
+	send(t, feed, layerAt("Download complete", "bbb", 0, 0))
+	close(feed)
+	awaitEnd(t, ended)
+	if n := len(d.seen("POST /images/create")); n != 1 {
+		t.Errorf("%d pulls, want 1", n)
+	}
+	if got := d.seen("POST /containers/"); len(got) != 0 {
+		t.Errorf("a container after the delete: %q", got)
+	}
+}
+
+// The engine's own pull (no pull at start, as on a machine of one's own): the figures move, the speed is measured, the idle time grows while nothing comes
+// and starts again with the unpacking, and the end of the pull is one line of numbers. The stream starts, as Docker's does, with a message of no layer:
+// that moment must not pass for the end of the downloads.
+func TestEngineAnswerSaysHowFarItsPullIs(t *testing.T) {
+	d, feed := fedDaemon(t)
+	logs := &syncBuf{}
+	a := newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(logs, "", 0))
+	a.speedTick = 10 * time.Millisecond
+	figures := func() (p struct{ DoneBytes, TotalBytes, BytesPerSecond, IdleSeconds int64 }) {
+		var out struct {
+			Pull *struct{ DoneBytes, TotalBytes, BytesPerSecond, IdleSeconds int64 }
+		}
+		if err := json.Unmarshal([]byte(getE1(a)), &out); err == nil && out.Pull != nil {
+			p = *out.Pull
+		}
+		return
+	}
+	putEngine(a, "e1", goodArgs())
+	send(t, feed, `{"status":"Pulling from vllm/vllm-openai","id":"v0.30.0"}`, layerAt("Downloading", "bbb", 1000, 3000), layerAt("Downloading", "ccc", 0, 1000))
+	eventually(t, "the first bytes", func() bool { p := figures(); return p.DoneBytes == 1000 && p.TotalBytes == 4000 })
+	time.Sleep(50 * time.Millisecond) // a few samples of the first figure
+	send(t, feed, layerAt("Downloading", "bbb", 2000, 3000))
+	eventually(t, "a speed", func() bool { return figures().BytesPerSecond > 0 })
+	eventually(t, "a second with no message", func() bool { return figures().IdleSeconds == 1 })
+	send(t, feed, layerAt("Download complete", "bbb", 0, 0), layerAt("Download complete", "ccc", 0, 0))
+	eventually(t, "all downloaded", func() bool { p := figures(); return p.DoneBytes == 4000 && p.IdleSeconds == 0 })
+	eventually(t, "a second of silent unpacking", func() bool { return figures().IdleSeconds == 1 })
+	send(t, feed, layerAt("Extracting", "bbb", 10, 3000))
+	eventually(t, "the unpacking to count as movement", func() bool { return figures().IdleSeconds == 0 })
+	send(t, feed, layerAt("Pull complete", "bbb", 0, 0), layerAt("Pull complete", "ccc", 0, 0))
+	close(feed)
+	waitPhase(t, a, "e1", "RUNNING")
+	if body := getE1(a); !strings.HasSuffix(body, `"pull":null}`) {
+		t.Errorf("a running engine: %s", body)
+	}
+	if got := logs.String(); got != "pull: 2 layers, 4000 bytes, downloaded after 1 s, unpacked after 2 s\n" {
+		t.Errorf("log: %q", got)
+	}
+}
+
+func TestPullAtStartNeedsExactlyOneImage(t *testing.T) {
+	c, err := loadConfig(cfgEnv(t, map[string]string{"AGENT_PULL_AT_START": "1"}))
+	if err != nil || !c.pullAtStart {
+		t.Errorf("one image and the flag: %v %v", c.pullAtStart, err)
+	}
+	if c, err = loadConfig(cfgEnv(t, nil)); err != nil || c.pullAtStart {
+		t.Errorf("no flag: %v %v", c.pullAtStart, err)
+	}
+	two := testImage + ",basalt=vllm/other@sha256:" + strings.Repeat("a", 64)
+	refused(t, "AGENT_PULL_AT_START", cfgEnv(t, map[string]string{"AGENT_PULL_AT_START": "1", "AGENT_ALLOWED_IMAGES": two}))
+	refused(t, "AGENT_PULL_AT_START", cfgEnv(t, map[string]string{"AGENT_PULL_AT_START": "CANARY"}))
 }

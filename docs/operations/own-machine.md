@@ -184,7 +184,7 @@ The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every rou
 |---|---|
 | `GET /v1/status` | 200 with the allowed images and the engine, if any, with its phase |
 | `PUT /v1/engine/{id}` | 202 for a new engine, 200 for the same request again; 409 `machine_busy` or `engine_conflict`; 400 or 422 for a body that is not on the allow list |
-| `GET /v1/engine/{id}` | 200 with the phase, the exit code, the error code and the last 200 log lines; 404 `unknown_engine` |
+| `GET /v1/engine/{id}` | 200 with the phase, the exit code, the error code, the last 200 log lines and [`pull`](#the-image-pull); 404 `unknown_engine` |
 | `DELETE /v1/engine/{id}` | 202 while it stops, 200 when there is nothing to stop; it also cancels a download of the same id |
 | `PUT /v1/download/{id}` | 202 for a new download, 200 for the same request again; 409 `machine_busy` or `download_conflict`; 400 or 422 for a body that is not allowed |
 | `GET /v1/download/{id}` | 200 with the phase and the counters; 404 `unknown_download` |
@@ -205,6 +205,20 @@ The Hugging Face token lives in the memory of the transfer for as long as it run
 An engine whose model is complete in the cache starts offline. When `hub/models--<org>--<name>/.carmona-complete-<revision>` exists in the cache for the repository and the `--revision` of the request, the agent adds `HF_HUB_OFFLINE=1` to the engine's environment itself, so the engine reads the cache and calls no hub. A request can never carry that name: it is refused like any other environment name, 422 `argument_not_allowed` with the flag `HF_HUB_OFFLINE`.
 
 **Disk and memory.** Before the first byte the agent compares what is still to fetch (the files it was asked for, less the bytes already on disk) plus a margin of 1 GiB, kept for the engine's own files and its compile cache, with the free space of the cache volume. When the disk is short it deletes whole models from the cache, the one unused for the longest first, until the space is enough. A model counts as used when its download reached `DONE` or an engine was created for it: the agent writes the empty file `.carmona-used` in the model's folder, and a folder without one counts by its own time. The model being downloaded is never deleted, and nothing but model folders (`hub/models--<org>--<name>`) is ever removed. If all the old models together would still not make room, nothing is deleted and the download ends as `FAILED` with `error` `disk_short`: `needBytes` is then what must be free (what is still to fetch plus the margin) and `freeBytes` what is free, in bytes. With `memoryBytes` in the `PUT` and less memory available on the machine than that, it ends the same way with `error` `memory_short`, `needBytes` being `memoryBytes` and `freeBytes` the memory available; with no number, or when the agent cannot read the memory, there is no memory check. The platform shows these two as the reasons `machine_disk_full` and `machine_memory_short`. The agent's log says how many models it removed, never which.
+
+### The image pull
+
+An engine image that is not on the machine is pulled before the container is created, one pull at a time. `GET /v1/engine/{id}` says how far it is in `pull`, the last member of the answer:
+
+```json
+"pull": {"doneBytes": 1000, "totalBytes": 4000, "bytesPerSecond": 0, "idleSeconds": 0}
+```
+
+`pull` is null unless the phase is `PULLING` and an image pull is under way. `doneBytes` and `totalBytes` are downloaded bytes, summed over the image's layers; a layer that is already on the machine counts in neither. Docker says a layer's size only when the layer starts to download, so `totalBytes` is 0 until every layer still to be downloaded has one. `bytesPerSecond` is the average of the last 10 seconds, as for a download. `idleSeconds` is the whole seconds since Docker's last message about the pull, the messages of the unpacking included.
+
+With `AGENT_PULL_AT_START=1` the agent pulls its engine image in the background as soon as it starts, so that the pull runs at the same time as the model download. `AGENT_ALLOWED_IMAGES` must then hold exactly one entry, or the agent does not start; a value other than `1` or empty stops it too. An engine `PUT` that arrives while that pull runs waits for it and makes no second one, and a `DELETE` of that engine ends the wait and leaves the pull. A pull at start that fails is one line in the log, and the next engine `PUT` pulls by itself.
+
+When a pull ends well, the agent logs one line with the number of layers, the downloaded bytes, and the seconds until the last layer was downloaded and until all was unpacked.
 
 ### The GPU read
 
@@ -241,7 +255,7 @@ With `AGENT_TLS=1` the agent ends TLS itself, for its own API and for the engine
 - **The engine door** passes four requests to the engine and nothing else: `GET /health`, `GET /metrics`, `GET /v1/models` and `POST /v1/chat/completions`. Any other path or method is a `404` with no body and never reaches the engine. The `Authorization` header goes through untouched, because the engine checks its own key; no client address is added; a streamed answer is passed on at once; an engine that does not answer is a `502` with no text.
 - **The log** holds the listening addresses, `identity ready fingerprint=` and the first 12 characters of the fingerprint, and what the agent logs today. Never a key, a nonce, a proof, a header or a Go network error.
 
-The image `agent-rental` is built for this mode ([the workflow](ci.md#the-agent-rental-image-workflow)): Ubuntu 24.04 by digest, the docker engine, the NVIDIA container toolkit and the agent. Its entry script `rental-start.sh` starts `dockerd`, waits up to 60 seconds for it to answer, creates the cache volume and then becomes the agent, which starts the engine container exactly as on the desktop. The image has no secret, no model and no ssh server. What TLS mode does not do: the owner of the machine reads everything inside it, the key included, because the key is in the environment of the container; and the engine's own `/health` and `/metrics` answer without a key on the engine door, which is the engine's own behaviour and is not changed.
+The image `agent-rental` is built for this mode ([the workflow](ci.md#the-agent-rental-image-workflow)): Ubuntu 24.04 by digest, the docker engine, the NVIDIA container toolkit and the agent. Its entry script `rental-start.sh` starts `dockerd`, waits up to 60 seconds for it to answer, creates the cache volume, sets [`AGENT_PULL_AT_START=1`](#the-image-pull) and then becomes the agent, which starts the engine container exactly as on the desktop. The image has no secret, no model and no ssh server. What TLS mode does not do: the owner of the machine reads everything inside it, the key included, because the key is in the environment of the container; and the engine's own `/health` and `/metrics` answer without a key on the engine door, which is the engine's own behaviour and is not changed.
 
 ## Close the network of the engine
 
