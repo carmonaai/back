@@ -315,6 +315,9 @@ nothing else, so an inbound copy would be a complete authentication bypass. `Coo
 two paths that need `__Host-carmona-rt`, `/auth/refresh` and `/auth/logout`. `/auth/logout-all` gets none: the account
 comes from the token.
 
+**No WebSocket proxy.** The gateway does not proxy WebSocket upgrades: they are handled as plain HTTP requests. No
+service behind it speaks WebSocket.
+
 ## What would change it
 
 - **A deployment that forgets the production profile keeps the test prefix.** `key-prefixes` defaults to

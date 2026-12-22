@@ -7,6 +7,13 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 ## 2026-12-22, the gateway has a door for personal tokens
 
 `/mcp` takes a personal token (`cmn_pat_…`) and nothing else, exchanges its hash at auth-service for a JWT of 2 minutes on every call, with no cache, and passes the call to mcp-service with that JWT and without the token. Each route now says which scope (`read`, `manage` or `spend`) each method takes from such a JWT, and a route that says nothing answers 403 `not_for_personal_tokens`. `/mcp` refuses a foreign `Origin` and a body over 1 MB, each token has its own flood bucket (30 at once, 5 per second after that), and the access line names the token (`personal_token_id`). See [Personal tokens and `/mcp`](services/gateway.md#personal-tokens-and-mcp).
+## 2026-12-22, the gateway does not proxy WebSocket upgrades
+
+The gateway does not proxy WebSocket upgrades: they are handled as plain HTTP requests. No service behind it speaks WebSocket. Page: [Gateway](services/gateway.md).
+
+## 2026-12-22, the capacity refusal no longer names a tier
+
+The message of the 429 `model_busy` now reads "The model is at capacity; retry shortly." for every caller. One refusal answers a full model and a used-up tier share alike, and a model an organization registered for itself may have no tier limits at all, so "for this tier" was often wrong. The status, the code, the retry headers and the refusal of a `service_tier: flex` request are unchanged. Page: [the API](api/index.md).
 
 ## 2026-12-17, an organization's own deployment runs without its tier's limits
 
