@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-22, a machine with several GPUs is judged by the cards its engine uses
+
+The fit counted the memory of every card for every engine, and the engine's own part once whatever the count, so a model could be called fitting and then fail to load. vLLM now counts all the cards of a machine and its 1.40 GiB on each of them, and llama.cpp and basalt count one card. A number of cards vLLM cannot split the model over (one that does not divide its attention heads, or above 8) is `does_not_fit` with `gpu_count_not_splittable`, and a launch answers 422 with the same word. Pages: [the fit rule](services/catalog.md#does-a-model-fit), [the API reference](api/reference-usage.md) and [recorded ceilings](reference/gaps-ceilings.md).
+
 ## 2026-12-22, each offer of the catalog says how far the machine is
 
 A machine far from the platform's server starts every answer later, and nothing showed it before a choice. Each offer of the catalog now has `latencyMs`, the round trip from that server to the machine, with `latencyMeasured` saying whether it was measured (an own machine that answers) or estimated from where the machine is by a static table of round trips, rounded to 50 ms and wrong by about 25 %. It also has `downloadMbps`, the download speed a source states, as the source states it. Pages: [the catalog](services/catalog.md#latency) and [the product decisions](reference/decisions-product-and-billing.md).
