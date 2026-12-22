@@ -334,7 +334,7 @@ comes from the token.
 ## Where to look
 
 - [application.yaml](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/resources/application.yaml) — the route table and every timeout.
-- [GatewayApplication.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/GatewayApplication.java) — the two security chains and the JWKS decoder.
+- [GatewayApplication.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/GatewayApplication.java) — the three security chains and the JWKS decoder.
 - [ApiKeyAuthenticationManager.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/ApiKeyAuthenticationManager.java) — the key cache, the TTL and the credit gate.
 - [McpAuthenticationManager.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/McpAuthenticationManager.java) — the exchange of a personal token.
 - [McpScopeFilter.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/McpScopeFilter.java) — the scope rule.

@@ -1,10 +1,10 @@
 # The Carmona API
 
-What you need to know before you call it: the two surfaces, how a caller proves who it is, the shape of an
+What you need to know before you call it: the three surfaces, how a caller proves who it is, the shape of an
 error, the limits that refuse a request, and how a stream ends. The routes themselves, one by one, are in the
 [reference](reference.md). To make a first call from nothing, follow [Your first call](../start/first-call.md).
 
-## The two surfaces
+## The three surfaces
 
 Every call goes to the gateway, the only service with a published port (8080 in the local stack). It exposes
 three surfaces.
