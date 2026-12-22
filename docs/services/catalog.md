@@ -42,10 +42,23 @@ The offers answer holds the exchange rate (`fxMicroBrlPerUsd`, `fxAsOf`, `fxSour
 | `seenAt` | when the source was read (now, for an own machine) |
 | `rentable`, `notRentableReason` | whether a launch can name this `id`, and why not |
 | `fit` | set only when `model` was asked ([below](#does-a-model-fit)) |
+| `latencyMs`, `latencyMeasured` | the round trip from the platform's server to the machine in milliseconds, and whether it was measured or estimated ([below](#latency)); both null when nothing is known |
+| `downloadMbps` | the download speed the source states for the machine, in Mbps: the provider's own number, not one the platform measured; only Lium states it, so it is null on every other offer |
 
 The order is own machines first, then the market's by `pricePerHourMicroUsd`, then by `id`.
 
 **A market offer is information:** `rentable` is false, `notRentableReason` is `market_price_only`, and a launch that names its id is refused with 422 `offer_unknown`. A client treats a null `rentable` as not rentable. The reason is in the launch: it names only a machine the platform runs itself (`DeploymentService.launch` asks `provider.offer(id)`, which knows the own machines only), the platform has no way to rent at the price sites, and a launch never reads the catalog.
+
+### Latency
+
+A machine far from the platform's server starts every answer later, so each offer says the round trip to it. `latencyMeasured` tells the two kinds of number apart:
+
+- **Measured** (true): an own machine that [answers the service's looks](deployment.md#is-a-machine-there). `latencyMs` is the shortest of its last six good ones, not rounded.
+- **Estimated** (false): every market offer, and an own machine with no good look in the last 60 seconds, from where the machine is. For a US machine whose source names the state, the row of the East, Central or West of the country; else the row of the country; else of the part of the world; else both fields are null. An own machine is estimated from its configured `country`. Runcrate names no country, so its offers have neither field.
+
+The estimate comes from one static table (`LatencyEstimate`), rounded to the nearest 50 ms and at least 50. No distance is computed, and no machine or measuring service is asked. **Its error is about 25 %, and it holds only while the platform's server is near São Paulo:** a server elsewhere needs another table.
+
+The published rows of the table are from [Azure network round-trip latency statistics](https://learn.microsoft.com/en-us/azure/networking/azure-network-latency), by Microsoft, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): the median from the region Brazil South over the 30 days to 2026-07-30. The rows for Portugal, Ukraine, Romania, Hungary, Slovakia, Bulgaria, Greece, Finland, Taiwan, Kazakhstan, Argentina, Brazil and Russia, and for the parts of the world, are the platform's own estimates.
 
 ### The sources
 

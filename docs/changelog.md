@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-22, each offer of the catalog says how far the machine is
+
+A machine far from the platform's server starts every answer later, and nothing showed it before a choice. Each offer of the catalog now has `latencyMs`, the round trip from that server to the machine, with `latencyMeasured` saying whether it was measured (an own machine that answers) or estimated from where the machine is by a static table of round trips, rounded to 50 ms and wrong by about 25 %. It also has `downloadMbps`, the download speed a source states, as the source states it. Pages: [the catalog](services/catalog.md#latency) and [the product decisions](reference/decisions-product-and-billing.md).
+
 ## 2026-12-22, the backend looks at its machines by itself
 
 A far machine could show as unavailable although it worked: each read of the offers asked every machine live and gave it one second for a whole new connection. deployment-service now looks at every machine by itself, at the start and every 10 seconds, with 5 seconds for each look, and the offers and presets answer from that memory without asking any machine. A machine is unavailable once it has given no good answer for 60 seconds, so one that goes off can still show as available for that long, and after a restart each shows as unavailable until its first look answers. The connect limit to an agent is now 3 seconds. Pages: [deployment](services/deployment.md#is-a-machine-there), [an own machine](operations/own-machine.md), [the catalog](services/catalog.md), [the API](api/reference-usage.md), [resilience](architecture/resilience.md), [hardening](architecture/hardening.md) and [the product decisions](reference/decisions-product-and-billing.md).
