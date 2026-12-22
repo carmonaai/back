@@ -250,7 +250,7 @@ a library, and none exists yet. The K8s manifest, tracing and an Alertmanager de
 - [JwtService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/JwtService.java)
   — RS256, the 15-minute TTL and the JWKS it publishes.
 - [GatewayApplication.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/GatewayApplication.java)
-  — the local JWKS decoder and both security chains.
+  — the local JWKS decoder and the three security chains.
 - [account-service application.yaml](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/resources/application.yaml)
   — the resilience4j block, the Feign timeouts and the management port in one file.
 - [InternalToken.java](https://github.com/carmonaai/back/blob/main/api/model-service/src/main/java/ai/carmona/model/InternalToken.java)
