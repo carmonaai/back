@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-22, the gateway has a door for personal tokens
+
+`/mcp` takes a personal token (`cmn_pat_…`) and nothing else, exchanges its hash at auth-service for a JWT of 2 minutes on every call, with no cache, and passes the call to mcp-service with that JWT and without the token. Each route now says which scope (`read`, `manage` or `spend`) each method takes from such a JWT, and a route that says nothing answers 403 `not_for_personal_tokens`. `/mcp` refuses a foreign `Origin` and a body over 1 MB, each token has its own flood bucket (30 at once, 5 per second after that), and the access line names the token (`personal_token_id`). See [Personal tokens and `/mcp`](services/gateway.md#personal-tokens-and-mcp).
+
 ## 2026-12-17, an organization's own deployment runs without its tier's limits
 
 A model an organization registered for itself (an id that starts with `org-`) no longer has the limits of the caller's tier unless its registration names limits for that tier: no per-minute bucket and no `x-ratelimit-*` header, no cap on the organization's requests in flight, and the whole fleet, slots plus queue places, for live calls. Its batch and flex lines keep half of the slots. A model of the configuration keeps every limit, and so does everything that protects the machine, including the gateway's flood brake. Pages: [admission](requests/admission.md#an-own-deployment-has-no-tier-limits), [capacity](inference/capacity.md), [the configuration of the inference service](services/inference-configuration.md), [tenancy](data/tenancy.md) and [the API](api/index.md). The page on [resilience](architecture/resilience.md) now agrees with [how a request ends](requests/ending.md) about what a cancelled stream is billed.

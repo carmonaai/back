@@ -159,7 +159,7 @@ Valkey holds things that expire or are rebuilt, on purpose. Every key has one wr
 |---|---|---|
 | `apikey:{sha256}` | gateway (from auth-service's lookup); auth-service deletes it on revoke | 60 s, misses cached too |
 | `no_credit:{org}` | billing-service (`CreditFlags`); read by the gateway and by inference for batch lines | none — state, re-synced every `reconcile-every` (10 min) |
-| `rl:gw:{key:\|account:\|anonymous:}<id>` | gateway's flood brake (a hash: `tokens`, `last`) | at least 120 s, longer when a refill takes longer |
+| `rl:gw:{key:\|token:\|account:\|anonymous:}<id>` | gateway's flood brake (a hash: `tokens`, `last`) | at least 120 s, longer when a refill takes longer |
 | `rl:{org:model}:requests\|input\|output` | inference's rate buckets (a hash: `level`, `at`) | until full again plus 1 s, about a minute at most |
 | `lease:{model}:N` and `lease:{model}:org:{org}` | inference's in-flight slot leases (a sorted set per replica N, and one per organization) | each lease lives `lease-ttl` (30 s) and is renewed every third of it; the key outlives its newest member by 1 s |
 | `v1:replica:{model}:state` | inference's operator drain state (`ReplicaStates`) | none |

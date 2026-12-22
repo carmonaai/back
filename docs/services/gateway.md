@@ -1,6 +1,6 @@
 # Gateway
 
-**On this page:** what gateway-service is, the order its filters run in, what each filter refuses, API keys and their cache, the credit gate, the route table and the error shape, then why it is built this way and what would change it. It is long on purpose: other pages link to its sections.
+**On this page:** what gateway-service is, the order its filters run in, what each filter refuses, API keys and their cache, personal tokens and `/mcp`, the credit gate, the route table and the error shape, then why it is built this way and what would change it. It is long on purpose: other pages link to its sections.
 
 ## What it is
 
@@ -56,18 +56,18 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
    replaced — stamps it on the response at commit time, and registers the line it writes when the exchange
    ends, however it ends.
 2. **Five `WebFilter`s run before Spring Security.** `ShutdownDrain` refuses new work while the replica restarts,
-   `OriginFilter` guards the cookie endpoints, `V1RequestFilter` checks framing and body size on `/v1/`,
+   `OriginFilter` guards the cookie endpoints and `/mcp`, `V1RequestFilter` checks framing and body size on `/v1/` and caps the body of `/mcp`,
    `RegistrationFilter` closes sign-up and `BatchHiddenFilter` hides the batch paths when batch is not offered.
    The [path of a request](../requests/edge.md) follows the first checks one by one.
 3. **Authentication runs by path.** On `/v1/**` the API key is resolved by `ApiKeyAuthenticationManager` and
-   the credit flag checked. Everywhere else a JWT is verified locally against the cached JWKS, except for the
+   the credit flag checked. On `/mcp` a [personal token](#personal-tokens-and-mcp) is exchanged for a JWT. Everywhere else a JWT is verified locally against the cached JWKS, except for the
    few `POST`s that need no login.
-4. **`RateLimitFilter` charges a token bucket** keyed by the API key, the account, or the client address when
+4. **`RateLimitFilter` charges a token bucket** keyed by the API key, the personal token, the account, or the client address when
    nobody is authenticated: one Lua script in Valkey, so replicas share the rate.
 5. **Two permit filters guard the route.** `UploadShareFilter` limits how many uploads of one organization may
    be arriving, and `RouteBulkheadFilter` limits the calls the route holds. Both refuse at once and never queue.
 6. **The route's breaker, then `IdentityHeadersFilter`**, which removes every inbound identity header and sets
-   its own: `id-account`, or `id-organization` + `id-api-key` + `tier`. It also sets `gateway-held-ms`, the whole
+   its own: `id-account`, or `id-organization` + `id-api-key` + `tier`; for a personal token `id-account`, `id-personal-token`, `mcp-scope` and `Authorization` with the minted JWT. It also sets `gateway-held-ms`, the whole
    milliseconds since `AccessLogFilter` accepted the request.
 7. **The call is placed**, with the route's `response-timeout`.
 
@@ -76,14 +76,15 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
 | Order | Component | Kind | What it decides |
 |---|---|---|---|
 | first | `AccessLogFilter` | `WebFilter` | the request id, the moment the request was accepted (the start of the request's clock), and the access line written on the way out |
-| +1 | `ShutdownDrain`, `OriginFilter`, `V1RequestFilter` | `WebFilter` | a replica that is restarting answers 503 `server_draining`; a browser `POST` to the five session endpoints must come from a console origin; framing, body size and credentials in the URL, for `/v1/` |
+| +1 | `ShutdownDrain`, `OriginFilter`, `V1RequestFilter` | `WebFilter` | a replica that is restarting answers 503 `server_draining`; a browser `POST` to the five session endpoints must come from a console origin, and so must a browser's call to `/mcp`, whatever its method; framing, body size and credentials in the URL, for `/v1/`; the 1 MB cap of `/mcp` |
 | +2 | `RegistrationFilter` | `WebFilter` | `POST /auth/register` is 403 `registration_closed` unless `carmona.gateway.registration-open` is true |
 | +3 | `BatchHiddenFilter` | `WebFilter` | with `carmona.gateway.batch-enabled` false (the production profile), every method on `/v1/files/**` and `/v1/batches/**` is a 404 `not_found`, before the key is looked at |
-| next | Security chains | Spring Security | `apiKeys` on `/v1/**`, the JWT chain everywhere else |
+| next | Security chains | Spring Security | `apiKeys` on `/v1/**`, `mcp` on `/mcp` and `/mcp/`, the JWT chain everywhere else |
 | first | `RateLimitFilter` | `GlobalFilter` | the flood brake, per caller |
 | +1 | `UploadShareFilter` | `GlobalFilter` | how many request bodies of one organization may be arriving on a route |
 | +2 | `RouteBulkheadFilter` | `GlobalFilter` | at most `max-concurrent` calls to this upstream, refused rather than queued |
-| route | `RemoveRequestHeader`, `CircuitBreaker` | route filters | the `/v1` routes drop `Authorization`; the route's breaker, which with no fallback route lets `UpstreamFailureHandler` write the 503 |
+| +3 | `McpScopeFilter` | `GlobalFilter` | what the JWT of a [personal token](#personal-tokens-and-mcp) may do on the route |
+| route | `RemoveRequestHeader`, `CircuitBreaker` | route filters | the `/v1` routes and `mcp` drop `Authorization`; the route's breaker, which with no fallback route lets `UpstreamFailureHandler` write the 503 |
 | none declared | `IdentityHeadersFilter` | `GlobalFilter` | the headers the upstream is allowed to trust, and `gateway-held-ms` |
 | last | `NettyRoutingFilter` | `GlobalFilter` | the call itself, with the route's `response-timeout` |
 
@@ -150,6 +151,39 @@ Three consequences follow from that cache:
 If Valkey or auth-service is unreachable, authentication fails **closed** with a 503 `service_unavailable` and
 `Retry-After: 5`.
 
+## Personal tokens and `/mcp`
+
+`/mcp` is the door for an AI client. It accepts a personal token and nothing else: `cmn_pat_`, 43 base62 characters and
+their 6-character checksum, sent as `Authorization: Bearer`. A personal token is a 401 everywhere else, because it is
+not a JWT and it is not a `/v1` API key.
+
+`McpAuthenticationManager` checks the shape without I/O, hashes the token with SHA-256 and sends the hash to
+auth-service (`POST /personal-tokens/exchange`), which answers with the token's id, account and scope and a JWT of 2
+minutes. **Nothing is cached**, so a revoked or expired token is refused at its next call. The lookups have a pool of
+their own, at most 8 connections, so a flood of made-up tokens cannot take the sockets of the API-key lookups or of the
+JWKS fetch. An unknown token is a 401 `invalid_token`; anything else that is not a whole answer is a 503
+`service_unavailable` with `Retry-After: 5`.
+
+The call then goes to mcp-service with `id-account`, `id-personal-token`, `mcp-scope` and the minted JWT as
+`Authorization`. The client's token never leaves the gateway. `/mcp` also has a body cap of 1 MB (1,048,576 bytes, 413
+`request_too_large`, chunked bodies counted as they are read), refuses a foreign `Origin` (403 `forbidden_origin`) and
+has a [flood bucket](#the-credit-gate-and-the-brake-that-does-not-gate) per token.
+
+A call through the gateway with that JWT, one that carries the claim `mcp`, may do only what the route says for the
+method, in the route's metadata (`mcp: "GET=read,POST=manage"`). The scopes are `read`, `manage` and `spend`, each
+including the ones before it. No entry, no entry for the method, or a scope below the entry's is a 403
+`not_for_personal_tokens`, so a new route is closed until somebody decides. A console token has no such claim and is not
+looked at.
+
+| Scope needed | Routes and methods |
+|---|---|
+| `read` | `GET` on `auth` (whoami), `personal-tokens`, `account`, `organization`, `organization-members`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `usage-deployment`, `usage-deployment-requests`, `catalog`, `catalog-offers`, `catalog-smaller`, `catalog-presets` |
+| `manage` | `POST` on `auth-logout-all`, `organization`, `organization-members`, `api-keys`; `PUT` on `account-rename`, `organization-rename`, `organization-member`; `DELETE` on `personal-token`, `organization`, `organization-member`, `api-keys`; `GET` on `account-export` |
+| `spend` | `POST` on `deployment-launch` and `deployment-actions` (cancel, stop, resume, end) |
+
+Everything else is closed to a personal token whatever its scope: closing an account, signing in, registering and the
+mailed links, changing an e-mail address, creating a personal token, the model check that takes a Hugging Face token, and all of `/v1`.
+
 ## The credit gate, and the brake that does not gate
 
 After the key resolves, the manager checks `no_credit:{organization}`, the flag billing-service writes when
@@ -166,7 +200,11 @@ buckets in inference-service ([Admission](../requests/admission.md)).
 |---|---|---|---|---|
 | `key` | the API key's id, on `/v1` | 6,000 | 100 | `rl:gw:key:{id}` |
 | `account` | the console account, on a JWT | 20 | 10 | `rl:gw:account:{id}` |
+| `token` | the personal token's id, on `/mcp` | 30 | 5 | `rl:gw:token:{id}` |
 | `anonymous` | the client address, for every call with no token: login, register, refresh, logout, verify-email, its resend, the confirm of a new e-mail and the two password-reset calls | 20 | 1 | `rl:gw:anonymous:{address}` |
+
+The `token` bucket is for the calls on `/mcp` only: what a tool then calls runs on the minted JWT and spends the
+`account` bucket, with the website's calls.
 
 These are the values under `carmona.gateway.rate-limit` in `application.yaml`. The `key` bucket is sized from the
 biggest tier of inference-service, twice its 3,000 requests per minute, so the brake never refuses a key before the
@@ -190,9 +228,13 @@ forgot to declare one.
 
 | Route id | Methods | Paths | Target | `response-timeout` | Guards |
 |---|---|---|---|---|---|
-| `auth` | any | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all` | `auth:8080` | 15 s | — |
+| `auth` | any | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout` | `auth:8080` | 15 s | — |
+| `auth-logout-all` | any | `/auth/logout-all` | `auth:8080` | 15 s | — |
+| `personal-tokens` | `GET`, `POST` | `/auth/personal-tokens` | `auth:8080` | 15 s | — |
+| `personal-token` | `DELETE` | `/auth/personal-tokens/{id}` | `auth:8080` | 15 s | — |
 | `account-public` | `POST` | `/accounts/verify-email`, `/accounts/password-reset`, `/accounts/password-reset/confirm`, `/accounts/verify-email/resend`, `/accounts/confirm-email` | `account:8080` | 15 s | no login |
-| `account` | `GET`, `DELETE` | `/accounts/{id}`, `/accounts/{id}/export` | `account:8080` | 15 s | — |
+| `account` | `GET`, `DELETE` | `/accounts/{id}` | `account:8080` | 15 s | — |
+| `account-export` | `GET` | `/accounts/{id}/export` | `account:8080` | 15 s | — |
 | `account-rename` | `PUT` | `/accounts/{id}` | `account:8080` | 15 s | — |
 | `account-email-change` | `POST` | `/accounts/{id}/email-change` | `account:8080` | 15 s | — |
 | `organization` | `GET`, `POST`, `DELETE` | `/organizations`, `/organizations/{id}` | `organization:8080` | 15 s | — |
@@ -216,10 +258,11 @@ forgot to declare one.
 | `usage-deployment-requests` | `GET` | `/usage/organizations/{organization}/deployment-requests` | `usage:8080` | 30 s | — |
 | `inference` | any | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` | `inference:8080` | 660 s | `max-concurrent` 64, `upload-share` 8, breaker `inference` |
 | `batch` | `GET`, `POST`, `DELETE` | `/v1/files`, `/v1/files/{id}`, `/v1/files/{id}/content`, `/v1/batches`, `/v1/batches/{id}`, `/v1/batches/{id}/cancel` | `batch:8080` | 60 s | `max-concurrent` 16, `upload-share` 4, breaker `batch` |
+| `mcp` | any | `/mcp` | `mcp:8080` | 60 s | a personal token, `max-concurrent` 64 |
 
 Only the paths and methods in this table have a route. The operator's calls on deployment-service (create,
 connect or replace the engine, and the two DELETEs that stop the engine and end a deployment), the listing and
-creation of accounts, the credential check and the lookup of a key by its hash have none, and so no way in from
+creation of accounts, the credential check, the lookup of a key by its hash and the exchange of a personal token's hash have none, and so no way in from
 outside. The two `/v1` routes also carry
 `RemoveRequestHeader=Authorization`: the API key never travels further than the gateway, which sends the identity
 headers instead. A client reads the same routes in the [API reference](../api/reference.md#all-routes); the
@@ -266,7 +309,8 @@ an API key is resolved from a 60 s Valkey cache.
 
 **Strip, then set.** `IdentityHeadersFilter` removes `id-account`, `id-organization`, `id-api-key`, `tier`,
 `batch-line`, `x-internal-token`, `gateway-held-ms`, `cookie`, every `x-forwarded-*`, `forwarded`, `traceparent`,
-`tracestate` and `baggage` from the inbound request before adding its own. Services trust these headers and
+`tracestate`, `baggage`, `id-personal-token`, `mcp-scope` and `connection` from the inbound request before adding its
+own (`Connection` because the gateway drops every header a client names in it, after the filter has set its own). Services trust these headers and
 nothing else, so an inbound copy would be a complete authentication bypass. `Cookie` is removed too, except on the
 two paths that need `__Host-carmona-rt`, `/auth/refresh` and `/auth/logout`. `/auth/logout-all` gets none: the account
 comes from the token.
@@ -292,6 +336,8 @@ comes from the token.
 - [application.yaml](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/resources/application.yaml) — the route table and every timeout.
 - [GatewayApplication.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/GatewayApplication.java) — the two security chains and the JWKS decoder.
 - [ApiKeyAuthenticationManager.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/ApiKeyAuthenticationManager.java) — the key cache, the TTL and the credit gate.
+- [McpAuthenticationManager.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/McpAuthenticationManager.java) — the exchange of a personal token.
+- [McpScopeFilter.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/McpScopeFilter.java) — the scope rule.
 - [RateLimitFilter.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/RateLimitFilter.java) — the flood brake and its Lua script.
 - [IdentityHeadersFilter.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/IdentityHeadersFilter.java) — the strip list and the headers it sets.
 - [OpenAiErrors.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/OpenAiErrors.java) — every error body the gateway can write.

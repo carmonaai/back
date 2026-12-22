@@ -7,12 +7,13 @@ error, the limits that refuse a request, and how a stream ends. The routes thems
 ## The two surfaces
 
 Every call goes to the gateway, the only service with a published port (8080 in the local stack). It exposes
-two surfaces.
+three surfaces.
 
 | Surface | Paths | Who calls it | Credential |
 |---|---|---|---|
 | Inference API | `/v1/models`, `/v1/chat/completions`, and the Files and Batch API under `/v1/files` and `/v1/batches` | your application, with an OpenAI SDK or plain HTTP | an API key |
 | Console API | `/auth/*`, `/accounts/*`, `/organizations/*`, `/billing/*`, `/usage/*` | the console, or a script that manages an organization | an access token (JWT) |
+| MCP | `/mcp` | an AI client | a personal token |
 
 The inference API follows OpenAI's. Point an OpenAI SDK at the gateway's address, give it an API key, and
 `chat.completions.create` and `models.list` work. The console API is Carmona's own.
@@ -21,7 +22,7 @@ The services have more endpoints than the gateway shows. The ones for operators 
 changes, engine registration) have no route: the gateway answers 404 `not_found` for them, and they are not
 part of this reference. Without a token a path that no route serves answers 401 first.
 
-## Who is calling: two credentials
+## Who is calling: three credentials { #who-is-calling-two-credentials }
 
 ### API key, for `/v1`
 
@@ -60,6 +61,14 @@ last refresh spent, used inside those 10 seconds, gets a token and no new cookie
 The five session routes (`login`, `register`, `refresh`, `logout`, `logout-all`) refuse a browser `Origin` that is not in the
 console's list (403 `forbidden_origin`). A request with no `Origin` header, such as curl or a script, passes.
 
+### Personal token, for `/mcp`
+
+Send `Authorization: Bearer cmn_pat_<43 characters><6 characters>`. A token is created, listed and revoked under
+`/auth/personal-tokens`, and it has one scope: `read`, `manage` or `spend`, each including the ones before it. It works
+on `/mcp` and nowhere else. A call the scope does not allow is 403 `not_for_personal_tokens`, and some things no scope
+allows, such as closing the account ([which scope does what](../services/gateway.md#personal-tokens-and-mcp)). A body
+over 1 MB is 413 `request_too_large`, and a browser `Origin` that is not a console origin is 403 `forbidden_origin`.
+
 ### What a bad credential gets
 
 | Situation | Status | `code` |
@@ -70,6 +79,9 @@ console's list (403 `forbidden_origin`). A request with no `Origin` header, such
 | `/v1`: key lookup unavailable (the cache or auth-service is down), `Retry-After: 5` | 503 | `service_unavailable` |
 | Console: no token, or one that does not verify, with `WWW-Authenticate: Bearer` | 401 | `invalid_token` |
 | Console: the token's key set cannot be fetched, `Retry-After: 5` | 503 | `service_unavailable` |
+| `/mcp`: no personal token, or one that is wrong, revoked or expired, with `WWW-Authenticate: Bearer` | 401 | `invalid_token` |
+| `/mcp`: the token cannot be checked, `Retry-After: 5` | 503 | `service_unavailable` |
+| A call the scope of a personal token does not allow | 403 | `not_for_personal_tokens` |
 
 The balance check fails closed: if the gateway cannot read it, the answer is 503, not a free request. A 402 is
 not a 429 on purpose: SDKs retry a 429, and retrying cannot add credit. deployment-service writes the same word in the console's problem shape: 402 `insufficient_balance` for a launch or a resume at zero credit, and 503 `billing_unavailable` when it cannot read the balance ([the errors of the deployment calls](reference-usage.md#errors-of-the-deployment-calls)).
@@ -131,8 +143,9 @@ not exist, on purpose.
 | 401 | `invalid_api_key`, `invalid_token`, `unauthorized` | See the credential table; `unauthorized` is the generic 401 |
 | 402 | `insufficient_balance` | Type `insufficient_quota`; deployment-service writes it too |
 | 403 | `organization_not_active` | Type `permission_error` |
-| 403 | `forbidden_origin` | A browser `Origin` that is not a console origin on a session route |
+| 403 | `forbidden_origin` | A browser `Origin` that is not a console origin on a session route or on `/mcp` |
 | 403 | `registration_closed` | `POST /auth/register` while public sign-up is closed (the default) |
+| 403 | `not_for_personal_tokens` | A call the scope of a personal token does not allow; type `permission_error` |
 | 403 | `forbidden` | Any other 403 |
 | 404 | `not_found` | No route for the path or the method; also `/v1/files` and `/v1/batches` when batch is not offered |
 | 405 | `method_not_allowed` | A method outside the seven the gateway accepts |
@@ -190,6 +203,7 @@ Valkey. It is a backstop against a flood, not a quota. The numbers are settings 
 |---|---|---|
 | An API key | 6000 | 100 |
 | A console account (JWT) | 20 | 10 |
+| A personal token, on `/mcp` | 30 | 5 |
 | No credential, by client IP (an IPv6 caller counts as its /64) | 20 | 1 |
 
 The anonymous bucket covers login, register, refresh, logout and the email-link routes. Over the limit:
