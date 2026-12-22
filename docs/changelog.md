@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-22, the gateway does not proxy WebSocket upgrades
+
+The gateway does not proxy WebSocket upgrades: they are handled as plain HTTP requests. No service behind it speaks WebSocket. Page: [Gateway](services/gateway.md).
+
 ## 2026-12-22, the capacity refusal no longer names a tier
 
 The message of the 429 `model_busy` now reads "The model is at capacity; retry shortly." for every caller. One refusal answers a full model and a used-up tier share alike, and a model an organization registered for itself may have no tier limits at all, so "for this tier" was often wrong. The status, the code, the retry headers and the refusal of a `service_tier: flex` request are unchanged. Page: [the API](api/index.md).
