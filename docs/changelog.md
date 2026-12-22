@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-22, the image for a rented machine has an ssh server
+
+The provider of a rented machine calls it running only after an SSH check, so the `agent-rental` image now has an ssh server: `root` by public key only, no password and no forwarding, host keys made at each container's start, and no `AGENT_KEY` in its environment. Carmona never logs in. Nothing is published by this change. See [TLS mode](operations/own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet) and [known gaps](reference/gaps-ceilings.md).
+
 ## 2026-12-22, the agent says how far an image pull is, and a rented machine pulls at start
 
 `GET /v1/engine/{id}` of the machine agent has a new last member, `pull`: the downloaded and total bytes of the engine image, the speed and the seconds since a layer of the image last changed, or null. With `AGENT_PULL_AT_START=1`, which the entry script of the `agent-rental` image sets, the agent pulls its one engine image as soon as it starts, beside the model download, and an engine start waits for that pull instead of making its own. A machine of one's own gets the figures with a new agent image; the backend does not read them yet. See [the image pull](operations/own-machine.md#the-image-pull).
