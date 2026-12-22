@@ -93,6 +93,7 @@ breaks 'does not say that continuous_usage_stats goes to a vLLM engine only' 's/
 breaks 'no longer sets continuous_usage_stats only inside' 's/if (vllmFields) {/if (true) {/' api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java
 breaks 'rate-limit.key' 's/burst: 6000/burst: 7000/' $G/application.yaml
 breaks 'rate-limit.anonymous' 's/per-second: 1$/per-second: 2/' $G/application.yaml
+breaks 'rate-limit.token' 's/burst: 30\b/burst: 31/' $G/application.yaml
 
 # e. The nav.
 echo '# a page nobody linked' > "$work/docs/orphan.md"

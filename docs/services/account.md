@@ -12,7 +12,7 @@ with them. It holds nothing about usage or money — those belong to organizatio
      xmlns="http://www.w3.org/2000/svg">
   <title id="acct-title">The order of an account erasure, and the one thing that stops it</title>
   <desc id="acct-desc">An erasure request removes the account's memberships first, then its console
-  sessions, then the account row with its tokens. Organization-service refuses the first step with 409 when
+  sessions and personal tokens, then the account row with its tokens. Organization-service refuses the first step with 409 when
   the account is the only owner of an organization that is not closed.</desc>
   <defs>
     <marker id="acct-arrow-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="cmn-arrow" d="M0 0 L10 5 L0 10 z"/></marker>
@@ -60,7 +60,8 @@ account gone.</figcaption>
 2. **Memberships are removed first**, by calling organization-service's internal
    `DELETE /organizations/members/{idAccount}`.
 3. **Sessions are removed next**, through auth-service's internal
-   `DELETE /auth/sessions/accounts/{idAccount}`, so no console session outlives its account.
+   `DELETE /auth/sessions/accounts/{idAccount}`, which deletes the account's
+   [personal tokens](auth.md#personal-tokens) too, so neither outlives its account.
 4. **The account row goes last**, and the answer is 204. Its verification and reset tokens are deleted with it
    by `ON DELETE CASCADE`, so no mailed link survives the account it was for.
 5. **If step 2 is refused, nothing happens.** organization-service answers 409, account-service passes that
@@ -218,7 +219,7 @@ address taken in the meantime meets the unique key and answers 400 `invalid_link
 
 A successful reset does two extra things inside the same transaction: it marks the email as verified, since
 receiving the link proves the mailbox, and it calls `closeSessions` on auth-service, so every console session
-ends. If that call fails, the transaction rolls back and the link still works.
+and every personal token ends. If that call fails, the transaction rolls back and the link still works.
 
 Mail goes out over SMTP: `MAIL_HOST`, `MAIL_PORT` defaulting to 1025 (Mailpit in compose), a 2 s connect and
 3 s read/write timeout, from `carmona.mail.from`. The bodies are plain text and the links point at
@@ -228,10 +229,12 @@ the service. Addresses and tokens are never logged.
 ## Export
 
 `GET /accounts/{id}/export`, self only, answers `AccountExportOut(account, organizations, acceptances,
-exportedAt)` where each membership is `(id, name, status, tier, role)` and each acceptance is `(document,
-version, acceptedAt, channel)` — LGPD art. 18 access and portability. The organizations are read from
-organization-service's `findMine` and the acceptances from the table, each one page of `EXPORT_PAGE` = 100 at
-a time.
+personalTokens, exportedAt)` where each membership is `(id, name, status, tier, role)`, each acceptance is
+`(document, version, acceptedAt, channel)` and each personal token is `(name, scope, hint, createdAt, expiresAt,
+lastUsedAt)` — LGPD art. 18 access and portability. The organizations are read from organization-service's
+`findMine` and the acceptances from the table, each one page of `EXPORT_PAGE` = 100 at a time. The personal
+tokens come from auth-service in one call, expired ones included until it deletes them, and never carry the
+token or its hash. If either service does not answer, the export fails.
 
 What the export does *not* contain is the point: no prompts, no answers, no per-request usage. The platform
 never stored them. Usage and billing rows belong to organizations and carry ids and counts.
@@ -336,7 +339,8 @@ requires STARTTLS. Without it a stack could send reset links that point at `loca
 ### Calls out, metrics and health
 
 - **organization-service**: `findMine` for the export, `removeMember` for the erasure.
-- **auth-service**: `closeSessions`, for the erasure and after a password reset.
+- **auth-service**: `closeSessions`, for the erasure and after a password reset; `findPersonalTokens`, for the
+  export.
 - Both clients have a 1 s connect and 3 s read timeout, a circuit breaker, and a bulkhead of 25 calls.
   A 4xx from them is an answer and does not open the breaker.
 - account-service publishes no metric of its own, only the standard JVM and HTTP series on port 8081, which is

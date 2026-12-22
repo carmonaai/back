@@ -21,6 +21,8 @@ which admits the request against a rate budget and a share of the engine's slots
 the money. A finished request becomes usage, usage becomes a priced window, and a used-up balance turns the
 next `/v1` call into a 402 — see [billing](../services/billing.md) and [money](../data/money.md).
 
+`/mcp` is a third door: there an AI client sends a personal token, which the gateway exchanges for a JWT of 2 minutes.
+
 ## The fork at the gateway
 
 <figure class="cmn-figure">
@@ -159,8 +161,8 @@ while the client is still waiting.</figcaption>
   auth-service, which reads one table). A database round trip
   on every request would sit in the latency of every token.
 - **Two lanes instead of one credential.** An API key cannot log into the console and a JWT cannot call
-  `/v1`; they are two Spring Security chains in [GatewayApplication.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/GatewayApplication.java),
-  with the API-key chain first. The alternative — one credential type for both — was rejected because the
+  `/v1`; each lane is a Spring Security chain of its own in [GatewayApplication.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/GatewayApplication.java),
+  with the API-key chain first, and a third chain takes a personal token on `/mcp`. The alternative — one credential type for both — was rejected because the
   key must be cheap to verify thousands of times per minute and revocable per key, while a console session
   must be short-lived and cookie-backed.
 
@@ -180,7 +182,7 @@ consumer are not built; their ceilings are written down in [known gaps](../refer
 - [docker/compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — every container,
   port, volume and dependency edge, with the reason in a comment above it.
 - [GatewayApplication.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/GatewayApplication.java)
-  — the two security chains and the JWKS-backed decoder.
+  — the three security chains and the JWKS-backed decoder.
 - [application.yaml](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/resources/application.yaml)
   — the route table, with a comment per route naming its timeout and its bulkhead.
 - [Decisions](../decisions/index.md) — one page for each large choice behind this section, with what was weighed and what it costs.

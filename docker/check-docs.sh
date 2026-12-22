@@ -145,7 +145,7 @@ check_values() {
     row $cfg '^\| `carmona\.gateway\.request-body\.chat-max-size`' "\`$w\`"
   fi
   # the flood brake of the gateway
-  for t in key account anonymous; do
+  for t in key account anonymous token; do
     b=$(rl $R/application.yaml $t burst); p=$(rl $R/application.yaml $t per-second)
     need "carmona.gateway.rate-limit.$t" "$b" "$p" && row $cfg "^\\| \`carmona\\.gateway\\.rate-limit\\.$t\`" "burst $b, $p per second"
   done

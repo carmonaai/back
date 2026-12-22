@@ -54,12 +54,14 @@ Migration counts are the files in each service's `src/main/resources/db/migratio
 | `V1RequestFilter` | `/v1` checks that run *before* authentication: refuses `Transfer-Encoding` and HTTP/1.0 (a body must not be readable two ways), refuses credentials in the query string, requires `Content-Length`, caps the body at **4 MB** (`request-body.max-size`), or **32 MB** (`chat-max-size`) for `POST /v1/chat/completions` only. |
 | `ApiKeyAuthenticationManager` | Bearer `cmn_…` → format + CRC check (no I/O) → SHA-256 → Valkey `apikey:{hash}` (60 s TTL) → on a miss, auth-service. Caches misses too, so garbage keys cannot hammer auth-service. Refuses an expired key from the cache. Then the `no_credit:{org}` flag → 402. |
 | `ApiKeyFormat` | The key's shape and its checksum, so an obviously malformed key never costs a round trip. |
-| `IdentityHeadersFilter` | Strips every inbound identity header, then sets `id-account` (from the JWT) or `id-organization` + `id-api-key` + `tier` (from the API key). Also strips `Cookie` except on the two session endpoints. Services trust these headers and nothing else. |
-| `RateLimitFilter` | Per-caller token bucket in Valkey (`application.yaml` `rate-limit`): an API key gets 100 req/s with burst 6000, a console user (JWT) 10 req/s burst 20, an anonymous caller (login/register) 1 req/s burst 20. The key's burst is sized so the tier limits, not this brake, are what a paying key meets. Replicas share the bucket; it fails **open** if Valkey is down, because nothing here is the last line of defence. |
+| `McpAuthenticationManager` | `/mcp` only: Bearer `cmn_pat_…` → format + CRC check → SHA-256 → auth-service `POST /personal-tokens/exchange`, no cache, a pool of 8. |
+| `McpScopeFilter` | A JWT with the claim `mcp` may do only what the route's `mcp` metadata says for the method; otherwise 403 `not_for_personal_tokens`. |
+| `IdentityHeadersFilter` | Strips every inbound identity header, then sets `id-account` (from the JWT) or `id-organization` + `id-api-key` + `tier` (from the API key), or for a personal token `id-account`, `id-personal-token`, `mcp-scope` and the minted JWT as `Authorization`. Also strips `Cookie` except on the two session endpoints. Services trust these headers and nothing else. |
+| `RateLimitFilter` | Per-caller token bucket in Valkey (`application.yaml` `rate-limit`): an API key gets 100 req/s with burst 6000, a console user (JWT) 10 req/s burst 20, a personal token on `/mcp` 5 req/s burst 30, an anonymous caller (login/register) 1 req/s burst 20. The key's burst is sized so the tier limits, not this brake, are what a paying key meets. Replicas share the bucket; it fails **open** if Valkey is down, because nothing here is the last line of defence. |
 | `RegistrationFilter` | `POST /auth/register` is a **403** unless `carmona.gateway.registration-open` is true (default `false`; true only in the test harness). |
 | `BatchHiddenFilter` | With `carmona.gateway.batch-enabled=false` (the `prod` profile) `/v1/files` and `/v1/batches` answer 404; batch-service keeps running. Default `true` outside production (ADR 0009). |
 | `AccessLogFilter` | One JSON line per request — refusals included — to its own file: request id, method, path without query, status, duration, client IP, ids. Daily files kept **184 days** (Marco Civil art. 15). Nothing goes to stdout. |
-| `OriginFilter` | Refuses a POST to login/register/refresh/logout/logout-all from a foreign `Origin` (CSRF defence for the cookie endpoints). |
+| `OriginFilter` | Refuses a POST to login/register/refresh/logout/logout-all from a foreign `Origin` (CSRF defence for the cookie endpoints), and any method on `/mcp` from a foreign `Origin`. |
 | `OpenAiErrors` | The single error writer: `{"error":{"message","type","code"}}`. Messages are fixed strings; nothing from the request is echoed. |
 | `ResilienceConfiguration`, `RouteBulkheadFilter`, `UpstreamFailureHandler` | Per-route circuit breaker, bulkhead and timeouts; the OpenAI-shaped 503 when an upstream's breaker is open or it cannot be reached, the 504 `upstream_timeout` when it takes the call and does not answer within the route's `response-timeout`, and the 429 `gateway_busy` when a route's bulkhead sheds a call. |
 
@@ -67,10 +69,11 @@ Routes live in `src/main/resources/application.yaml`. Management port **8081**, 
 routed.
 
 ### auth-service — authentication and API keys
-`api/auth-service/src/main/java/ai/carmona/auth/` (schema `auth`, 5 migrations)
+`api/auth-service/src/main/java/ai/carmona/auth/` (schema `auth`, 6 migrations)
 
 - `AuthResource` implements `api/auth/.../AuthController`: `/auth/register`, `/auth/login`, `/auth/refresh`,
-  `/auth/logout`, `/auth/logout-all`, `/auth/whoami`, `/auth/jwks`, the API-key endpoints, and the internal `GET /api-keys/{hash}`.
+  `/auth/logout`, `/auth/logout-all`, `/auth/whoami`, `/auth/jwks`, the API-key endpoints, `POST` and `GET /auth/personal-tokens`, `DELETE /auth/personal-tokens/{id}`, and the internal
+  `GET /api-keys/{hash}` and `POST /personal-tokens/exchange`.
 - `JwtService`: **RS256**, access token **15 minutes**, JWKS published. The gateway verifies locally from the
   cached JWKS, so no request-path call to auth-service.
 - `SessionService` + `SessionModel`: the console session behind the `__Host-carmona-rt` refresh cookie

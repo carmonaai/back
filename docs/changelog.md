@@ -4,6 +4,12 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-22, personal tokens
+
+A signed-in person creates personal tokens with their password, lists them and revokes them: `POST` and `GET /auth/personal-tokens` and `DELETE /auth/personal-tokens/{id}`. A token is shown once and stored as its SHA-256, has a scope (`read`, `manage` or `spend`) and ends on its date, at most 365 days on. The gateway trades its hash for a JWT of 2 minutes. Logging out everywhere, a password reset and erasure delete the tokens, and the account export lists them. Pages: [auth](services/auth.md#personal-tokens), [account](services/account.md#export), [the API](api/reference-console.md#personal-tokens), [schemas](data/schemas.md), [topology](architecture/topology.md), [decisions](reference/decisions.md) and [the ceilings](reference/gaps-ceilings.md).
+## 2026-12-22, the gateway has a door for personal tokens
+
+`/mcp` takes a personal token (`cmn_pat_…`) and nothing else, exchanges its hash at auth-service for a JWT of 2 minutes on every call, with no cache, and passes the call to mcp-service with that JWT and without the token. Each route now says which scope (`read`, `manage` or `spend`) each method takes from such a JWT, and a route that says nothing answers 403 `not_for_personal_tokens`. `/mcp` refuses a foreign `Origin` and a body over 1 MB, each token has its own flood bucket (30 at once, 5 per second after that), and the access line names the token (`personal_token_id`). See [Personal tokens and `/mcp`](services/gateway.md#personal-tokens-and-mcp).
 ## 2026-12-22, the gateway does not proxy WebSocket upgrades
 
 The gateway does not proxy WebSocket upgrades: they are handled as plain HTTP requests. No service behind it speaks WebSocket. Page: [Gateway](services/gateway.md).
