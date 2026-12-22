@@ -230,8 +230,8 @@ Neither script starts Grafana, so neither proves that a panel draws.
 
 It is deliberately not a metric and not an event. `AccessLogFilter` is a `WebFilter` at `Ordered.HIGHEST_PRECEDENCE`, outside the
 security chain, so refused requests are recorded too. It writes one JSON line per request to the logger `access`: request id,
-method, path without the query string, status, `duration_ms`, the client IP, and whichever of `account_id`, `organization_id` and
-`api_key_id` the request had. A client that hangs up before the gateway committed a response is recorded as 499, and
+method, path without the query string, status, `duration_ms`, the client IP, and whichever of `account_id`, `organization_id`,
+`api_key_id` and `personal_token_id` the request had. A client that hangs up before the gateway committed a response is recorded as 499, and
 `/actuator/**` is skipped. `logback-spring.xml` sends that logger to its own rolling file and nowhere else (never stdout) and keeps
 **184 days** of daily files, which its own comment gives as the retention Marco Civil da Internet art. 15 asks for.
 

@@ -107,12 +107,21 @@ organization whose prepaid balance is spent. What reaches inference (step 4) car
 4. **Credit is the last gate.** billing-service sets `no_credit:{org}` when `balance + credit_limit ≤ 0`, and
    the gateway turns the flag into `402 insufficient_balance` before the request is forwarded.
 5. **What is forwarded carries identity, not credentials.** `IdentityHeadersFilter` strips the client's
-   copy of seventeen named headers: `id-account`, `id-organization`, `id-api-key`, `tier`, `batch-line`,
+   copy of twenty named headers: `id-account`, `id-organization`, `id-api-key`, `tier`, `batch-line`,
    `cookie`, `forwarded`, `x-forwarded-for`, `-host`, `-proto`, `-port` and `-prefix`, `traceparent`,
-   `tracestate`, `baggage`, `x-internal-token` and `gateway-held-ms` — a fixed list, not a pattern. It then
+   `tracestate`, `baggage`, `x-internal-token`, `gateway-held-ms`, `id-personal-token`, `mcp-scope` and `connection` — a
+   fixed list, not a pattern. It then
    sets the identity headers from the principal, and the `/v1` routes' `RemoveRequestHeader=Authorization`
    filter drops the key itself. The session cookie is the one exception: it is kept on `/auth/refresh` and
    `/auth/logout` only.
+
+## Personal tokens
+
+A personal token (`cmn_pat_…`) is the credential of an AI client on `/mcp` and of nothing else. The gateway hashes it,
+exchanges the hash at auth-service for a JWT of 2 minutes and never forwards the token itself. Nothing is cached, so a
+revoked token is refused at its next call. The JWT carries the token's scope (`read`, `manage` or `spend`), and each
+route says which scope each method takes; a route that says nothing is closed to it
+([Gateway](../services/gateway.md#personal-tokens-and-mcp)).
 
 ## Sessions, cookies and CSRF
 
@@ -131,7 +140,8 @@ it off cross-site requests, and `OriginFilter` refuses a POST to `/auth/login`, 
 `/auth/refresh`, `/auth/logout` or `/auth/logout-all` whose `Origin` is not in `carmona.console.origins`
 (`CONSOLE_ORIGINS`, `http://localhost:3000` in compose). `/auth/logout-all` clears the cookie but is called with the
 access token, never the cookie, so for it the filter is a second lock behind the token. No `Origin` at all means not a browser — which is
-why curl and SDKs still work. There is no CSRF token because there is no form; the two locks above are the
+why curl and SDKs still work. The same filter refuses a browser's call to `/mcp` from another origin, whatever its
+method. There is no CSRF token because there is no form; the two locks above are the
 whole defence, and `/v1` has no CORS configuration at all.
 
 ## Privacy by design: no content anywhere
@@ -185,8 +195,8 @@ numbered but not recorded.
 
 Erasure is a chain of idempotent calls, not a cascade: `DELETE /accounts/{id}` calls organization-service to
 remove the account's memberships (which answers **409** and lists every organization that is not closed where the
-account is the sole owner), then auth-service to end every session, then deletes the account and its
-tokens. `GET /accounts/{id}/export` returns the account and every organization it belongs to, paged through
+account is the sole owner), then auth-service to end every session and delete the account's personal tokens (the rows, not a flag), then
+deletes the account and its tokens. `GET /accounts/{id}/export` returns the account and every organization it belongs to, paged through
 100 at a time, and returns no password hash. Closing an organization is erasure by status: batch-service's
 sweep (every minute, 5 s in compose) deletes its files and ends its running batches, and model-service and
 deployment-service retire its models and its deployments by sweeps of their own. Its API keys stop at once:
