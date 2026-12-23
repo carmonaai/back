@@ -1,6 +1,6 @@
 # Rented machines
 
-This page is for the person who runs the stack and wants it to rent GPU machines from a provider. The service [rents the pod](#what-a-rental-does) of a run and [deletes it](#releasing-a-machine), but it does not reach the agent on a rented machine yet, so a launch on one cannot serve. The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
+This page is for the person who runs the stack and wants it to rent GPU machines from a provider. The service [rents the pod](#what-a-rental-does) of a run, [ends it at its limits](#the-limits-of-a-run) and [deletes it](#releasing-a-machine), but it does not reach the agent on a rented machine yet, so a launch on one cannot serve. The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
 
 ## What limits the money
 
@@ -74,6 +74,19 @@ The rent is one step of the start, safe to repeat: every time it looks at what t
 A rent the provider refuses, with no pod of the name listed, closes the run at no cost and deletes the template, and the deployment fails `budget_short` (the budget or balance at the provider), `price_changed` or `offer_gone`. Anything else (no answer, a timeout, a 429 or a server error, a list that cannot be read, or a refusal while the pod is listed) leaves the run open, and the step comes again until the start runs out of time (`machine_unreachable`).
 
 Because the agent on a rented machine is not reached yet, a deployment that rented stays in `renting` until `rental.renting-timeout`, fails `renting_timeout`, and its machine is deleted.
+
+## The limits of a run
+
+The platform ends a run of its own accord in two cases. Either way the deployment goes through `stopping`, the machine is [deleted](#releasing-a-machine) with its disk, and nothing is rented again by itself.
+
+- **The time limit.** A run ends `rental.limit` after its rent (4 hours by default), at the time kept in its row. The first step of the deployment that finds that time passed stops it: it lands `stopped` with the reason `time_limit`. This holds in every state from `requested` to `serving`, also for an organization that has left `rental.organizations`. The deletion asked of the provider is only the net under it.
+- **A slow download.** From the third minute of `downloading` a rented machine is given back when both hold: at the pace so far the whole download takes more than `rental.max-download` (30 minutes by default), and the average speed so far is below `rental.min-download-bytes-per-second` (20,000,000 by default; 0 turns the rule off). The pace is the bytes done over the time since the state began, never the speed the agent reports. With no byte done or no total yet, the [stall rule of the download](../services/deployment.md#a-launch) covers it. The deployment lands `failed` with the reason `machine_too_slow`.
+
+**Pause and resume.** **Pausar** on the website (`stop`, of a serving deployment) deletes the machine and keeps the deployment. **Retomar** (`resume`, also of a failed one) rents the same offer as a new run: a new pod, a new time limit, and the model is downloaded again. It reads the price of all the cards again; where the list does not show the offer, the last price stays and the rent decides. It is refused, with nothing written and nothing rented:
+
+- `wrong_state` after `machine_too_slow`, because it would rent the same machine: launch on another one;
+- `offer_unknown` when the organization is no longer in `rental.organizations`;
+- `rental_budget_short` when the total, plus this price for the time limit and the grace, is above the budget, the test a launch makes.
 
 ## Releasing a machine
 

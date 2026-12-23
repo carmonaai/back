@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, rented machines: the time limit, a slow download, resume and the money of a deployment
+
+A run of a rented machine now [ends at its time limit](operations/rented-machines.md#the-limits-of-a-run) (`time_limit`), and a machine that downloads the model too slowly is given back (`machine_too_slow`); either way the machine is deleted and nothing is rented again by itself. A resume of a rented machine reads today's price of the whole offer and is refused after a slow machine, for an organization that may no longer rent and over the budget. Every [deployment](api/reference-usage.md#deployments) on a rented machine answers `rental`, its money in US dollars. A rented machine still cannot serve a model.
+
 ## 2026-12-23, a model that was just registered answers its first chat
 
 inference-service reads the list of registered models every 5 s, so a chat sent right after a model was registered could get 404 `model_not_found`. A chat request for a model name it does not know now waits for the end of the first read that starts after it, 2.5 s at most, and looks the name up once more. That read is brought forward to no sooner than 1 s after the one before, so at most one a second for all names together, and none while the reads are failing. At most 8 requests wait at a time in one instance; the next gets its 404 at once. Page: [Registered models](services/inference-registered-models.md#a-name-that-is-not-in-the-list).
