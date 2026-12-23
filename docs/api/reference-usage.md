@@ -99,7 +99,7 @@ A day or hour with no usage is not listed. Requests that ended in `error` are le
 
 ## Deployments
 
-A deployment is a model that an organization runs on a machine. Members read it. An owner or an admin launches, cancels, stops, resumes, ends and extends it. How a launch becomes a running engine is in [Deployment service](../services/deployment.md) and [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md), and the machines are in [Run the stack on an own machine](../operations/own-machine.md) and [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md). The four actions answer 409 `deployment_not_managed` on a deployment the operator made.
+A deployment is a model that an organization runs on a machine. Members read it. An owner or an admin launches, cancels, stops, resumes, ends and extends it. How a launch becomes a running engine is in [Deployment service](../services/deployment.md) and [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md), and the machines are in [Run the stack on an own machine](../operations/own-machine.md) and [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md). The five actions answer 409 `deployment_not_managed` on a deployment the operator made.
 
 | Field | Meaning |
 |---|---|
