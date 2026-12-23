@@ -4,7 +4,7 @@
 
 This page is the third section of [Known gaps](gaps.md). The ranking and the other sections are there. A row keeps its number when it closes, so a link to a row stays true.
 
-## Rows 22 to 28 and 30 to 63
+## Rows 22 to 28, 30 to 67 and 76 to 88
 
 | # | The gap | Kind | The concrete fix |
 |---|---|---|---|

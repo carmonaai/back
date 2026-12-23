@@ -34,7 +34,7 @@ A rented machine is offered as `lium:<executor id>:<cards>`, with 1, 2, 4 or 8 c
 
 The first gate is asked a second time before the rent: an organization taken off the list after its launch has its deployment fail `offer_gone`, and nothing is rented.
 
-A machine of your own goes through none of them. A resume (**Retomar** on the website) runs no second disk test.
+A launch on a machine of your own goes through the second gate only, beside the check every launch runs that the model fits the machine's cards and their memory: nobody is asked who may rent, a Hugging Face token is taken, and there is no disk test and no rental budget. A resume (**Retomar** on the website) runs no second disk test.
 
 ## Releasing a machine
 
