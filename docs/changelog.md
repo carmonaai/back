@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, the engine can use the GPU of a rented machine
+
+Inside a rented machine no container with a GPU started, because the kernel refused the device rules of the NVIDIA toolkit there. The `agent-rental` image now [sets `no-cgroups = true`](operations/own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet) for the toolkit, and [its build](operations/ci.md#the-agent-rental-image-workflow) fails without that line. An image published before this has to be published again, and `rental.agent-image` set to the new digest.
+
 ## 2026-12-23, the money of a rented deployment is its whole cost and a true ceiling
 
 In a deployment's [`rental`](api/reference-usage.md#deployments), `costSoFarMicroUsd` now adds all its runs, and `maxCostMicroUsd`, there and [in the catalog](services/catalog.md#machines), holds the [grace after the time limit](operations/rented-machines.md#the-platforms-own-total), so a run that ends at its limit no longer costs more than the maximum shown.

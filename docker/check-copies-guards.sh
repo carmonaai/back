@@ -82,13 +82,15 @@ breaks 'the refusal codes differ' 's/"nesting_too_deep"/"nesting_too_deeper"/' "
 breaks 'agent-contract.json: ' 's/golden-file-placeholder/golden-file-placeholdex/' "api/deployment-service/src/test/resources/agent-contract.json"
 breaks 'agent-contract.json: ' 's/golden-file-placeholder/golden-file-placeholdex/' "machine-agent/testdata/agent-contract.json"
 
-# 7. The agent's identity vector, and the rental image: a push trigger in the workflow, a package without a version.
+# 7. The agent's identity vector, and the rental image: a push trigger in the workflow, a package without a version, the toolkit setting or its check gone.
 breaks 'agent-identity.json: ' 's/placeholder-agent-key/placeholder-agent-kex/' "api/deployment-service/src/test/resources/agent-identity.json"
 breaks 'agent-identity.json: ' 's/placeholder-agent-key/placeholder-agent-kex/' "machine-agent/testdata/agent-identity.json"
 breaks '.github/workflows/agent-rental-image.yaml has a trigger other than' 's/^on:/on:\n  push:\n    branches: [main]/' ".github/workflows/agent-rental-image.yaml"
 breaks '.github/workflows/agent-rental-image.yaml has no workflow_dispatch' 's/^  workflow_dispatch:/  workflow_call:/' ".github/workflows/agent-rental-image.yaml"
 breaks 'machine-agent/Dockerfile.rental has an apt package without' 's/^\(    nvidia-container-toolkit\)=[^ ]* /\1 /' "machine-agent/Dockerfile.rental"
 breaks 'machine-agent/Dockerfile.rental has no pinned apt package' 's/^\(    [a-z0-9.-]*\)=[^ ]*/\1/' "machine-agent/Dockerfile.rental"
+breaks 'machine-agent/Dockerfile.rental does not set and check no-cgroups' '/nvidia-container-cli\.no-cgroups/d' "machine-agent/Dockerfile.rental"
+breaks 'machine-agent/Dockerfile.rental does not set and check no-cgroups' "/grep -qx 'no-cgroups = true'/d" "machine-agent/Dockerfile.rental"
 # 8. The certificate pin: a rule changed in one copy of the book, the trust manager, the test certificates or their tests, and the identity message spelled in a second reader.
 breaks 'PinBook: ' 's/MISS_NANOS = 30_000_000_000L/MISS_NANOS = 60_000_000_000L/' "api/inference-service/$J/inference/PinBook.java"
 breaks 'PinTrust: ' 's/MessageDigest.isEqual/Arrays.equals/' "api/deployment-service/$J/deployment/PinTrust.java"
