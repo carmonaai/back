@@ -219,6 +219,8 @@ An engine image that is not on the machine is pulled before the container is cre
 
 With `AGENT_PULL_AT_START=1` the agent pulls its engine image in the background as soon as it starts, so that the pull runs at the same time as the model download. `AGENT_ALLOWED_IMAGES` must then hold exactly one entry, or the agent does not start; a value other than `1` or empty stops it too. An engine `PUT` that arrives while that pull runs waits for it and makes no second one, and a `DELETE` of that engine ends the wait and leaves the pull. A pull at start that fails is one line in the log, and the next engine `PUT` pulls by itself.
 
+The backend reads `pull`: `starting_engine` waits while the pull moves and the deployment's answer shows the figures ([the engine image](../services/deployment.md#a-launch)). An agent that has no `pull` works as before.
+
 When a pull ends well, the agent logs one line with the number of layers, the downloaded bytes, and the seconds until the last layer was downloaded and until all was unpacked.
 
 ### The GPU read
