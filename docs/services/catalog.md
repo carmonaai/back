@@ -48,7 +48,7 @@ The offers answer holds the exchange rate (`fxMicroBrlPerUsd`, `fxAsOf`, `fxSour
 
 The order is own machines first, then the market's by `pricePerHourMicroUsd`, then by `id`.
 
-**A market offer is information:** `rentable` is false, and a launch that names its id is refused with 422 `offer_unknown`. A client treats a null `rentable` as not rentable. The reason is in the launch: it names a machine the platform runs itself or one the organization may rent, never a market row, and it never reads the catalog. `notRentableReason` is `market_price_only`, but for the Lium rows of an organization that may rent: those are [replaced by what can be rented](../operations/rented-machines.md#what-the-catalog-shows), and where nothing can, the row says `rental_requirements`.
+**A market offer is information:** `rentable` is false, and a launch that names its id is refused with 422 `offer_unknown`. A client treats a null `rentable` as not rentable. The reason is in the launch, which never reads the catalog: a `lium:` id of a market row names no number of cards, so the [first gate of a rented launch](../operations/rented-machines.md#the-gates-of-a-launch) refuses it before the provider is asked, and any other market id is looked for among the own machines, which do not have it. `notRentableReason` is `market_price_only`, but for the Lium rows of an organization that may rent: those are [replaced by what can be rented](../operations/rented-machines.md#what-the-catalog-shows), and where nothing can, the row says `rental_requirements`.
 
 ### Latency
 

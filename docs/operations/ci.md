@@ -197,7 +197,7 @@ change before you push it, install them and run the command CI runs, `mkdocs bui
 
 ## The `agent-rental-image` workflow
 
-`agent-rental-image.yaml` publishes the image of the agent for a machine that is reached over the open internet (`machine-agent/Dockerfile.rental`): Ubuntu 24.04 by digest, the docker engine, the NVIDIA container toolkit and the agent, with the entry script `rental-start.sh`. [TLS mode](own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet) says what the agent does inside it.
+`agent-rental-image.yaml` publishes the image of the agent for a machine that is reached over the open internet (`machine-agent/Dockerfile.rental`): Ubuntu 24.04 by digest, the docker engine, the NVIDIA container toolkit, the agent and an ssh server, with the entry script `rental-start.sh`. [TLS mode](own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet) says what the agent does inside it.
 
 - **Trigger.** `workflow_dispatch` only, which the job refuses off `main`. It has no push trigger on purpose: publishing this image is a decision, not a side effect of a change in `machine-agent/`. `docker/check-copies.sh` fails when a push trigger stands in the file.
 - **Pins.** The Dockerfile names the base by digest, writes every package of its install line as `name=exact-version` and checks the two repository keys by sha256. A step of the workflow, and the same two greps in `docker/check-copies.sh`, fail a package without `=`. A version that leaves its repository makes the build fail loudly; the fix is to bump the line from the repository's own index.
