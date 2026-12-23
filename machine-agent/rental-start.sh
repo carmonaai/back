@@ -19,4 +19,7 @@ done
 docker volume create carmona-hf-cache >/dev/null
 export AGENT_CACHE_DIR=/var/lib/docker/volumes/carmona-hf-cache/_data
 
+# pull the engine image now, while the model downloads; the template allows exactly one
+export AGENT_PULL_AT_START=1
+
 exec /machine-agent

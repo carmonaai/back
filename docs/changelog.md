@@ -7,6 +7,9 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 ## 2026-12-22, mcp-service: the tools of an AI client
 
 `/mcp` now has a service behind it. `mcp-service`, a new module with no database and no secret, speaks the Model Context Protocol in both its eras from one handler, with no protocol library in production, and offers the first two tools, `account_get` and `orgs_list`, both reads. Every tool calls the gateway again with the JWT it was given. It is in the compose stack, Prometheus scrapes it, and `check-mcp.sh` keeps its tools and the gateway's route metadata in step. Page: [MCP](services/mcp.md).
+## 2026-12-22, a start waits for a moving engine image and shows it
+
+`starting_engine` no longer ends 10 minutes after it began while the engine image is still coming in: the 10 minutes count again from the last time the pull was seen moving, at most 40 minutes in all (the new setting `carmona.deployment.pipeline.timeouts.starting-engine-max`). The deployment's answer fills `download` with the image's bytes in that state too, and `stateLimitSeconds` grows with it. A pull that stands still shows its bytes with no speed and its time runs on. A machine needs an agent that says `pull`; with an older one a start behaves as before. Pages: [Deployment](services/deployment.md#a-launch), [the API](api/reference-usage.md#deployments), [configuration](operations/configuration.md) and [run the stack on an own machine](operations/own-machine.md#the-image-pull).
 
 ## 2026-12-22, personal tokens
 
@@ -32,6 +35,9 @@ A machine far from the platform's server starts every answer later, and nothing 
 ## 2026-12-22, the backend looks at its machines by itself
 
 A far machine could show as unavailable although it worked: each read of the offers asked every machine live and gave it one second for a whole new connection. deployment-service now looks at every machine by itself, at the start and every 10 seconds, with 5 seconds for each look, and the offers and presets answer from that memory without asking any machine. A machine is unavailable once it has given no good answer for 60 seconds, so one that goes off can still show as available for that long, and after a restart each shows as unavailable until its first look answers. The connect limit to an agent is now 3 seconds. Pages: [deployment](services/deployment.md#is-a-machine-there), [an own machine](operations/own-machine.md), [the catalog](services/catalog.md), [the API](api/reference-usage.md), [resilience](architecture/resilience.md), [hardening](architecture/hardening.md) and [the product decisions](reference/decisions-product-and-billing.md).
+## 2026-12-22, the agent says how far an image pull is, and a rented machine pulls at start
+
+`GET /v1/engine/{id}` of the machine agent has a new last member, `pull`: the downloaded and total bytes of the engine image, the speed and the seconds since a layer of the image last changed, or null. With `AGENT_PULL_AT_START=1`, which the entry script of the `agent-rental` image sets, the agent pulls its one engine image as soon as it starts, beside the model download, and an engine start waits for that pull instead of making its own. A machine of one's own gets the figures with a new agent image. See [the image pull](operations/own-machine.md#the-image-pull).
 
 ## 2026-12-17, an organization's own deployment runs without its tier's limits
 
