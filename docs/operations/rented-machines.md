@@ -1,6 +1,6 @@
 # Rented machines
 
-This page is for the person who runs the stack and wants it to rent GPU machines from a provider. The service [rents the pod](#what-a-rental-does) of a run, [speaks to the agent on it](#the-agent-of-a-rented-machine), [ends it at its limits](#the-limits-of-a-run) and [deletes it](#releasing-a-machine). The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
+This page is for the person who runs the stack and wants it to rent GPU machines from a provider. The service [rents the pod](#what-a-rental-does) of a run, [speaks to the agent on it](#the-agent-of-a-rented-machine), [ends it at its limits](#the-limits-of-a-run) and [deletes it](#releasing-a-machine). The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`). No reais are needed to call the model of a rented machine: an organization's own model is served at zero credit ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)).
 
 ## What limits the money
 

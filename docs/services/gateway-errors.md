@@ -14,7 +14,7 @@ nothing from the request is echoed, and `e.getMessage()` is never used.
 | 401 | `invalid_request_error` | `invalid_api_key` | `/v1`: missing, malformed, unknown, revoked or expired key | — |
 | 401 | `invalid_request_error` | `invalid_token` | console routes: no token, or a token that does not verify (with `WWW-Authenticate: Bearer`) | — |
 | 401 | `invalid_request_error` | `invalid_token` | `/mcp`: no personal token, or one that is wrong, revoked or expired (with `WWW-Authenticate: Bearer`) | — |
-| 402 | `insufficient_quota` | `insufficient_balance` | the organization's prepaid balance is used up | — |
+| 402 | `insufficient_quota` | `insufficient_balance` | the organization's prepaid balance is used up, on a `/v1` path other than chat and models (there inference-service answers it, for a public model) | — |
 | 403 | `permission_error` | `organization_not_active` | the key is fine, the organization is not | — |
 | 403 | `permission_error` | `forbidden_origin` | a browser `POST` to a cookie endpoint, or any browser call to `/mcp`, from an origin that is not a console origin | — |
 | 403 | `permission_error` | `not_for_personal_tokens` | the scope of a personal token does not allow the call | — |

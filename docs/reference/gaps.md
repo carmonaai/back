@@ -171,7 +171,7 @@ One caveat about the sources. The ranked list the first draft started from is a 
 
 ## 3 · Recorded ceilings that block nothing today
 
-These rows, 22 to 28, 30 to 67, 76 to 89 and 95 to 97, are on [Known gaps: recorded ceilings](gaps-ceilings.md). They are a ceiling, a deferral or a defect that blocks nothing today, and each has its fix and its trigger.
+These rows, 22 to 28, 30 to 43, 45 to 67, 76 to 89 and 95 to 97, are on [Known gaps: recorded ceilings](gaps-ceilings.md). They are a ceiling, a deferral or a defect that blocks nothing today, and each has its fix and its trigger.
 
 ## 4 · Closed rows
 
@@ -184,8 +184,9 @@ The numbers above are ids: a row that closed keeps its number and leaves the lis
 | 11 | Password-reset mail has no per-email throttle | At most 3 unspent reset links per account in one hour; the next request mails nothing and answers the same (`AccountService`, `MAX_RESETS`) |
 | 15 | Three revenue panels have no metric behind them | `UsageGauges` publishes `carmona_usage_seal_lag_seconds`; `BillingGauges` publishes `carmona_billing_debit_lag_seconds` and `carmona_billing_no_credit_organizations` |
 | 20 | The engine gauges refresh once an hour | inference-service scrapes its replicas' `/metrics` every 5 s (`scrape-every`) |
-| 21 | A new organization can call `/v1` until its first debit | A new organization starts with a zero balance, which is out of credit: its first `/v1` call gets a 402 until a grant lifts it (`BillingService.open`) |
+| 21 | A new organization can call `/v1` until its first debit | A new organization starts with a zero balance, which is out of credit: its first call to a public model gets a 402 until a grant lifts it (`BillingService.open`) |
 | 29 | A cancelled stream on the CPU engine is estimated | There is no CPU engine in the code; the engine is vLLM, or the simulator that stands in for it ([ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)) |
+| 44 | An organization with no credit cannot call its own model | At zero credit the gateway lets chat and the model reads through with `credit: none`, and inference-service refuses public models only ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)) |
 
 What else is not built, and what the observability work chose to leave out, is on [What is not built](not-built.md).
 

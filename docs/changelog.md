@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, an organization's own model answers at zero credit
+
+At zero credit, [chat and the model list](services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate) are no longer refused at the gateway: a model the organization registered for itself, on a rented or an own machine, is never charged per token and is served, and inference-service answers the 402 for a public model. Files, batches and every other `/v1` path answer 402 as before. Roll out inference-service first and the gateway after it: the other way round, a public model is served without credit for that moment. This closes row 44 of [Known gaps](reference/gaps.md).
+
 ## 2026-12-23, a rented machine with no request, or taken away, ends its deployment
 
 A serving rented deployment whose engine has processed no token for `rental.idle` (60 minutes by default) is now [stopped](operations/rented-machines.md#the-limits-of-a-run) with the reason `idle_timeout`, and `idleSince` of its `rental` says since when no request came. A pod that the provider takes away while the deployment serves, or while it is checked, now [fails the deployment at once](operations/rented-machines.md#the-agent-of-a-rented-machine) as `machine_taken`, and nothing is rented again by itself. [More time](operations/rented-machines.md#more-time) is now refused for an organization that is not active, and a stop pressed while it is asked wins.

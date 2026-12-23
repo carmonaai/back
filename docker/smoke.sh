@@ -1095,7 +1095,7 @@ code=$(internal -H "id-account: $other" "http://usage:8080/usage/organizations/$
 code=$(internal "http://billing:8081/actuator/reconcile")
 [[ $code == 200 ]] && echo "ok   200  the books are checked on demand (management port, internal)" || { echo "FAIL reconcile got $code"; note_fail; }
 
-# A second organization gets 1 micro-BRL: one chat uses it up, then /v1 answers 402 until a grant.
+# A second organization gets 1 micro-BRL: one chat uses it up, then what costs reais answers 402 until a grant; the model list stays free.
 expect 201 "${A[@]}" "${J[@]}" -X POST "$G/organizations" -d '{"name":"Smoke Tiny"}'
 tiny=$(json id)
 expect 201 "${A[@]}" "${J[@]}" -X POST "$G/organizations/$tiny/api-keys" -d '{"name":"tiny"}'
@@ -1105,15 +1105,18 @@ code=$(grant "$tiny" 1 tiny-start)
 expect 200 "${K3[@]}" "${J[@]}" -X POST "$G/v1/chat/completions" -d "$(chat 'Write two sentences about the sea.' 64)"
 code=""
 for _ in $(seq 60); do
-  code=$(curl -s -o "$BODY" -w '%{http_code}' "${K3[@]}" "$G/v1/models")
+  code=$(curl -s -o "$BODY" -w '%{http_code}' "${K3[@]}" "$G/v1/files/none")
   [[ $code == 402 ]] && break
   sleep 1
 done
-[[ $code == 402 ]] && grep -q '"insufficient_balance"' "$BODY" && echo "ok   402  balance used up, /v1 refused" \
+[[ $code == 402 ]] && grep -q '"insufficient_balance"' "$BODY" && echo "ok   402  balance used up, /v1/files refused" \
   || { echo "FAIL expected 402 after the balance ran out, got $code"; cat "$BODY"; note_fail; }
+expect 402 "${K3[@]}" "${J[@]}" -X POST "$G/v1/chat/completions" -d "$(chat 'Say hi.' 8)"   # a public model: inference-service refuses
+grep -q '"insufficient_balance"' "$BODY" || { echo "FAIL the chat refusal is not insufficient_balance"; cat "$BODY"; note_fail; }
+expect 200 "${K3[@]}" "$G/v1/models"                                 # listing models is free
 code=$(grant "$tiny" 1000000 tiny-topup)
 [[ $code == 200 ]] || { echo "FAIL top-up grant got $code"; note_fail; }
-expect 200 "${K3[@]}" "$G/v1/models"                                 # credit back: allowed at once
+expect 200 "${K3[@]}" "${J[@]}" -X POST "$G/v1/chat/completions" -d "$(chat 'Say hi.' 8)"   # credit back: allowed at once
 
 ## Any model by settings (round AM): the listing tells a client what the model takes, a reasoning level the model does not list is ignored (an SDK
 ## sends the field whether or not the model thinks, so a 400 would break it), and the usage summary has a place for the reasoning tokens. The sizes are

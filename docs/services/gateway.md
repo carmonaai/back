@@ -4,8 +4,8 @@
 
 ## What it is
 
-`gateway-service` is the only service with a published port. It authenticates every caller, decides whether
-the organization may spend money at all, and forwards the request to whichever service owns the path — and
+`gateway-service` is the only service with a published port. It authenticates every caller, reads whether
+the organization has prepaid credit left, and forwards the request to whichever service owns the path — and
 nothing else is reachable from outside the network.
 
 <figure class="cmn-figure">
@@ -67,7 +67,7 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
 5. **Two permit filters guard the route.** `UploadShareFilter` limits how many uploads of one organization may
    be arriving, and `RouteBulkheadFilter` limits the calls the route holds. Both refuse at once and never queue.
 6. **The route's breaker, then `IdentityHeadersFilter`**, which removes every inbound identity header and sets
-   its own: `id-account`, or `id-organization` + `id-api-key` + `tier`; for a personal token `id-account`, `id-personal-token`, `mcp-scope` and `Authorization` with the minted JWT. It also sets `gateway-held-ms`, the whole
+   its own: `id-account`, or `id-organization` + `id-api-key` + `tier` (and [`credit: none`](#the-credit-gate-and-the-brake-that-does-not-gate) where it applies); for a personal token `id-account`, `id-personal-token`, `mcp-scope` and `Authorization` with the minted JWT. It also sets `gateway-held-ms`, the whole
    milliseconds since `AccessLogFilter` accepted the request.
 7. **The call is placed**, with the route's `response-timeout`.
 
@@ -186,11 +186,19 @@ mailed links, changing an e-mail address, creating a personal token, the model c
 
 ## The credit gate, and the brake that does not gate
 
-After the key resolves, the manager checks `no_credit:{organization}`, the flag billing-service writes when
-`balance + credit_limit ≤ 0`. Its presence turns the request into **402** with OpenAI's `insufficient_quota`
-type and the code `insufficient_balance` — 402 rather than OpenAI's 429 because SDKs retry 429s and retrying
-cannot add credit. The check fails closed: a Valkey outage here is a 503, never a free request.
-[Billing](billing.md) owns the flag.
+After the key resolves, the manager reads `no_credit:{organization}`, the flag billing-service writes when
+`balance + credit_limit ≤ 0`. Credit is asked only where reais are spent, so what the flag does depends on the path:
+
+- On `/v1/chat/completions`, `/v1/models` and `/v1/models/**`, the paths of the inference route, the gateway lets the
+  request through and adds the internal header `credit: none`. Only inference-service knows the model: it refuses a
+  public model with 402 and serves a model the organization registered for itself, which is never charged per token
+  ([Admission](../requests/admission.md)). Listing and reading models is free.
+- On every other `/v1` path, files and batches among them, the gateway itself answers **402** with OpenAI's
+  `insufficient_quota` type and the code `insufficient_balance`. The paths it lets through are an allow list, so a
+  new path is refused too.
+
+The status is 402 rather than OpenAI's 429 because SDKs retry 429s and retrying cannot add credit. The check fails
+closed: a Valkey outage here is a 503 on every `/v1` path, never a free request. [Billing](billing.md) owns the flag.
 
 `RateLimitFilter` does the opposite and fails **open**. It is flood protection, and turning a Valkey blip into a
 total outage would be a worse bug than the flood it prevents. It is also not the quota: the quota is the tier's
@@ -308,7 +316,7 @@ Nimbus and fetched through a pool of its own, 2 connections, with a 1 s connect 
 an API key is resolved from a 60 s Valkey cache.
 
 **Strip, then set.** `IdentityHeadersFilter` removes `id-account`, `id-organization`, `id-api-key`, `tier`,
-`batch-line`, `x-internal-token`, `gateway-held-ms`, `cookie`, every `x-forwarded-*`, `forwarded`, `traceparent`,
+`credit`, `batch-line`, `x-internal-token`, `gateway-held-ms`, `cookie`, every `x-forwarded-*`, `forwarded`, `traceparent`,
 `tracestate`, `baggage`, `id-personal-token`, `mcp-scope` and `connection` from the inbound request before adding its
 own (`Connection` because the gateway drops every header a client names in it, after the filter has set its own). Services trust these headers and
 nothing else, so an inbound copy would be a complete authentication bypass. `Cookie` is removed too, except on the
