@@ -4,7 +4,7 @@
 
 This page is the third section of [Known gaps](gaps.md). The ranking and the other sections are there. A row keeps its number when it closes, so a link to a row stays true.
 
-## Rows 22 to 28, 30 to 67 and 76 to 88
+## Rows 22 to 28, 30 to 67, 76 to 89 and 98
 
 | # | The gap | Kind | The concrete fix |
 |---|---|---|---|
@@ -67,3 +67,4 @@ This page is the third section of [Known gaps](gaps.md). The ranking and the oth
 | 87 | **The sweep of the provider account deletes at most five pods in one pass.** It runs every minute, so a large number of stray pods takes several minutes to clear, and each is billed until then ([rented machines](../operations/rented-machines.md#the-sweep)) | accepted risk | Raise the number if a sweep is ever seen to fall behind |
 | 88 | **A certificate pin, once found, is kept as long as the process runs.** With a second instance of deployment-service, an address that the provider gives again to a later pod keeps the old pin on an instance that had it and did not make that rent: its calls to the machine fail closed, never trusting another certificate, until it restarts ([rented machines](../operations/rented-machines.md)) | deliberate deferral | In a `PinBook` that has a loader, forget a pin after a while, loaded or learned, as a miss is forgotten; both copies of the class. Due with a second instance of deployment-service |
 | 89 | **The catalog can call a rented row rentable for a gated model.** Before any token check its fit is `cannot_tell` with `needs_access`, and after a [check with a token](../services/catalog.md#check-with-a-token) it is a real one: both times a rented row can say `rentable`, while a launch on it is refused with `rental_token_refused` ([the gates](../operations/rented-machines.md#the-gates-of-a-launch)) | deliberate deferral | A reason word of its own on a rented row of a gated model, and the page's text for it |
+| 98 | **Once, in CI, a request to the gateway got no answer within 10 s, and the cause is not known.** About 13,000 further tries did not repeat it. The [gateway](../services/gateway.md) has no time limit for a connection on which it has read no request head (`GatewayApplication`: its two server limits start with the head), while a request it has read and passed on ends in a 504 `upstream_timeout` after the route's `response-timeout` when the service does not answer | defect, cause not known | `McpIT` logs `reactor.netty.http` at DEBUG. At the next failure: no `Increasing pending responses count` for the request means the gateway never read it, that line without `Decreasing pending responses` means the gateway holds it, and both mean it was answered and the client lost it |

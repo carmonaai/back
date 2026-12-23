@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, a rented offer lists only the smaller versions its launch would take
+
+For a [rented](operations/rented-machines.md) offer, [the smaller versions](services/catalog.md#smaller-versions) now leave out what a launch on it would refuse: a gated version, a GGUF version on more than one GPU and a version that the disk does not hold.
+
 ## 2026-12-23, rented machines can be offered, rented, reached and given back
 
 The code can now offer a machine of the rental provider, rent it for a launch, reach its agent over TLS pinned to the certificate that agent proved, and delete it. It is off by default, since nobody may rent, and **it has never run against the real provider**. A list of the provider that cannot be read no longer ends a start as `offer_gone`, a failed read of it is kept for 30 seconds for the offers, and the smaller versions of a model take a rented offer from an organization that may rent. What a rental does not do yet is in [Not built](reference/not-built.md). Pages: [rented machines](operations/rented-machines.md), [catalog](services/catalog.md#smaller-versions), [deployment](services/deployment.md), [money](data/money.md), [resilience](architecture/resilience.md) and [recorded ceilings](reference/gaps-ceilings.md).
