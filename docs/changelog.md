@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, a rent that was never asked costs nothing
+
+A rented run for which [no rent call was ever sent](operations/rented-machines.md#releasing-a-machine), as when the provider refuses the template, is now closed at no cost at once, instead of being counted until a pod could no longer appear. A machine given back as [too slow](operations/rented-machines.md#the-limits-of-a-run) leaves its measured speed in the log, and [Lium's price list](services/catalog.md#freshness-and-limits) is now kept 5 minutes instead of 30.
+
 ## 2026-12-23, the money of a rented deployment is its whole cost and a true ceiling
 
 In a deployment's [`rental`](api/reference-usage.md#deployments), `costSoFarMicroUsd` now adds all its runs, and `maxCostMicroUsd`, there and [in the catalog](services/catalog.md#machines), holds the [grace after the time limit](operations/rented-machines.md#the-platforms-own-total), so a run that ends at its limit no longer costs more than the maximum shown.
