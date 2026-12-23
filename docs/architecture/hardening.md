@@ -76,7 +76,8 @@ never reaches.</figcaption>
 3. **A token is an RS256 JWT, verified at the gateway** against a cached JWKS, with no per-request call to
    auth-service and no shared secret that could sign one.
 4. **Every service-to-service call has a timeout, a breaker and a bulkhead**, so a slow peer is refused, not
-   queued. The engine call has a timeout, a bounded pool and the replica gate instead.
+   queued. The engine call has a timeout, a bounded pool and the replica gate instead,
+   and the calls of mcp-service to the gateway have their timeouts and no breaker or bulkhead.
 5. **A collection is paged with a maximum**: `page`/`size`, default 20, ceiling 100 in each service that pages a list.
 6. **Actuator and Prometheus answer on port 8081**, unpublished by any container and unrouted by the gateway.
 
@@ -152,6 +153,7 @@ Feign clients carry explicit timeouts, per dependency, in the service that owns 
 | `inference-service` | engine (WebClient) | 1000 ms | 30 s to the first event (a per-model prefill allowance is optional), 30 s between events, 600 s for a non-streamed answer; a stream has no total cap |
 | `inference-service` | `model-service` (WebClient), the list of registered models | 1000 ms | 5 s a page, 30 s a whole read, 2 s for the first read at start |
 | `inference-service` | Valkey | 1000 ms | 500 ms a command |
+| `mcp-service` | the gateway (JDK client), every call of a tool | 2000 ms | 30 s; no redirect, no retry, an answer cut at 8 MiB |
 
 ```yaml
 resilience4j:
@@ -173,7 +175,8 @@ to repeat: [IdempotentRetryer.java](https://github.com/carmonaai/back/blob/main/
 retries **GETs only**, three attempts in total, backoff with full jitter. The gateway adds a breaker and a
 bulkhead per `/v1` route — [resilience](resilience.md) has the numbers and the routes that have neither.
 inference-service has no Resilience4j at all: its outbound calls rely on the timeouts above, a bounded
-connection pool and the replica gate.
+connection pool and the replica gate. mcp-service has none either: its calls to the gateway rely on the timeouts above,
+and the gateway's route `mcp` holds at most 64 calls of `/mcp` at once.
 
 ## 5 · Collections are paged, with a maximum (override 4)
 

@@ -31,10 +31,12 @@ One Git repository per module, so `back` holds 18 git submodules under `api/` (`
 | `api/deployment` + `api/deployment-service` | library + service | an organization's own deployments of a model |
 | `api/inference-service` | service | the OpenAI-compatible surface and the engines |
 | `api/batch-service` | service | Files and Batch API |
+| `api/mcp-service` | service | the MCP endpoint, `POST /mcp`: the tools an AI client calls |
 
 A **library** holds a module's `XController` Feign interface and its `In`/`Out` records — the contract that
 the service implements and other services call. A **service** is a Spring Boot application with its own
-Postgres schema. `gateway-service`, `inference-service` and `batch-service` have no library: no Java caller needs them.
+Postgres schema (`gateway-service`, `inference-service` and `mcp-service` have none). `gateway-service`, `inference-service`,
+`batch-service` and `mcp-service` have no library: no Java caller needs them.
 
 Also in `back`: `docker/` (compose files, `smoke.sh`, `bench.sh`, `batch-bench.sh`, `revenue-check.sh`),
 `.github/workflows/`, the aggregator `pom.xml`, and `.claude/skills/` (working notes for the people and agents

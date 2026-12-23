@@ -142,7 +142,11 @@ A message the protocol cannot accept is a JSON-RPC error:
 | 200 | -32602 | unknown tool, or `arguments` is not an object |
 
 A tool call that did not work is a result with `isError: true` whose JSON is `{code, status, detail, retryable}`, with
-`retryAfterSeconds` when the refusal named it. `retryable` is true for a 429, 502, 503 or 504 and for `release_pending`.
+`retryAfterSeconds` when the refusal named it. `retryable` is true for a 429, 502, 503 or 504 and for `release_pending`,
+with one exception: `outcome_unknown` is a 504 with `retryable: false`. Only a tool that writes gives it (every `manage`
+tool that changes something, and the six `spend` tools): a write got no answer, a 502, a 504, a 503 that is not the
+service's own, or an answer that could not be read. Read the state before calling again. A `deployment_launch` is safe to
+send again with the same arguments, and its `detail` says so.
 
 | `code` | `status` | When |
 |---|---|---|
@@ -160,7 +164,7 @@ A tool call that did not work is a result with `isError: true` whose JSON is `{c
 | `upstream_timeout` | 504 | a write would have started more than 25 seconds into the call: nothing was sent |
 | `reconnect` | 401 | the inner call was answered 401 |
 | `no_credit` | the inner call's | the organization has no credit |
-| `service_unavailable` | 503 | a read got no answer |
+| `service_unavailable` | 503, or the inner call's | a read got no answer; or a refusal that names no `code` and is not a 400, 401, 403, 404, 409 or 429 |
 | `outcome_unknown` | 504 | a write got no answer, or one, such as a 502 or a 504, that does not say whether it happened |
 | `internal_error` | 500 | anything else that went wrong in the service |
 | any other | the inner call's | the refusal of the gateway or of a service, with its `code` and its detail cut at 500 characters |
