@@ -71,6 +71,7 @@ breaks '"gateway-held-ms" is in' 's/^package .*/&\nclass Reader { static final S
 breaks '[a-z0-9][a-z0-9._-]{0,62}/' 's/{0,63}/{0,64}/' "api/inference-service/$J/inference/ModelRoster.java"
 breaks '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} is in' 's/-\[0-9a-f\]{12}/-[0-9a-f]{13}/' "api/inference-service/$J/inference/ModelRoster.java"
 breaks '"org-" is in' 's/"org-"/"org_"/' "api/billing/$J/billing/Price.java"
+breaks '"org-" is in' 's/"org-"/"org_"/' "api/mcp-service/$J/mcp/SpendTools.java"
 breaks "'org-' is in" "s/'org-'/'org_'/g" "api/model-service/src/main/resources/db/migration/V2026.11.12.001__create_tables.sql"
 
 # 5. The refusal codes: a word that leaves one list, and a word that changes in the other.

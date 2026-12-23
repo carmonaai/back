@@ -80,7 +80,7 @@ spelled only '"gateway-held-ms"' $GW/IdentityHeadersFilter.java $INF/ChatHandler
 shape='[a-z0-9][a-z0-9._-]{0,62}/[a-z0-9][a-z0-9._-]{0,63}'
 spelled only "$shape" api/model-service/$J/model/ModelId.java api/model-service/src/main/resources/db/migration/V2026.11.12.001__create_tables.sql $INF/ModelRoster.java
 spelled only '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' api/model-service/$J/model/ModelId.java $INF/ModelRoster.java
-spelled only '"org-"' api/billing/$J/billing/Price.java api/deployment-service/$J/deployment/Deployment.java api/model-service/$J/model/ModelId.java $INF/InferenceProperties.java api/usage-service/$J/usage/UsageService.java
+spelled only '"org-"' api/billing/$J/billing/Price.java api/deployment-service/$J/deployment/Deployment.java api/model-service/$J/model/ModelId.java $INF/InferenceProperties.java api/mcp-service/$J/mcp/SpendTools.java api/usage-service/$J/usage/UsageService.java
 spelled has "'org-'" api/model-service/src/main/resources/db/migration/V2026.11.12.001__create_tables.sql
 
 # 5. The refusal codes: inference-service leaves a refusal record for these codes and usage-service stores a record only when its code is one of its own list, so a
