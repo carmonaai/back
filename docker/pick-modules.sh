@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # pick-modules.sh <base> <head>: which modules a change can affect, as JSON for the job matrix of check.yaml:
 #   {"include":[{"name":"billing-service","args":"verify -pl api/billing-service -am"}],"agent":false}
-# Run inside a checkout of <head> with the modules fetched: the module poms and the test classes are read from the files.
+# A moved module selects itself and every module whose pom.xml names it; deployment-service and inference-service are one job for the
+# unit tests and three for the integration test classes. Run inside a checkout of <head> with the modules fetched: the poms and the
+# test classes are read from the files. Cases: docker/pick-modules-test.sh.
 set -euo pipefail
 export LC_ALL=C
 [ $# = 2 ] || { echo "usage: pick-modules.sh <base> <head>" >&2; exit 2; }
@@ -43,8 +45,33 @@ while [ $grew = 1 ]; do
 done
 
 entries=()
+entry() { entries+=("{\"name\":\"$1\",\"args\":\"$2\"}"); }
 for m in $mods; do
   [[ $sel == *" $m "* ]] || continue
-  entries+=("{\"name\":\"$m\",\"args\":\"verify -pl api/$m -am\"}")
+  case $m in
+    deployment-service|inference-service) ;;     # too slow for one job: split
+    *) entry "$m" "verify -pl api/$m -am"; continue ;;
+  esac
+  entry "$m unit" "test -pl api/$m -am"
+  # the integration test classes, dealt out to three jobs. Read from the files (the names failsafe takes), so a new class cannot
+  # be forgotten; an abstract class is a base and not a test.
+  classes=()
+  while IFS= read -r f; do
+    c=${f##*/}
+    grep -q -E "abstract +class +${c%.java}([^A-Za-z0-9_]|$)" "$f" && continue
+    c=${f#api/$m/src/test/java/}; c=${c%.java}
+    classes+=("${c//\//.}")
+  done < <(find "api/$m/src/test/java" \( -name '*IT.java' -o -name 'IT*.java' -o -name '*ITCase.java' \) | sort)
+  shard=("" "" ""); i=0
+  for c in "${classes[@]}"; do
+    shard[i % 3]+="${shard[i % 3]:+,}$c"
+    i=$((i + 1))
+  done
+  [ "$(printf '%s\n' "${classes[@]}" | sort)" = "$(printf '%s\n' "${shard[0]}" "${shard[1]}" "${shard[2]}" | tr , '\n' | grep . | sort)" ] ||
+    { echo "$m: the jobs do not hold every integration test class exactly once" >&2; exit 1; }
+  for n in 0 1 2; do
+    [ -z "${shard[n]}" ] && continue            # an empty -Dit.test would run every class
+    entry "$m it $((n + 1))" "verify -pl api/$m -am -Dtest=NoUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=${shard[n]} -Dfailsafe.failIfNoSpecifiedTests=false"
+  done
 done
 ( IFS=,; printf '{"include":[%s],"agent":%s}\n' "${entries[*]:-}" "$agent" )
