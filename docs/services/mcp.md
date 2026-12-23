@@ -189,5 +189,6 @@ error code) and `duration_ms`. Never an argument or a result. The counter `carmo
 
 ## Where to look
 
+- [Connect an AI client](../api/mcp.md): the steps from the client's side.
 - [McpController.java](https://github.com/carmonaai/back/blob/main/api/mcp-service/src/main/java/ai/carmona/mcp/McpController.java): the door and both eras.
 - [check-mcp.sh](https://github.com/carmonaai/back/blob/main/docker/check-mcp.sh): tools against the gateway's routes.
