@@ -207,6 +207,7 @@ nav:
       - CI and shipping: operations/ci.md
       - Operate the Batch API: operations/batch-api.md
       - Run on an own machine: operations/own-machine.md
+      - Rented machines: operations/rented-machines.md
       - Working notes: operations/knowledge-base.md
   - Reference:
       - reference/index.md

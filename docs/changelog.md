@@ -7,6 +7,9 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 ## 2026-12-23, a model that was just registered answers its first chat
 
 inference-service reads the list of registered models every 5 s, so a chat sent right after a model was registered could get 404 `model_not_found`. A chat request for a model name it does not know now waits for the end of the first read that starts after it, 2.5 s at most, and looks the name up once more. That read is brought forward to no sooner than 1 s after the one before, so at most one a second for all names together, and none while the reads are failing. Page: [Registered models](services/inference-registered-models.md#a-name-that-is-not-in-the-list).
+## 2026-12-23, rented machines: the cost record, the settings and the gates of a launch
+
+The ground for renting GPU machines from a provider is laid, and **no code path rents a machine yet**. Each run that rents is to be written to `deployments.rental_run` before the provider is called, and its cost counts against `carmona.deployment.rental.budget-micro-usd`, which is 0 by default; a run whose machine is not yet deleted goes on counting. Nobody may rent by default. A launch on a rented offer now passes its gates before any row exists: who may rent, no Hugging Face token and no gated model, what the machine can hold, and the budget, with the new refusals `rental_token_refused`, `rental_requirements` and `rental_budget_short`. Six new reasons of a deployment are reserved for what will end a rented run. Pages: [rented machines](operations/rented-machines.md), [configuration](operations/configuration.md#deployment-service), [the API](api/reference-usage.md#errors-of-the-deployment-calls), [deployment](services/deployment.md) and [recorded ceilings](reference/gaps-ceilings.md).
 
 ## 2026-12-22, mcp-service: the read, manage and spend tools
 
