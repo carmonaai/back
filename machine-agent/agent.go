@@ -240,8 +240,9 @@ func containerName(id string) string { return "carmona-engine-" + id }
 // Everything else is the container (found by its label), so a restart of the agent loses only a running pull.
 type record struct {
 	id, body string
-	phase    string // PULLING, STARTING or FAILED
-	err      string // the FAILED code
+	phase    string   // PULLING, STARTING or FAILED
+	err      string   // the FAILED code
+	why      []string // FAILED: what the failed call said, as lines, without the secrets; the log of the answer
 	stopping bool
 	cancel   context.CancelFunc
 	done     chan struct{} // closed when the goroutine of run has returned
@@ -290,12 +291,13 @@ type engine struct {
 	id, body, phase, errCode string
 	exit                     *int
 	container                bool
-	download                 bool // a download holds the slot: no container, no log
+	download                 bool     // a download holds the slot: no container, no log
+	log                      []string // a record's why
 }
 
 func (a *Agent) engine(ctx context.Context) (*engine, error) {
 	if r := a.rec; r != nil {
-		e := &engine{id: r.id, body: r.body, phase: r.phase, errCode: r.err}
+		e := &engine{id: r.id, body: r.body, phase: r.phase, errCode: r.err, log: r.why}
 		if r.stopping {
 			e.phase = phaseStopping
 		}
@@ -472,6 +474,10 @@ func (a *Agent) unavailable(w http.ResponseWriter, route string, err error) {
 	reply(w, 503, refusal{code: "docker_unavailable"})
 }
 
+// hfShape is a Hugging Face token wherever it stands. The agent keeps no token past its download, so it can only be known by its shape.
+var hfShape = regexp.MustCompile(`hf_[A-Za-z0-9]{20,}`)
+
+// redact is the text of err with the secrets taken out (the ones given, the agent's key, a Hugging Face token) and then cut to its end.
 func (a *Agent) redact(err error, secrets ...string) string {
 	s := err.Error()
 	for _, k := range append(secrets, a.key) {
@@ -479,7 +485,19 @@ func (a *Agent) redact(err error, secrets ...string) string {
 			s = strings.ReplaceAll(s, k, "***")
 		}
 	}
-	return s
+	return endOf(hfShape.ReplaceAllString(s, "***"))
+}
+
+// causes cuts a redacted error text into lines where the runtime joins its words, with ": ". The service keeps only the last 5 lines, 80 characters of
+// each, so one long line would show the runtime's boilerplate and not the cause.
+func causes(text string) []string {
+	var lines []string
+	for _, part := range strings.Split(strings.ReplaceAll(text, "\n", ": "), ": ") {
+		if strings.TrimSpace(part) != "" {
+			lines = append(lines, part)
+		}
+	}
+	return lines
 }
 
 func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
@@ -522,7 +540,7 @@ func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 		reply(w, 404, refusal{code: "unknown_engine"})
 		return
 	}
-	lines := []string{}
+	lines := append([]string{}, e.log...)
 	if e.container {
 		if lines, err = a.docker.Logs(r.Context(), containerName(id), logTail); err != nil {
 			a.unavailable(w, "GET /v1/engine", err)
@@ -807,9 +825,16 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 		if ctx.Err() != nil { // cancelled: the DELETE owns the end
 			return
 		}
-		a.log.Printf("engine %s: %s: %s", r.id, step, a.redact(err, req.Env[kinds[kind].keyEnv]))
+		key := req.Env[kinds[kind].keyEnv] // the one value the request's environment can hold (validate)
+		a.log.Printf("engine %s: %s: %s", r.id, step, a.redact(err, key))
+		// The record keeps Docker's own words: "docker: 500" says nothing to a customer, and a refusal with no words has no line.
+		var ae *apiError
+		if errors.As(err, &ae) {
+			err = errors.New(ae.msg)
+		}
+		why := causes(a.redact(err, key))
 		a.mu.Lock()
-		r.phase, r.err = phaseFailed, code
+		r.phase, r.err, r.why = phaseFailed, code, why
 		a.mu.Unlock()
 	}
 	if err := a.pullImage(ctx, req.Image); err != nil {
