@@ -37,7 +37,7 @@ To an organization in `rental.organizations`, the [catalog](../services/catalog.
 A rented machine is offered as `lium:<executor id>:<cards>`, with 1, 2, 4 or 8 cards, when the provider's list shows a machine that passes [the rules](#what-can-be-offered). These are the gates a launch on it has to pass, in this order, each before anything is written:
 
 1. **Who may rent.** The organization is in `rental.organizations` and the id names a number of cards. Otherwise `offer_unknown`, and the provider is not asked.
-2. **The offer.** `offer_unknown` when the provider has none, `offer_unavailable` when a deployment of ours already holds that machine.
+2. **The offer.** `offer_unknown` when the provider has none or its list cannot be read, `offer_unavailable` when a deployment of ours already holds that machine.
 3. **No token.** No Hugging Face token and no gated model, because the host of a rented machine can read what is on it: `rental_token_refused`.
 4. **The model on the machine.** More than one card takes vLLM (`basalt` and `llamacpp` take one), and the disk has to hold the model's weights: `rental_requirements`.
 5. **The money.** The platform's total, plus this price for the time limit and the grace, is at most the budget (exactly the budget passes): `rental_budget_short`.
@@ -48,7 +48,7 @@ A launch on a machine of your own goes through the second gate only, beside the 
 
 ## What can be offered
 
-The list of machines is read from the provider and kept for 30 seconds. A number of cards of one machine is offered only when `rental.organizations` is not empty, the key was read and all of this holds:
+The list of machines is read from the provider and kept for 30 seconds. When a read for an offer fails, that is kept as long, as a list with no machine in it, so a provider that is down is asked once in that time and not once for each row; a rent asks the provider every time. A number of cards of one machine is offered only when `rental.organizations` is not empty, the key was read and all of this holds:
 
 - that many cards are free, and the machine rents as few as that;
 - the card is in the platform's table of GPUs and has at least 16 GB;
@@ -64,14 +64,14 @@ A model fits the disk of an offer when that share of free disk is at least twice
 
 The rent is one step of the start, safe to repeat: every time it looks at what the provider already has before it creates anything.
 
-1. While the run has no row yet, the offer is read again, fresh. If the machine is no longer offered the deployment fails `offer_gone`, and if its price is more than one cent an hour above the one the launch showed, `price_changed`.
+1. While the run has no row yet, the rent reads the provider's list, fresh. Before that the pipeline reads no list: it takes the machine, the number of cards and the price from the machine row the launch wrote, so a list that cannot be read is never taken for a machine that is gone. If the machine is no longer offered the deployment fails `offer_gone`, and if its price is more than one cent an hour above the one the launch showed, `price_changed`. If the list cannot be read, nothing is written and the step comes again.
 2. The [row of the run](#the-platforms-own-total) is written, which counts the money before anything is asked of the provider. A total that no longer fits the budget fails the deployment `budget_short`.
 3. The pod is looked for by its name, `cm-<deployment id>-<run>`. A pod that is there is taken over, and nothing more is rented: steps 4 and 5 are left out.
 4. A template of the same name is made, or the one that is there is used: the agent image of `rental.agent-image` pinned by its digest, the ports 22, 7870 and 7871, the start script, and the settings of the agent, with a key made for this run alone.
 5. The pod is rented with an idempotency key of the run, so that a repeat never rents a second one, and its id is stored at once.
 6. The provider is told when to remove the pod (the time limit and the grace), and the template, which holds the agent's key, is deleted.
 
-A rent the provider refuses, with no pod of the name listed, closes the run at no cost and deletes the template, and the deployment fails `budget_short` (the budget or balance at the provider), `price_changed` or `offer_gone`. Anything else (no answer, a timeout, a 429 or a server error, a list that cannot be read, or a refusal while the pod is listed) leaves the run open, and the step comes again until the start runs out of time (`machine_unreachable`).
+A rent the provider refuses, with no pod of the name listed, closes the run at no cost and deletes the template, and the deployment fails `budget_short` (the budget or balance at the provider), `price_changed` or `offer_gone`. Anything else (no answer, a timeout, a 429 or a server error, a list that cannot be read, or a refusal while the pod is listed) ends nothing: the step comes again, on the open run when its row was written, until `requested` runs out of time (`machine_unreachable`).
 
 ## The agent of a rented machine
 
@@ -96,7 +96,7 @@ When the first call finds a pod that is not `RUNNING`, and later whenever the ag
 | no pod of that id | tried again | `machine_taken` |
 | the pod cannot be read | tried again | tried again |
 
-A reason in the table ends a start. A pod that the platform itself deletes is not read as taken: once its delete was answered, `DELETING` is tried again, and after the agent was reached so is every other row. Tries end with the time of the state (`renting_timeout`, `download_timeout` and the others of [a launch](../services/deployment.md#a-launch)). A deployment that already serves is judged by the watch, as on a machine of your own.
+A reason in the table ends a start in a state that calls the agent. `checking` asks only the engine, so a pod taken then ends the deployment with the reason of the failed check (`check_health` or another `check_*`), and a pod that is not there before its agent was first reached is tried again until `renting_timeout`. A pod that the platform itself deletes is not read as taken: once its delete was answered, `DELETING` is tried again, and after the agent was reached so is every other row. Tries end with the time of the state (`renting_timeout`, `download_timeout` and the others of [a launch](../services/deployment.md#a-launch)). A deployment that already serves is judged by the watch, as on a machine of your own.
 
 ## Releasing a machine
 
