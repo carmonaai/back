@@ -2,16 +2,16 @@
 
 ## What it is
 
-Seven of the seventeen modules under `api/` are libraries: `auth`, `account`, `organization`, `model`, `deployment`, `usage` and
+Seven of the eighteen modules under `api/` are libraries: `auth`, `account`, `organization`, `model`, `deployment`, `usage` and
 `billing`. Each one holds an `XController` Feign interface (`api/deployment` holds two) and the `In`/`Out` records that cross the
 wire, so that a caller and the service implementing it compile against one definition of the contract.
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
-<svg viewBox="0 0 760 346" role="img" aria-labelledby="lib-title" aria-describedby="lib-desc"
+<svg viewBox="0 0 760 378" role="img" aria-labelledby="lib-title" aria-describedby="lib-desc"
      xmlns="http://www.w3.org/2000/svg">
   <title id="lib-title">The seven contract libraries and every service that depends on them</title>
-  <desc id="lib-desc">Seven libraries on the left, ten services on the right, with one line per dependency
+  <desc id="lib-desc">Seven libraries on the left, eleven services on the right, with one line per dependency
   and no line running back from a service to a library it does not use. The only library-to-library
   dependency is the auth contract using the account contract. Deployment-service and organization-service each
   use more than their own library.</desc>
@@ -62,6 +62,7 @@ wire, so that a caller and the service implementing it compile against one defin
   <g class="cmn-node cmn-node--flow" id="lib-batch-service" aria-labelledby="lib-batch-service-label"><rect x="540" y="248" width="170" height="28" rx="10"/><text id="lib-batch-service-label" x="625" y="262">batch-service</text></g>
   <g class="cmn-node cmn-node--flow" id="lib-model-service" aria-labelledby="lib-model-service-label"><rect x="540" y="280" width="170" height="28" rx="10"/><text id="lib-model-service-label" x="625" y="294">model-service</text></g>
   <g class="cmn-node cmn-node--flow" id="lib-deployment-service" aria-labelledby="lib-deployment-service-label"><rect x="540" y="312" width="170" height="28" rx="10"/><text id="lib-deployment-service-label" x="625" y="326">deployment-service</text></g>
+  <g class="cmn-node cmn-node--soft" id="lib-mcp" aria-labelledby="lib-mcp-label"><rect x="540" y="344" width="170" height="28" rx="10"/><text id="lib-mcp-label" x="625" y="358">mcp-service</text></g>
   <!-- One packet per library, on the edge to the service that implements it. -->
   <circle class="cmn-packet cmn-travel" r="4.5" style="offset-path: path('M380 76 H390 V98 H540'); --cmn-travel: 1.2s; --cmn-delay: 0s;"></circle>
   <circle class="cmn-packet cmn-travel" r="4.5" style="offset-path: path('M380 108 H410 V134 H540'); --cmn-travel: 1.2s; --cmn-delay: 0.3s;"></circle>
@@ -97,7 +98,7 @@ the one short edge on the left is the only place where a library uses another li
    billing's prices to explain a charge, and billing-service reads usage's sealed windows to make one.
    deployment-service also compiles against `api/billing`, to debit the machine time of a run and to read
    whether an organization is out of credit before a launch.
-5. **`gateway-service` and `inference-service` have no line at all.** Neither has a library, because no Java
+5. **`gateway-service`, `inference-service` and `mcp-service` have no line at all.** None has a library, because no Java
    caller needs its types.
 6. **Each packet travels the line from a library to the service that implements it** — `api/auth` to
    auth-service, `api/organization` to organization-service, and so on for the other five.
@@ -179,7 +180,7 @@ The wire details that Feign makes awkward are decided once, here, rather than in
   query string with no `@DateTimeFormat` at all, because its formatter fails on an `Instant`, which has no
   zone.
 
-## The two services with no library
+## The services with no library
 
 `inference-service` and `batch-service` have none, and the reason is the same for both: **no Java caller needs
 their types.**
@@ -190,6 +191,7 @@ their types.**
 - **batch-service** uses the JDK's `java.net.http.HttpClient`, not Feign: `BatchWorker` posts the line's body
   to `carmona.batch.inference-url` + `/v1/chat/completions` with the `batch-line` header the gateway would
   otherwise strip. A shared interface would only get in the way of passing a body through untouched.
+- **mcp-service** calls the gateway over plain HTTP and passes the JSON on, and no Java code calls it.
 - **gateway-service** is in the same position from the other side. It calls auth-service's internal
   `GET /api-keys/{hash}` over plain HTTP, with its own `WebClient`, because a gateway filter
   has nothing to gain from a typed client.
@@ -209,7 +211,7 @@ update the submodule pointer in `back`, then rebuild the implementing service an
 either compiles or does not.
 
 That last step is where the arrangement pays for itself. CI runs `mvn -B verify` at the root, and the
-aggregator `pom.xml` lists all seventeen modules so the reactor builds them in dependency order: `api/account`
+aggregator `pom.xml` lists all eighteen modules so the reactor builds them in dependency order: `api/account`
 before `api/auth`, `api/organization` before the seven services that call it. A contract change that breaks a
 caller fails the build rather than a request.
 
@@ -240,7 +242,7 @@ tests `ApiKeysTest` and `ApiKeyFormatTest` pin the behaviour.
 - **The key format is duplicated between `ApiKeys` and `ApiKeyFormat`.** Moving it into an eighth library would
   remove the duplication and give the gateway a dependency on a module whose only other purpose is to be
   implemented by a service it must not call synchronously.
-- **The libraries are unversioned and built from one reactor.** Seventeen modules in one build means a contract
+- **The libraries are unversioned and built from one reactor.** Eighteen modules in one build means a contract
   change rebuilds everything, which is safe and slow. Publishing them as versioned artifacts would make the
   upgrade explicit per consumer, at the cost of tracking which service is on which version.
 - **`url` placeholders are per-service configuration.** A service registry or discovery would replace them, and
@@ -254,4 +256,4 @@ tests `ApiKeysTest` and `ApiKeyFormatTest` pin the behaviour.
 - [OrganizationController.java](https://github.com/carmonaai/back/blob/main/api/organization/src/main/java/ai/carmona/organization/OrganizationController.java) — the seven-consumer contract, in full.
 - [Price.java](https://github.com/carmonaai/back/blob/main/api/billing/src/main/java/ai/carmona/billing/Price.java) — the one type both sides of the money compute with.
 - [organization/pom.xml](https://github.com/carmonaai/back/blob/main/api/organization/pom.xml) — everything a library module is allowed to depend on.
-- [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml) — the seventeen modules the reactor builds in order.
+- [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml) — the eighteen modules the reactor builds in order.

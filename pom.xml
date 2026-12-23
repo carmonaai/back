@@ -26,6 +26,7 @@
 		<module>api/billing-service</module>
 		<module>api/batch-service</module>
 		<module>api/gateway-service</module>
+		<module>api/mcp-service</module>
 	</modules>
 
 </project>

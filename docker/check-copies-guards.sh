@@ -71,6 +71,7 @@ breaks '"gateway-held-ms" is in' 's/^package .*/&\nclass Reader { static final S
 breaks '[a-z0-9][a-z0-9._-]{0,62}/' 's/{0,63}/{0,64}/' "api/inference-service/$J/inference/ModelRoster.java"
 breaks '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} is in' 's/-\[0-9a-f\]{12}/-[0-9a-f]{13}/' "api/inference-service/$J/inference/ModelRoster.java"
 breaks '"org-" is in' 's/"org-"/"org_"/' "api/billing/$J/billing/Price.java"
+breaks '"org-" is in' 's/"org-"/"org_"/' "api/mcp-service/$J/mcp/SpendTools.java"
 breaks "'org-' is in" "s/'org-'/'org_'/g" "api/model-service/src/main/resources/db/migration/V2026.11.12.001__create_tables.sql"
 
 # 5. The refusal codes: a word that leaves one list, and a word that changes in the other.
@@ -97,6 +98,12 @@ breaks 'PinBookTest: ' 's/@Test/@org.junit.jupiter.api.Test/' "api/deployment-se
 breaks 'PinTrustTest: ' 's/@Test/@org.junit.jupiter.api.Test/' "api/inference-service/$T/inference/PinTrustTest.java"
 breaks '"carmona-agent-identity-v1\n" is in' 's/^package .*/&\nclass Reader { static final String M = "carmona-agent-identity-v1\\n"; }/' "api/inference-service/$J/inference/PinWatcher.java"
 breaks '"carmona-agent-identity-v1\n" is in' 's/carmona-agent-identity-v1/carmona-agent-identity-v2/' "api/deployment-service/$J/deployment/AgentIdentity.java"
+
+# 10. The personal token's headers: set and stripped by the gateway, read by mcp-service alone.
+breaks '"id-personal-token" is in' 's/"id-personal-token"/"id-personal-tokens"/' "api/mcp-service/$J/mcp/McpController.java"
+breaks '"id-personal-token" is in' 's/^package .*/&\nclass Reader { static final String H = "id-personal-token"; }/' "api/usage-service/$J/usage/UsageResource.java"
+breaks '"mcp-scope" is in' 's/"mcp-scope"/"mcp-scopes"/g' "api/gateway-service/$J/gateway/IdentityHeadersFilter.java"
+breaks '"mcp-scope" is in' 's/"mcp-scope"/"mcp-scopes"/g' "api/mcp-service/$J/mcp/McpController.java"
 
 # the one thing that may differ: the callees
 f="$work/api/account-service/$J/account/InternalToken.java"

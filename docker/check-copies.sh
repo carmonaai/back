@@ -69,7 +69,7 @@ spelled only '"apikey:"' $AUTH/ApiKeyService.java $GW/ApiKeyAuthenticationManage
 spelled only '"no_credit:"' api/billing-service/$J/billing/CreditFlags.java $GW/ApiKeyAuthenticationManager.java $INF/Admission.java
 
 # 3. The identity headers: set and stripped by the gateway, read by inference-service and batch-service, sent by the batch worker, read by the controllers. gateway-held-ms (how long the gateway held the request) is set and stripped by the gateway and read by inference-service alone.
-spelled only '"id-account"' $GW/IdentityHeadersFilter.java api/{account,auth,billing,deployment,organization,usage}/$J/*/*Controller.java
+spelled only '"id-account"' $GW/IdentityHeadersFilter.java api/{account,auth,billing,deployment,organization,usage}/$J/*/*Controller.java api/mcp-service/$J/mcp/McpController.java
 spelled only '"id-organization"' $GW/IdentityHeadersFilter.java $INF/Caller.java $BATCH/Caller.java $BATCH/BatchWorker.java
 spelled only '"id-api-key"' $GW/IdentityHeadersFilter.java $INF/Caller.java $BATCH/Caller.java $BATCH/BatchWorker.java
 spelled only '"batch-line"' $GW/IdentityHeadersFilter.java $INF/Caller.java $BATCH/BatchWorker.java
@@ -80,7 +80,7 @@ spelled only '"gateway-held-ms"' $GW/IdentityHeadersFilter.java $INF/ChatHandler
 shape='[a-z0-9][a-z0-9._-]{0,62}/[a-z0-9][a-z0-9._-]{0,63}'
 spelled only "$shape" api/model-service/$J/model/ModelId.java api/model-service/src/main/resources/db/migration/V2026.11.12.001__create_tables.sql $INF/ModelRoster.java
 spelled only '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' api/model-service/$J/model/ModelId.java $INF/ModelRoster.java
-spelled only '"org-"' api/billing/$J/billing/Price.java api/deployment-service/$J/deployment/Deployment.java api/model-service/$J/model/ModelId.java $INF/InferenceProperties.java api/usage-service/$J/usage/UsageService.java
+spelled only '"org-"' api/billing/$J/billing/Price.java api/deployment-service/$J/deployment/Deployment.java api/model-service/$J/model/ModelId.java $INF/InferenceProperties.java api/mcp-service/$J/mcp/SpendTools.java api/usage-service/$J/usage/UsageService.java
 spelled has "'org-'" api/model-service/src/main/resources/db/migration/V2026.11.12.001__create_tables.sql
 
 # 5. The refusal codes: inference-service leaves a refusal record for these codes and usage-service stores a record only when its code is one of its own list, so a
@@ -114,5 +114,9 @@ for c in PinBook PinTrust; do same "$c" '/^package /d;/^import ai\.carmona\./d' 
 for c in TestCerts PinBookTest PinTrustTest; do same "$c" '/^package /d;/^import ai\.carmona\./d' api/deployment-service/$TP/deployment/$c.java api/inference-service/$TP/inference/$c.java; done
 spelled only '"carmona-agent-identity-v1\n"' api/deployment-service/$P/deployment/AgentIdentity.java
 
+# 10. The personal token's headers: set and stripped by the gateway, read by mcp-service alone.
+spelled only '"id-personal-token"' $GW/IdentityHeadersFilter.java api/mcp-service/$J/mcp/McpController.java
+spelled only '"mcp-scope"' $GW/IdentityHeadersFilter.java api/mcp-service/$J/mcp/McpController.java
+
 (( bad == 0 )) || exit 1
-echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned, and the certificate pin's book and trust manager are the same in the two services that use them"
+echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned, and the certificate pin's book and trust manager are the same in the two services that use them, and the personal token's headers are the gateway's and mcp-service's"

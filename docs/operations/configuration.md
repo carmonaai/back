@@ -25,15 +25,17 @@ Three rules catch most mistakes:
 |---|---|---|---|
 | `server.port` | | `8080` | The service's own port, on the internal network only. |
 | `management.server.port` | | `8081` | Health probes and Prometheus metrics. Never published, never routed. |
-| database URL (every service except the gateway and inference) | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_DB`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | no default | Postgres. The password is a secret, set in the environment. Every URL sets `statement_timeout=5000`, so the database cancels a statement or a lock wait after 5 s. |
+| database URL (every service except the gateway, inference and mcp-service) | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_DB`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | no default | Postgres. The password is a secret, set in the environment. Every URL sets `statement_timeout=5000`, so the database cancels a statement or a lock wait after 5 s. |
 | Valkey | `VALKEY_HOST`, `VALKEY_PORT`, `VALKEY_PASSWORD` | no default | Used by the gateway, auth, billing and inference only. The password is a secret, set in the environment. |
 | `carmona.internal.token-file` | `INTERNAL_TOKEN_FILE` | `/run/secrets/internal_token` | The file that holds the shared secret of the internal endpoints. account, auth, billing, deployment, model and organization do not start without a valid file. inference reads the same file to ask model-service for the registered models, only when `carmona.inference.registry.url` is set. |
-| `spring.cloud.openfeign.client.config.<client>` (every service except the gateway and inference) | | `connect-timeout` 1000 ms, `read-timeout` 3000 ms | The timeouts of each service-to-service call. Two exceptions are below. |
+| `spring.cloud.openfeign.client.config.<client>` (every service except the gateway, inference and mcp-service) | | `connect-timeout` 1000 ms, `read-timeout` 3000 ms | The timeouts of each service-to-service call. Two exceptions are below. |
 | `resilience4j.circuitbreaker.configs.default` (same services) | | window 20, minimum 10 calls, 50 % failures, 30 s open, 3 probes | One breaker setting for every Feign client. A 4xx answer does not count as a failure. |
 | `resilience4j.bulkhead.configs.default` (same services) | | 25 concurrent calls, no wait | One bulkhead setting for every Feign client. |
 | `logging.structured.format.console` | | `ecs` | JSON lines on stdout. Ids and counts only, never bodies. |
 
 The two exceptions are deployment-service's `model` and `billing` clients: connect 1000 ms, read 5000 ms.
+
+mcp-service has no database, Feign, breaker or bulkhead setting. Its one setting is [`carmona.mcp.gateway-url`](../services/mcp.md#settings).
 
 ## gateway-service
 
@@ -199,7 +201,8 @@ Read [Deployment](../services/deployment.md).
 | `carmona.deployment.pipeline.audit-every` | `CARMONA_DEPLOYMENT_PIPELINE_AUDIT_EVERY` | `5m` | How often every machine is asked what it runs, to stop an engine no deployment owns. At least 1 m. |
 | `carmona.deployment.pipeline.timeouts.requested` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_REQUESTED` | `2m` | How long a deployment may stay in `requested` before it fails. At least 10 s. |
 | `carmona.deployment.pipeline.timeouts.renting` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_RENTING` | `5m` | The same for `renting`. At least 10 s. |
-| `carmona.deployment.pipeline.timeouts.starting-engine` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_STARTING_ENGINE` | `10m` | The same for `starting_engine`. At least 10 s. |
+| `carmona.deployment.pipeline.timeouts.starting-engine` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_STARTING_ENGINE` | `10m` | The same for `starting_engine`, counted from the last time the pull of the engine image was seen moving, or from the start of the state when the agent does not say how far it is ([the engine image](../services/deployment.md#a-launch)). At least 10 s. |
+| `carmona.deployment.pipeline.timeouts.starting-engine-max` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_STARTING_ENGINE_MAX` | `40m` | The longest a deployment may stay in `starting_engine`, however the image pull moves. At least `starting-engine`: an installation that raised `starting-engine` above 40 minutes must raise this too, or the service does not start. |
 | `carmona.deployment.pipeline.timeouts.loading-model` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_LOADING_MODEL` | `15m` | The same for `loading_model`; the engine starts from the files the download step has put on the machine. At least 10 s. |
 | `carmona.deployment.pipeline.timeouts.checking` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_CHECKING` | `3m` | The same for `checking`. At least 10 s. |
 | `carmona.deployment.pipeline.timeouts.stopping` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_STOPPING` | `12m` | How long a stop may take before the deployment lands with its release still pending. At least 10 s. |
@@ -223,7 +226,7 @@ Read [Deployment](../services/deployment.md).
 | `carmona.deployment.machines[n].gpu-count` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_COUNT` |  | The number of cards. At least 1. The fit counts all of them for vLLM, which splits a model over 8 at most, and one for llama.cpp and basalt ([the fit rule](../services/catalog.md#does-a-model-fit)). |
 | `carmona.deployment.machines[n].memory-fraction` | `CARMONA_DEPLOYMENT_MACHINES_0_MEMORY_FRACTION` |  | The share of the card's memory the engine may use. From 0.10 to 0.98. |
 | `carmona.deployment.machines[n].price-per-hour-micro-brl` | `CARMONA_DEPLOYMENT_MACHINES_0_PRICE_PER_HOUR_MICRO_BRL` |  | The hourly price in millionths of a real: 0 to 1,000,000,000 (R$1,000 an hour; above that the service does not start). It is debited in slices for the time the engine serves, priced to the millisecond (`MeterMath.slice`). A price of 0 is never debited, never refused and never stopped for credit. |
-| `carmona.deployment.machines[n].country` | `CARMONA_DEPLOYMENT_MACHINES_0_COUNTRY` |  | Shown in the offer. At most 128 characters. |
+| `carmona.deployment.machines[n].country` | `CARMONA_DEPLOYMENT_MACHINES_0_COUNTRY` |  | Shown in the offer. It also gives the [estimated latency](../services/catalog.md#latency), and only as a two-letter ISO code (`BR`) that the table has a row for: any other text is shown and gives no estimate. At most 128 characters. |
 | `carmona.deployment.machines[n].place` | `CARMONA_DEPLOYMENT_MACHINES_0_PLACE` |  | Shown in the offer. At most 128 characters. |
 
 The agent on the machine reads its own environment, not this table: `AGENT_LISTEN`, `AGENT_KEY_FILE`, `AGENT_ALLOWED_IMAGES`, `AGENT_ENGINE_BIND`, `AGENT_CACHE_VOLUME`, `AGENT_DOCKER_SOCKET` and `AGENT_CACHE_DIR`, and three more for a machine reached over the open internet: `AGENT_TLS`, `AGENT_ENGINE_TLS_LISTEN` and `AGENT_KEY` (the key itself, used when `AGENT_KEY_FILE` is unset), described in [TLS mode](own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet). The last is the absolute path where the agent sees the model cache inside its container, `/cache` unless set. `AGENT_PULL_AT_START` makes it [pull its engine image at start](own-machine.md#the-image-pull). The [runbook](own-machine.md) says what each does, and its status answer is `{"version":"2",...,"download":true}`.

@@ -4,14 +4,14 @@ This is a tutorial. You follow it from the top, once, and at the end the whole s
 smoke test has passed. It is the steps of the project's CI workflow, written for a laptop: CI runs them on every push,
 so each command below is one that has been run, in this order, on a clean machine.
 
-At the end you have 18 running containers: the ten services, the database, Valkey, Mailpit, the simulated model engine,
+At the end you have 19 running containers: the eleven services, the database, Valkey, Mailpit, the simulated model engine,
 MinIO, Prometheus, Grafana and a script host. The only port open on your computer is the gateway, on `127.0.0.1:8080`.
 
 ## What you need
 
 | Tool | Why | Note |
 |---|---|---|
-| Git | the code is a repository with 18 submodules | needs read access to the private module repositories (step 1) |
+| Git | the code is a repository with 19 submodules | needs read access to the private module repositories (step 1) |
 | Docker with Compose v2 | the stack, the engine build and the Testcontainers tests | the overlays use `!reset` and `!override`; the model overlay was checked on Compose 2.39.2 |
 | JDK 25 or newer, Maven | the jars | every `pom.xml` compiles with `--release 25`; CI uses Temurin 25 |
 | bash, curl, openssl, tar, patch, sha256sum, awk, sed, grep | the scripts and the commands below | on Windows, use Git Bash |
@@ -21,7 +21,7 @@ Docker must be running before step 2: the integration tests start their own Post
 
 ## 1. Get the code with its submodules
 
-`back` holds only the aggregator `pom.xml`, `docker/`, `docs/` and 18 submodules: the 17 Maven modules under `api/`
+`back` holds only the aggregator `pom.xml`, `docker/`, `docs/` and 19 submodules: the 18 Maven modules under `api/`
 and the benchmark kit `bench/`. The module repositories are private. If the git account on your machine can read all
 of them, this is enough:
 
@@ -42,7 +42,7 @@ git submodule update --init --recursive
 git config --global --remove-section url."https://x-access-token:${TOKEN}@github.com/carmonaai/"
 ```
 
-Check: `git submodule status` lists 18 modules, and none of the lines starts with `-` (that sign means a module was not
+Check: `git submodule status` lists 19 modules, and none of the lines starts with `-` (that sign means a module was not
 fetched). Without the modules nothing builds: the Maven reactor and the copy check read their sources.
 
 ## 2. Build the jars
@@ -51,7 +51,7 @@ fetched). Without the modules nothing builds: the Maven reactor and the copy che
 mvn -B verify
 ```
 
-Run it from the repository root. It builds the 17 modules in dependency order, runs the unit tests and the
+Run it from the repository root. It builds the 18 modules in dependency order, runs the unit tests and the
 Testcontainers integration tests, and leaves a jar in each service's `target/`. You need it before step 6, because each
 service's Dockerfile does `COPY target/*.jar application.jar`: the image packages a jar and never compiles one.
 
@@ -126,10 +126,10 @@ docker compose -f compose.yaml -f compose.minio.yaml up -d --build --wait
 ```
 
 `compose.minio.yaml` is needed because `smoke.sh` has a batch section, and batch-service keeps its files in S3 storage; this
-overlay adds MinIO as that storage. The first run builds the ten service images and the script host's, and pulls the others. `--wait` returns
+overlay adds MinIO as that storage. The first run builds the eleven service images and the script host's, and pulls the others. `--wait` returns
 only when every container with a health check is healthy, and it fails if one is not.
 
-Check: `docker compose -f compose.yaml -f compose.minio.yaml ps` shows 18 running containers.
+Check: `docker compose -f compose.yaml -f compose.minio.yaml ps` shows 19 running containers.
 `ps -a` also shows three that ran once and exited with 0: `valkey-volume`, `minio-volume` and `minio-init`.
 
 ## 7. Run the smoke test

@@ -68,6 +68,7 @@ Send `Authorization: Bearer cmn_pat_<43 characters><6 characters>`. A token is c
 on `/mcp` and nowhere else. A call the scope does not allow is 403 `not_for_personal_tokens`, and some things no scope
 allows, such as closing the account ([which scope does what](../services/gateway.md#personal-tokens-and-mcp)). A body
 over 1 MB is 413 `request_too_large`, and a browser `Origin` that is not a console origin is 403 `forbidden_origin`.
+[Connect an AI client](mcp.md) has the steps.
 
 ### What a bad credential gets
 

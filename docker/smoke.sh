@@ -913,6 +913,93 @@ done
 [[ $flex_mode == batch ]] && echo "ok   the flex request is billed in the half-price lane (mode batch)" \
   || { echo "FAIL flex request usage mode '$flex_mode'"; note_fail; }
 
+## The MCP server through the gateway: personal tokens of the first account drive mcp-service on POST /mcp, in the older protocol (initialize
+## first). It sits before the canary on purpose: the secrets of both tokens and of the API key made by chat join what that grep looks for.
+# mcp TOKEN METHOD PARAMS: one JSON-RPC call; the status to $code, the answer to $BODY. The body goes on stdin: a confirm sentence is not plain
+# ASCII, and an argument of Git Bash on Windows does not reach curl byte for byte. mcp_tool TOKEN NAME ARGUMENTS is a tools/call.
+mcp() {
+  code=$(curl -s -o "$BODY" -w '%{http_code}' -H "Authorization: Bearer $1" "${J[@]}" --data-binary @- "$G/mcp" \
+    <<<"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$2\",\"params\":$3}")
+}
+mcp_tool() { mcp "$1" tools/call "{\"name\":\"$2\",\"arguments\":$3}"; }
+# mcp_has WHAT TEXT...: the last answer on /mcp is a 200 that holds every TEXT. A FAIL shows it with every secret cut out.
+mcp_has() {
+  local what=$1 t; shift
+  for t in "$@"; do
+    [[ $code == 200 ]] && grep -qF -- "$t" "$BODY" && continue
+    echo "FAIL $what: status $code, wanted $t"; sed -E 's/cmn_[A-Za-z0-9_]+/<redacted>/g' "$BODY" | head -c 400; echo; note_fail; return 0
+  done
+  echo "ok   200  $what"
+}
+# mcp_tools TOKEN COUNT: tools/list shows that many tools (each entry has one annotations object).
+mcp_tools() {
+  local n
+  mcp "$1" tools/list '{}'
+  n=$(grep -o '"annotations":{' "$BODY" | wc -l | tr -d ' ')
+  [[ $code == 200 && $n == "$2" ]] && echo "ok   200  tools/list shows $n tools" || { echo "FAIL tools/list: status $code, $n tools, want $2"; note_fail; }
+}
+# The confirm sentence of the last preview, as the JSON string it is, quotes included.
+mcp_confirm() { grep -oE '"confirm":"(\\.|[^"\\])*"' "$BODY" | head -1 | cut -d: -f2-; }
+
+expect 201 -D "$HDRS" "${A[@]}" "${J[@]}" -X POST "$G/auth/personal-tokens" -d "{\"name\":\"smoke-read\",\"scope\":\"read\",\"password\":\"$pass\"}"
+pat_read=$(json token)
+pat_read_id=$(json id)
+[[ $pat_read == cmn_pat_* ]] && grep -qi '^cache-control:.*no-store' "$HDRS" \
+  && echo "ok   the answer holds a cmn_pat_ token and says no-store" || { echo "FAIL no cmn_pat_ token, or no no-store"; note_fail; }
+mcp "$pat_read" initialize '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}'
+mcp_has "initialize answers the protocol it was asked for" '"protocolVersion":"2025-11-25"' '"name":"carmona"'
+mcp_tools "$pat_read" 19
+if grep -qF '"name":"deployment_launch"' "$BODY"; then echo "FAIL a read token is shown deployment_launch"; note_fail; fi
+mcp_tool "$pat_read" account_get '{}'
+mcp_has "account_get answers this account's own id" '"isError":false' "\"id\":\"$id\""
+mcp_tool "$pat_read" orgs_list '{}'
+mcp_has "orgs_list holds this run's organization" '"isError":false' "\"id\":\"$org\""
+
+expect 200 "${A[@]}" "$G/organizations"
+orgs=$(cat "$BODY")
+mcp_tool "$pat_read" org_create '{"name":"Smoke MCP Org"}'
+mcp_has "org_create with a read token is refused" '"isError":true' '"code":"scope_too_small"'
+expect 200 "${A[@]}" "$G/organizations"
+[[ $(cat "$BODY") == "$orgs" ]] && echo "ok   the list of organizations is unchanged" || { echo "FAIL the list of organizations changed"; note_fail; }
+
+# A spend token: a tool that takes confirm acts only with the sentence of its preview. The key it makes is revoked the same way.
+expect 201 "${A[@]}" "${J[@]}" -X POST "$G/auth/personal-tokens" -d "{\"name\":\"smoke-spend\",\"scope\":\"spend\",\"password\":\"$pass\"}"
+pat_spend=$(json token)
+mcp_tools "$pat_spend" 40
+grep -qF '"name":"deployment_launch"' "$BODY" || { echo "FAIL a spend token is not shown deployment_launch"; note_fail; }
+args="\"organization_id\":\"$org\",\"name\":\"smoke-mcp\""
+mcp_tool "$pat_spend" action_preview "{\"tool\":\"key_create\",\"arguments\":{$args}}"
+mcp_has "action_preview of key_create changes nothing and gives the confirm sentence" '"changed":false' '"confirm":"'
+confirm=$(mcp_confirm)
+mcp_tool "$pat_spend" key_create "{$args}"
+mcp_has "key_create without confirm is refused" '"isError":true' '"code":"invalid_arguments"'
+mcp_tool "$pat_spend" key_create "{$args,\"confirm\":$confirm}"
+mcp_has "key_create with its confirm makes a key" '"isError":false' '"done":true'
+mcp_key=$(grep -oE '"key":"cmn_[A-Za-z0-9_]+"' "$BODY" | cut -d'"' -f4)
+mcp_key_id=$(sed -nE 's/.*"done":true,"result":\{"id":"([^"]+)".*/\1/p' "$BODY")
+expect 200 -H "Authorization: Bearer $mcp_key" "$G/v1/models"
+expect 200 "${A[@]}" "$G/organizations/$org/api-keys"
+[[ $(grep -o '"name":"smoke-mcp"' "$BODY" | wc -l) -eq 1 ]] && echo "ok   one key was made: the refused call made none" \
+  || { echo "FAIL the organization does not list exactly one key named smoke-mcp"; note_fail; }
+args="\"organization_id\":\"$org\",\"key_id\":\"$mcp_key_id\""
+mcp_tool "$pat_spend" action_preview "{\"tool\":\"key_revoke\",\"arguments\":{$args}}"
+confirm=$(mcp_confirm)
+mcp_tool "$pat_spend" key_revoke "{$args,\"confirm\":$confirm}"
+mcp_has "key_revoke with its confirm revokes the key" '"isError":false' '"done":true'
+expect 401 -H "Authorization: Bearer $mcp_key" "$G/v1/models"
+
+# The door: /mcp takes a personal token and nothing else, a personal token opens no other door, and only POST is served.
+expect 401 -X POST "$G/mcp"
+grep -q '"code":"invalid_token"' "$BODY" || { echo "FAIL the 401 of /mcp with no token has no code invalid_token"; note_fail; }
+expect 401 -H 'Authorization: Bearer cmn_pat_made-up' -X POST "$G/mcp"
+expect 401 -H "Authorization: Bearer $pat_read" "$G/organizations"
+expect 401 -H "Authorization: Bearer $pat_read" "$G/v1/models"
+expect 405 -D "$HDRS" -H "Authorization: Bearer $pat_read" "$G/mcp"
+grep -qi '^allow: POST' "$HDRS" || { echo "FAIL the 405 of GET /mcp has no Allow: POST"; note_fail; }
+expect 204 "${A[@]}" -X DELETE "$G/auth/personal-tokens/$pat_read_id"
+mcp "$pat_read" tools/list '{}'
+[[ $code == 401 ]] && echo "ok   401  a revoked token stops at its next call" || { echo "FAIL a revoked token got $code on /mcp"; note_fail; }
+
 ## Canary: sync prompts and keys never reach a log, the database or Valkey's file (batch files are stored on purpose, 30 days)
 canary="CANARY-$RANDOM$RANDOM"
 expect 200 "${K2[@]}" "${J[@]}" -X POST "$G/v1/chat/completions" -d "$(chat "Repeat exactly: $canary" 16)"
@@ -959,8 +1046,9 @@ sleep 2   # let batches and logs flush
 access_log() { MSYS_NO_PATHCONV=1 "${DC[@]}" exec -T gateway sh -c 'cat /var/log/carmona/access.log'; }
 valkey_file() { MSYS_NO_PATHCONV=1 "${DC[@]}" exec -T valkey sh -c 'cat /data/appendonlydir/*'; }
 leaks=$( { "${DC[@]}" logs --no-color 2>&1; "${DC[@]}" exec -T db sh -c 'pg_dumpall -U "$POSTGRES_USER"'; access_log; valkey_file; } \
-  | grep -acF -e "$canary" -e "Bearer " -e "$key2" -e "$engkey" -e "api_key=" -e "${keep#*=}" || true)
-[[ $leaks == 0 ]] && echo "ok   the canary, bearer headers, API keys, an engine key and query strings are in no log (access log too)," \
+  | grep -acF -e "$canary" -e "Bearer " -e "$key2" -e "$engkey" -e "api_key=" -e "${keep#*=}" \
+      -e "${pat_read:-$canary}" -e "${pat_spend:-$canary}" -e "${mcp_key:-$canary}" || true)
+[[ $leaks == 0 ]] && echo "ok   the canary, bearer headers, API keys, personal tokens, an engine key and query strings are in no log (access log too)," \
     "nowhere in the database (the new columns and the table of refusal records included) and nowhere in Valkey's file" \
   || { echo "FAIL $leaks lines leak the canary, a bearer header, a key or a query string"; note_fail; }
 # Marco Civil access log: the request above, with its ids, in the gateway's own file (not on stdout).
