@@ -17,8 +17,9 @@ engine's own memory.
   <title id="sec-title">A /v1 request passing three gates, and what each one refuses</title>
   <desc id="sec-desc">A client sends a request to the gateway. Before authentication, the framing, URL and
   size checks can refuse it with a 400, 411 or 413. Then the API key is checked by format, hash and cached
-  lookup, which answers 401. Then the organization's credit flag answers 402. A request that passes all
-  three reaches inference.</desc>
+  lookup, which answers 401. Then the organization's credit flag answers 402, except on the chat and model
+  paths, where inference-service answers it for a public model. A request that passes all three reaches
+  inference.</desc>
 
   <defs>
     <marker id="sec-arrow-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6"
@@ -82,7 +83,7 @@ engine's own memory.
 <figcaption>Every <code>/v1</code> request passes the same three gates in the same order, and each gate has exactly one
 way out: the framing checks (step 1) refuse a body whose length can be read two ways, authentication (step 2)
 refuses a key without ever touching the database for a malformed one, and the credit flag (step 3) refuses an
-organization whose prepaid balance is spent. What reaches inference (step 4) carries identity headers and no
+organization whose prepaid balance is spent (on chat, inference-service does it, for a public model alone). What reaches inference (step 4) carries identity headers and no
 <code>Authorization</code> header at all.</figcaption>
 </figure>
 
@@ -105,9 +106,11 @@ organization whose prepaid balance is spent. What reaches inference (step 4) car
    it. Revoking a key deletes the entry, so revocation is immediate; expired and revoked are the same 401. If
    Valkey or auth-service is down, the answer is a 503, not a pass.
 4. **Credit is the last gate.** billing-service sets `no_credit:{org}` when `balance + credit_limit ≤ 0`, and
-   the gateway turns the flag into `402 insufficient_balance` before the request is forwarded.
+   the gateway turns the flag into `402 insufficient_balance` before the request is forwarded. The exception is
+   `/v1/chat/completions` and the `/v1/models` paths: there the request is forwarded with `credit: none`, and
+   inference-service refuses a public model and serves the organization's own, which is never charged per token.
 5. **What is forwarded carries identity, not credentials.** `IdentityHeadersFilter` strips the client's
-   copy of twenty named headers: `id-account`, `id-organization`, `id-api-key`, `tier`, `batch-line`,
+   copy of twenty-one named headers: `id-account`, `id-organization`, `id-api-key`, `tier`, `credit`, `batch-line`,
    `cookie`, `forwarded`, `x-forwarded-for`, `-host`, `-proto`, `-port` and `-prefix`, `traceparent`,
    `tracestate`, `baggage`, `x-internal-token`, `gateway-held-ms`, `id-personal-token`, `mcp-scope` and `connection` — a
    fixed list, not a pattern. It then

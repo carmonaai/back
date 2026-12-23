@@ -6,7 +6,11 @@ before it is allowed near it.
 
 ## What it is
 
-Admission is a check of the replicas and then two gates in a fixed order. First it asks which engine replicas may
+One refusal comes before the rest. A call that arrives with `credit: none`, the organization's prepaid balance being
+used up, is answered 402 `insufficient_balance` when the model is a public one, and nothing is charged, held or waited
+for; a model the organization registered for itself (`org-`) goes on, for it is never charged per token.
+
+Admission is then a check of the replicas and two gates in a fixed order. First it asks which engine replicas may
 take new work (the [replica gates](../inference/replicas.md)); with none, the answer is a
 503 at once. Then come three per-minute buckets in Valkey, and then two in-flight caps held as slot leases in Valkey ([why](../decisions/0001-slot-leases-in-shared-store.md)),
 which every inference-service replica counts. Failing the buckets is an immediate 429; failing a cap is a 429 too,
@@ -182,7 +186,8 @@ call differently from steps 1 to 6:
 
 A registration that does name limits for a tier keeps them for that tier, buckets and `max-in-flight` included; its other
 tiers have none. What protects the machine does not change: the replica gates and their 503, the wait for a slot and its
-bounds, the KV token budget, the context and output ceilings, the timeouts, the credit rules. The gateway's flood brake per
+bounds, the KV token budget, the context and output ceilings, the timeouts. No credit is asked for a call to an own model,
+whatever its limits: it is never charged per token. The gateway's flood brake per
 key (a burst of 6,000 and 100 a second, [API](../api/index.md)) stays too: it is a backstop for the machine, not a quota. Every other model
 keeps every limit of its tier.
 
@@ -198,7 +203,7 @@ Every refusal is an OpenAI-shaped body. A 429 carries `retry-after` in whole sec
 | the tier's share of the model's slots is taken, no replica has a free place, or none has room in its KV token budget for the request | 429 | `model_busy` | 1,000 ms |
 | a flex request finds no spare capacity | 429 | `resource_unavailable` | 1,000 ms |
 | no replica of the model may take new work (health gate, drain) | 503 | `engine_unavailable` | the soonest replica's wait, at least 1,000 ms, in `retry-after-ms`; `Retry-After` reads 5 |
-| a batch line's organization has no credit | 402 | `insufficient_balance` | none |
+| the model is a public one and the organization has no credit (a call with `credit: none`, or a batch line) | 402 | `insufficient_balance` | none |
 | a batch line's credit check could not be made | 503 | `credit_check_unavailable` | `Retry-After: 5` |
 
 Only a 429 is waited for, and only by the paying tiers (step 6). A 503 would be the same a poll later, so it is
@@ -263,9 +268,9 @@ caps allow, and the engine's own limits bound it.
 **Batch and flex use spare capacity only.** A batch line skips the buckets and the organization cap and takes
 the model at half of `C`; a flex request keeps its own buckets and cap (an own deployment with no limits for the tier has none) but takes the same half. Both run at
 priority 30, behind every interactive tier, and both are recorded in mode `batch`, which has its own price rows.
-A batch line gets one more check here, because it never passed the gateway's credit check: if the organization has
-a `no_credit:{organization}` key in Valkey it is answered 402 `insufficient_balance`, and if Valkey cannot say, 503
-`credit_check_unavailable`.
+A batch line never passed the gateway's credit check, so admission reads the flag for it: if the organization has a
+`no_credit:{organization}` key in Valkey and the model is a public one, it is answered 402 `insufficient_balance`, and
+if Valkey cannot say, 503 `credit_check_unavailable`, for an own model too.
 
 ## What would change it
 

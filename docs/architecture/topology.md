@@ -125,7 +125,7 @@ appears to pass behind a service rather than through it. The edge to deployment-
 4. **Organization is the tenant**: status, tier, memberships, and the internal `tenant(id)` lookup.
 5. **Usage** stores what was consumed: `POST /usage/events` from inference-service, plus sealed windows.
 6. **Billing** prices a sealed window and writes a ledger entry, and posts the machine hours that deployment-service
-   debits one slice at a time; its `no_credit:{org}` flag in Valkey turns the next `/v1` call into a 402.
+   debits one slice at a time; its `no_credit:{org}` flag in Valkey turns the next `/v1` call that would cost reais into a 402.
 7. **Inference** is the only caller of the engines and the only writer of usage events. It has no database.
 8. **Batch** runs Files and Batch API lines *through* inference-service over HTTP with a `batch-line` header.
 9. **One or more engine replicas per model**: the simulator by default, vLLM on a GPU with `compose.gpu.yaml`.

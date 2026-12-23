@@ -23,9 +23,9 @@ curl -s "$G/billing/organizations/$ORG/balance" -H "Authorization: Bearer $TOKEN
 | `organizationId` | The organization |
 | `amountMicroBrl` | What it has |
 | `creditLimitMicroBrl` | The credit it may go into |
-| `noCredit` | `true` when the gateway refuses its next `/v1` request with 402. This is the flag the gateway reads; the two amounts say what the organization has |
+| `noCredit` | `true` while a `/v1` call that would cost reais is refused with 402. This is the flag the platform reads; the two amounts say what the organization has |
 
-`/v1` requests are refused while `amountMicroBrl + creditLimitMicroBrl` is 0 or less. A launch or a resume of a priced machine is refused on the same condition (402 `insufficient_balance`), and a deployment that is running is stopped by the platform, with the reason `no_credit`, at the debit that reaches it ([Deployments](#deployments)). Credit is added by the
+While `amountMicroBrl + creditLimitMicroBrl` is 0 or less, a `/v1` call that would cost reais is refused: a public model, files and batches. A model the organization registered for itself is still served, and the model list still answers. A launch or a resume of a priced machine is refused on the same condition (402 `insufficient_balance`), and a deployment that is running is stopped by the platform, with the reason `no_credit`, at the debit that reaches it ([Deployments](#deployments)). Credit is added by the
 operator, not through the gateway.
 
 ## GET /billing/organizations/{id}/ledger

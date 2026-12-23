@@ -108,7 +108,7 @@ engine, its KV cache and the single database behind it.</figcaption>
 1. **Two clients send API keys** for two different organizations — `Authorization: Bearer cmn_…`.
 2. **The gateway resolves each key** through `apikey:{sha256}` in Valkey, and gets back the key id, organization
    id, organization status and tier.
-3. **`IdentityHeadersFilter` strips `id-account`, `id-organization`, `id-api-key`, `tier` and `batch-line`**
+3. **`IdentityHeadersFilter` strips `id-account`, `id-organization`, `id-api-key`, `tier`, `credit` and `batch-line`**
    (and the rest of a fixed list, below) from the incoming request, then sets them from the principal it authenticated. A client cannot forge them,
    because its copies are removed before its own are written.
 4. **Inference reads those headers and nothing else.** Missing or malformed headers are a **401**
@@ -135,16 +135,17 @@ to separate tenants is an organization id, and every place that separation is en
 | `id-organization` | the API key's organization, on `/v1` routes | inference-service, batch-service |
 | `id-api-key` | the API key's id | inference-service, batch-service |
 | `tier` | the organization's tier, from the key lookup | inference-service, batch-service |
+| `credit` | `none`, on the chat and model paths of an organization whose balance is used up | inference-service |
 
 Plus one internal marker, `batch-line: {batchId} {line} {batchCreatedAt}`, which batch-service adds when it
 runs a line of a batch. It carries the batch's identity and its creation instant so a re-run produces the same
 usage event — and the gateway strips it like the rest, or a client could buy answers at batch prices.
 
-`IdentityHeadersFilter` strips a longer list than it sets, a fixed list of 17 names: the four identity headers,
-`batch-line`, `cookie` except on the two session endpoints, `forwarded`, five `x-forwarded-*` names (`for`,
-`host`, `proto`, `port`, `prefix`), `traceparent`, `tracestate`, `baggage`, `x-internal-token` and
-`gateway-held-ms`. The last two are the services' internal secret, which the gateway never holds, and the
-gateway's own timing header. The smoke test asserts the outcome — a request carrying `id-organization: 00000000-…` and
+`IdentityHeadersFilter` strips a longer list than it sets, a fixed list of 21 names: the four identity headers,
+`credit`, `batch-line`, `cookie` except on the two session endpoints, `forwarded`, five `x-forwarded-*` names (`for`,
+`host`, `proto`, `port`, `prefix`), `traceparent`, `tracestate`, `baggage`, `x-internal-token`, `gateway-held-ms`,
+`id-personal-token`, `mcp-scope` and `connection`. `x-internal-token` is the services' internal secret, which the
+gateway never holds, and `gateway-held-ms` is the gateway's own timing header. The smoke test asserts the outcome — a request carrying `id-organization: 00000000-…` and
 `tier: enterprise` gets the caller's own tier, and `batch-line: forged` never reaches inference-service.
 
 Services trust these headers completely. That is the design, and it has a matching limit: anything that can

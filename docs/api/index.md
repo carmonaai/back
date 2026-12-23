@@ -75,7 +75,7 @@ over 1 MB is 413 `request_too_large`, and a browser `Origin` that is not a conso
 | Situation | Status | `code` |
 |---|---|---|
 | `/v1`: no key, malformed key, unknown, revoked or expired key | 401 | `invalid_api_key` |
-| `/v1`: the organization's prepaid balance is used up | 402 | `insufficient_balance` |
+| `/v1`: the organization's prepaid balance is used up (not for its own model, nor the model list) | 402 | `insufficient_balance` |
 | `/v1`: the organization is suspended or closed | 403 | `organization_not_active` |
 | `/v1`: key lookup unavailable (the cache or auth-service is down), `Retry-After: 5` | 503 | `service_unavailable` |
 | Console: no token, or one that does not verify, with `WWW-Authenticate: Bearer` | 401 | `invalid_token` |
@@ -84,7 +84,9 @@ over 1 MB is 413 `request_too_large`, and a browser `Origin` that is not a conso
 | `/mcp`: the token cannot be checked, `Retry-After: 5` | 503 | `service_unavailable` |
 | A call the scope of a personal token does not allow | 403 | `not_for_personal_tokens` |
 
-The balance check fails closed: if the gateway cannot read it, the answer is 503, not a free request. A 402 is
+Credit is asked only where reais are spent. A model the organization registered for itself (`org-`) is never charged
+per token, so it is served at zero credit, and listing and reading models is free. A public model, files and batches
+need credit. The balance check fails closed: if the gateway cannot read it, the answer is 503, not a free request. A 402 is
 not a 429 on purpose: SDKs retry a 429, and retrying cannot add credit. deployment-service writes the same word in the console's problem shape: 402 `insufficient_balance` for a launch or a resume at zero credit, and 503 `billing_unavailable` when it cannot read the balance ([the errors of the deployment calls](reference-usage.md#errors-of-the-deployment-calls)).
 
 ## Rules for a `/v1` request

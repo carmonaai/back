@@ -221,7 +221,7 @@ first customer.
 
     ---
 
-    `billing-service`: prices, an append-only ledger, and the flag that turns the next request into a 402.
+    `billing-service`: prices, an append-only ledger, and the flag that turns the next paid request into a 402.
 
 -   **[Deployment](deployment.md)**
 
