@@ -5,8 +5,8 @@ accepts, what a retired model leaves behind, and what happens when model-service
 the operator. To add a model by configuration, see [Add a model](inference-add-a-model.md).
 
 A model need not be in the configuration. [model-service](model.md) keeps a list of registered models in its database and
-inference-service follows it while it runs ([why](../decisions/0004-models-registered-while-the-system-runs.md)). Nothing on a request's path calls model-service or waits for it, and the models of the
-configuration stay as they are: always there, and first. The feature is on when `carmona.inference.registry.url` is set (compose:
+inference-service follows it while it runs ([why](../decisions/0004-models-registered-while-the-system-runs.md)). Nothing on a request's path calls model-service, a request waits for a read of the list
+in [one case only](#a-name-that-is-not-in-the-list), and the models of the configuration stay as they are: always there, and first. The feature is on when `carmona.inference.registry.url` is set (compose:
 `http://model:8080`); blank, it is off, none of the meters below exists and the service is as it was.
 
 ## Settings
@@ -33,6 +33,23 @@ whose versions differ (the list moved while it was read) drop that pass and coun
 answer that is no page and one that does not come in time, counted `failed`. A dropped pass changes nothing, so **a model-service that
 is down leaves every model that runs as it is**: inference-service keeps the last list it read, and what grows is the age of the list. After a failure the pause doubles up to a
 minute, with a quarter of jitter either way; the loop has no circuit breaker, because this service has no Resilience4j.
+
+## A name that is not in the list
+
+**A name that is not in the list.** model-service can list a model that inference-service has not read yet. So a chat request whose model name
+is not known waits for the end of the first read that starts after the request came, and looks the name up once more, for the caller's
+organization as before: a model of another organization is still the 404 of a model that is not there. A read that already runs does not
+count, because it may have read the list before the model was in it. It is the loop's own read, brought forward, and not a second caller, so
+there is still one read at a time, and the requests that come before it starts share it. For all names together it is brought forward to no
+sooner than 1 s after the end of the read before, so names that do not exist bring at most one read a second. A request waits 2.5 s at most in
+all: the rest of a running read, that second and the read itself. While the reads are failing none is brought forward and such a request gets
+its 404 at once, and a read that fails answers the requests that wait. At most 8 requests wait at a time in one instance, for all names and
+callers together, and the next one gets its 404 at once: names that do not exist can hold no more than that.
+
+So a model that is listed is known at its first chat while the reads work, one takes 0.75 s at most and fewer than 8 requests already wait.
+Otherwise the chat is the 404 and a later one finds the model. The wait is before admission: it holds no slot of an organization or an engine and no
+thread, but the request stays open, with its body in memory and its place in the gateway's cap of requests in flight. A model that is known
+never waits, and `GET /v1/models` and `GET /v1/models/{id}` bring no read forward.
 
 ## What is applied
 
