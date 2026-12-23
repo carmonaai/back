@@ -234,7 +234,7 @@ Read [Deployment](../services/deployment.md).
 | `carmona.deployment.rental.min-ram-gb` | `CARMONA_DEPLOYMENT_RENTAL_MIN_RAM_GB` | `60` | The memory a machine must have, for the share of its GPUs that is rented. |
 | `carmona.deployment.rental.min-disk-gb` | `CARMONA_DEPLOYMENT_RENTAL_MIN_DISK_GB` | `250` | The free disk a machine must have, for the same share. |
 | `carmona.deployment.rental.min-driver` | `CARMONA_DEPLOYMENT_RENTAL_MIN_DRIVER` | `580` | The oldest GPU driver a machine may have. |
-| `carmona.deployment.rental.limit` | `CARMONA_DEPLOYMENT_RENTAL_LIMIT` | `4h` | How long a rented machine may run. From 3 m to 24 h. |
+| `carmona.deployment.rental.limit` | `CARMONA_DEPLOYMENT_RENTAL_LIMIT` | `4h` | How long a rented machine may run unless [more time](rented-machines.md#more-time) is added. From 3 m to 24 h. |
 | `carmona.deployment.rental.idle` | `CARMONA_DEPLOYMENT_RENTAL_IDLE` | `60m` | How long a rented machine may serve no request before it is stopped. At least 1 m. |
 | `carmona.deployment.rental.grace` | `CARMONA_DEPLOYMENT_RENTAL_GRACE` | `15m` | How long after the limit the provider is asked to delete the machine by itself. At least 1 m. |
 | `carmona.deployment.rental.renting-timeout` | `CARMONA_DEPLOYMENT_RENTAL_RENTING_TIMEOUT` | `15m` | How long a rented machine may take to come up before the start is given up. At least 5 m. |
