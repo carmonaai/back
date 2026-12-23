@@ -1,15 +1,15 @@
 # Rented machines
 
-This page is for the person who runs the stack and wants it to rent GPU machines from a provider. **No code path rents a machine yet.** What exists is the record of the money, the [gates of a launch](#the-gates-of-a-launch), the settings, and the two key files; the calls to the provider and the sweep of pods nobody owns are not built. The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
+This page is for the person who runs the stack and wants it to rent GPU machines from a provider. The service [rents the pod](#what-a-rental-does) of a run, [speaks to the agent on it](#the-agent-of-a-rented-machine) and [deletes it](#releasing-a-machine). The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
 
 ## What limits the money
 
 In the order they are trusted:
 
 1. **The budget of the key itself**, which you set at the provider and no program here can raise (next section).
-2. **A deletion asked of the provider** (not built yet): at the rent the provider is to be told to delete the machine by itself after the time limit and the grace, with an outer end in whole hours. The record of each run has a place for both ends.
+2. **A deletion asked of the provider**: at the rent the provider is told to delete the machine by itself after the time limit and the grace, with an outer end in whole hours. The record of each run keeps both ends.
 3. **The platform's own total**, in millionths of a US dollar, written before the provider is called (below).
-4. **A sweep** that deletes a pod of this installation that nothing owns. Not built yet.
+4. **The sweep**, which deletes a pod of this installation that nothing owns ([below](#the-sweep)).
 
 ## The platform's own total
 
@@ -22,17 +22,95 @@ Each run of a deployment that rents a machine has one row in `deployments.rental
 
 A database restored from an older copy forgets what was spent, so after a restore only the budget of the provider's key binds.
 
+## What the catalog shows
+
+To an organization in `rental.organizations`, the [catalog](../services/catalog.md#machines) does not show a Lium row of its public list as it is: it shows what the provider offers of that executor (`lium:<executor id>:<cards>`), so that a row says what a launch of it would do. Where the provider offers nothing, or cannot be read, the list's row stays, with `rental_requirements`. Every other organization reads the list's rows with `market_price_only`.
+
+- **Rows.** One for each number of cards on which the model fits. Where it fits on none, one row, of the largest number its engine takes, that says why. Only vLLM splits a model over the cards of a rented machine, so a GGUF is offered on one card, and on a machine that rents two or more only it is one row with `rental_requirements`. A model that is not named, or whose fit cannot be told, gets one row, of the fewest cards.
+- **The disk.** Each row is asked the launch's disk test with the model's weights (of a GGUF, the file the row judges). A row that fails it is not rentable: `rental_requirements`.
+- **Money.** `pricePerHourMicroUsd` is the price of the cards of the row together, and `maxCostMicroUsd` that price for the time limit `rental.limit` (`limitMinutes`). `idleMinutes` is `rental.idle`. The budget is not asked here, so a launch can still end as `rental_budget_short`.
+- **Available** says that no deployment of ours holds the machine. Whether the pod answers is not asked: it does not exist yet.
+- **Presets** list a rented offer in `offerIds` when its card and number of cards are the preset's and no deployment of ours holds the machine. The disk and the money are asked by the launch.
+
 ## The gates of a launch
 
-A rented machine is offered as `lium:<executor id>:<cards>`, with 1, 2, 4 or 8 cards. Nothing answers such an id yet, so a launch on one ends as `offer_unknown`. These are the gates it has to pass, in this order, each before anything is written:
+A rented machine is offered as `lium:<executor id>:<cards>`, with 1, 2, 4 or 8 cards, when the provider's list shows a machine that passes [the rules](#what-can-be-offered). These are the gates a launch on it has to pass, in this order, each before anything is written:
 
 1. **Who may rent.** The organization is in `rental.organizations` and the id names a number of cards. Otherwise `offer_unknown`, and the provider is not asked.
-2. **The offer.** `offer_unknown` when the provider has none, `offer_unavailable` when a deployment of ours already holds that machine.
+2. **The offer.** `offer_unknown` when the provider has none or its list cannot be read, `offer_unavailable` when a deployment of ours already holds that machine.
 3. **No token.** No Hugging Face token and no gated model, because the host of a rented machine can read what is on it: `rental_token_refused`.
 4. **The model on the machine.** More than one card takes vLLM (`basalt` and `llamacpp` take one), and the disk has to hold the model's weights: `rental_requirements`.
 5. **The money.** The platform's total, plus this price for the time limit and the grace, is at most the budget (exactly the budget passes): `rental_budget_short`.
 
-A machine of your own goes through none of them. A resume (**Retomar** on the website) runs no second disk test.
+The first gate is asked a second time before the rent: an organization taken off the list after its launch has its deployment fail `offer_gone`, and nothing is rented.
+
+A launch on a machine of your own goes through the second gate only, beside the check every launch runs that the model fits the machine's cards and their memory: nobody is asked who may rent, a Hugging Face token is taken, and there is no disk test and no rental budget. A resume (**Retomar** on the website) runs no second disk test.
+
+## What can be offered
+
+The list of machines is read from the provider and kept for 30 seconds. When a read for an offer fails, that is kept as long, as a list with no machine in it, so a provider that is down is asked once in that time and not once for each row; a rent asks the provider every time. A number of cards of one machine is offered only when `rental.organizations` is not empty, the key was read and all of this holds:
+
+- that many cards are free, and the machine rents as few as that;
+- the card is in the platform's table of GPUs and has at least 16 GB;
+- the driver is at least `rental.min-driver`, and a driver of the 615 series is 615.71.09 or newer;
+- the share of the machine's RAM and free disk that goes with those cards is at least `rental.min-ram-gb` and `rental.min-disk-gb`;
+- the price of those cards together is above zero and at most `rental.max-price-per-hour-micro-usd`;
+- the machine's tier is `secure` or `spot`, it is not offered as spot only and no notice is scheduled on it;
+- it has at least three free ports and the sysbox runtime.
+
+A model fits the disk of an offer when that share of free disk is at least twice the sum of the model's weights and 40 GiB.
+
+## What a rental does
+
+The rent is one step of the start, safe to repeat: every time it looks at what the provider already has before it creates anything.
+
+1. While the run has no row yet, the rent reads the provider's list, fresh. Before that the pipeline reads no list: it takes the machine, the number of cards and the price from the machine row the launch wrote, so a list that cannot be read is never taken for a machine that is gone. If the machine is no longer offered the deployment fails `offer_gone`, and if its price is more than one cent an hour above the one the launch showed, `price_changed`. If the list cannot be read, nothing is written and the step comes again.
+2. The [row of the run](#the-platforms-own-total) is written, which counts the money before anything is asked of the provider. A total that no longer fits the budget fails the deployment `budget_short`.
+3. The pod is looked for by its name, `cm-<deployment id>-<run>`. A pod that is there is taken over, and nothing more is rented: steps 4 and 5 are left out.
+4. A template of the same name is made, or the one that is there is used: the agent image of `rental.agent-image` pinned by its digest, the ports 22, 7870 and 7871, the start script, and the settings of the agent, with a key made for this run alone.
+5. The pod is rented with an idempotency key of the run, so that a repeat never rents a second one, and its id is stored at once.
+6. The provider is told when to remove the pod (the time limit and the grace), and the template, which holds the agent's key, is deleted.
+
+A rent the provider refuses, with no pod of the name listed, closes the run at no cost and deletes the template, and the deployment fails `budget_short` (the budget or balance at the provider), `price_changed` or `offer_gone`. Anything else (no answer, a timeout, a 429 or a server error, a list that cannot be read, or a refusal while the pod is listed) ends nothing: the step comes again, on the open run when its row was written, until `requested` runs out of time (`machine_unreachable`).
+
+## The agent of a rented machine
+
+The start goes on through the agent of the pod, with the same calls and the same limits as on [a machine of your own](own-machine.md#the-agents-routes), over TLS pinned to the certificate that agent proved. The first call finds the agent:
+
+1. The pod is read by its id. Its address is used only while the pod is `RUNNING`, together with the ports the provider opened for 7870 (the agent) and 7871 (the engine). A pod that does not say its address and both ports is read again at the next try.
+2. The agent proves itself: it answers the sha256 of its certificate, and an HMAC under the key made for this run of that sha256 and of a number the service drew for this call. The call carries no key. A certificate or a proof that does not match stores nothing.
+3. The address, the two ports and the pin are written together to the [row of the run](#the-platforms-own-total). The later calls of the service to the agent, and its checks of the engine, go there over TLS that accepts that certificate alone, and the calls to the agent carry the key of the run. Without the pin nothing is sent, and there is never a plain HTTP call.
+
+An instance that restarted, or did not make the rent, reads the address and the pin from the row ([row 88 of the known gaps](../reference/gaps-ceilings.md)). A pod that restarts makes a new certificate, which the pin refuses.
+
+When the first call finds a pod that is not `RUNNING`, and later whenever the agent does not answer, the status the provider gives the pod decides:
+
+| Status of the pod | Before the agent was reached | After |
+|---|---|---|
+| `RUNNING`, `PENDING`, `START_PENDING`, `REBOOT_PENDING` | tried again | tried again |
+| `CREATION_FAILED` | `machine_unreachable` | `machine_unreachable` |
+| `FAILED`, `BROKEN`, `REBOOT_FAILED` | `machine_unreachable` | `machine_taken` |
+| `STOPPED`, `STOP_PENDING` | `machine_taken` | `machine_taken` |
+| `DELETING` | `machine_taken` | `machine_taken` |
+| any other word, or none | tried again | tried again |
+| no pod of that id | tried again | `machine_taken` |
+| the pod cannot be read | tried again | tried again |
+
+A reason in the table ends a start in a state that calls the agent. `checking` asks only the engine, so a pod taken then ends the deployment with the reason of the failed check (`check_health` or another `check_*`), and a pod that is not there before its agent was first reached is tried again until `renting_timeout`. A pod that the platform itself deletes is not read as taken: once its delete was answered, `DELETING` is tried again, and after the agent was reached so is every other row. Tries end with the time of the state (`renting_timeout`, `download_timeout` and the others of [a launch](../services/deployment.md#a-launch)). A deployment that already serves is judged by the watch, as on a machine of your own.
+
+## Releasing a machine
+
+A rented machine is released by deleting it, with its disk, so the hold on it is freed only when the provider proves it gone. No agent is asked: a machine that is gone has none. The service deletes the pod by its id and counts it gone only once that delete was answered, the pod is not found by its id and the account lists no pod of its name (a pod found under the name with another id is deleted too). A pod that was asked for and never seen is given up 10 minutes after the last rent call. While the removal is not proven, the deployment stays in `stopping`. After the 12 minutes of that state it lands with the event `release_pending` and the detail `removal_unconfirmed`, keeps the hold, and the platform asks again every minute until the machine is gone (event `released`).
+
+## The sweep
+
+Every minute the deployment service lists the pods and the templates of the provider account and compares their names with its own rows. Only a name of the exact shape `cm-<deployment id>-<run>` is looked at, so a pod or a template of another name, such as one made by hand, is never touched.
+
+- A pod is kept while the deployment of its name is at that run and has not landed (`stopped`, `failed` or `ended`), or still holds its machine. Every other pod is deleted, at most 5 in one pass.
+- A template is kept only while the deployment of its name is at that run and in `requested`, which is when a rent uses it. Every other one is deleted.
+- A list that cannot be read, or a database that does not answer, stops the pass before anything is deleted. A delete that fails is a warning, and the next pass tries again.
+
+The sweep does not ask `rental.organizations`. It runs when the key file was read; with no readable key it does nothing, and writes a warning every pass while a run of a rented machine is open. Its log lines name the deployment and the run, never an id of the provider.
 
 ## Make the provider's key
 
@@ -44,12 +122,12 @@ Make a key for this installation alone, never the default key.
 4. Put the key, one line of 16 to 200 printable characters, in the file that `carmona.deployment.rental.api-key-file` names (default `/run/secrets/lium_api_key`). It is never written to a log, an event or an error.
 5. Put the public key to install on a new machine, one line, in the file that `carmona.deployment.rental.ssh-public-key-file` names (default `/run/secrets/rental_ssh_pub`).
 
-One key serves one installation: every pod is named with the fixed prefix `cm-`, by which the installation finds its own ([row 83 of the known gaps](../reference/gaps-ceilings.md)).
+One key serves one installation: every pod is named with the fixed prefix `cm-`, by which the installation finds its own ([row 83 of the known gaps](../reference/gaps-ceilings.md)): a second installation on the same key would delete the pods of the first.
 
 ## When the key file is read
 
 The key is read once, at start. A missing or malformed file never stops the start. With no well formed key in it, a warning that names the setting (never the path or the content) is written when an organization is listed in `rental.organizations`, when a run of a rented machine is still open, or when the file could be read and is malformed. The public key file is read at each new rent.
 
-`carmona.deployment.rental.organizations` lists the ids of the organizations that may rent a new machine, and nobody is listed by default. Emptying it stops new rents only: the key is still read, so that what is already rented can be deleted.
+`carmona.deployment.rental.organizations` lists the ids of the organizations that may rent a new machine, and nobody is listed by default. Emptying it stops new rents only: the key is still read and the [sweep](#the-sweep) goes on, so that what is already rented can be deleted.
 
 Every setting is listed in [Settings by service](configuration.md#deployment-service).
