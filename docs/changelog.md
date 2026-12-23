@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, the money of a rented deployment is its whole cost and a true ceiling
+
+In a deployment's [`rental`](api/reference-usage.md#deployments), `costSoFarMicroUsd` now adds all its runs, and `maxCostMicroUsd`, there and [in the catalog](services/catalog.md#machines), holds the [grace after the time limit](operations/rented-machines.md#the-platforms-own-total), so a run that ends at its limit no longer costs more than the maximum shown.
+
 ## 2026-12-23, a rented offer lists only the smaller versions its launch would take
 
 For a [rented](operations/rented-machines.md) offer, [the smaller versions](services/catalog.md#smaller-versions) now leave out what a launch on it would refuse: a gated version, a GGUF version on more than one GPU and a version that the disk does not hold.

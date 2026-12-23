@@ -44,7 +44,7 @@ The offers answer holds the exchange rate (`fxMicroBrlPerUsd`, `fxAsOf`, `fxSour
 | `fit` | set only when `model` was asked ([below](#does-a-model-fit)) |
 | `latencyMs`, `latencyMeasured` | the round trip from the platform's server to the machine in milliseconds, and whether it was measured or estimated ([below](#latency)); both null when nothing is known |
 | `downloadMbps` | the download speed the source states for the machine, in Mbps: the provider's own number, not one the platform measured; only Lium states it, so it is null on every other offer |
-| `maxCostMicroUsd`, `limitMinutes`, `idleMinutes` | on a rentable rented row, the most a run costs until its time limit in micro-USD, and the minutes of the time limit and of the idle stop; null on every other |
+| `maxCostMicroUsd`, `limitMinutes`, `idleMinutes` | on a rentable rented row, the most a run costs in micro-USD, its price for the time limit and the grace after it, and the minutes of the time limit (without the grace) and of the idle stop; null on every other |
 
 The order is own machines first, then the market's by `pricePerHourMicroUsd`, then by `id`.
 
