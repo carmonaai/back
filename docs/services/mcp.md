@@ -90,7 +90,7 @@ The tools of scope `manage`:
 A tool that takes `confirm` acts only with the sentence `action_preview` returned for the same account, tool and arguments.
 The sentence ends in a short digest of those, of the facts that define the action and of a 5-minute window; the window
 before still counts. The acting tool reads the facts again, and when anything moved, or the confirmation was already used,
-it answers `confirm_stale` (409) with a new preview and changes nothing. A call without `confirm` is `invalid_arguments`.
+it answers `confirm_stale` (409) with a new preview and changes nothing (a launch and a resume differ, below). A call without `confirm` is `invalid_arguments`.
 The text is not signed: it stops a slip, not a model that has been fooled. A `member_add` e-mail with white space, a
 quotation mark or a square bracket is `invalid_arguments`.
 
@@ -119,7 +119,7 @@ A confirmation acts once, and a new `action_preview` gives a new one. The servic
 instance at a time. `deployment_launch` is the exception: within its window the same confirmation reaches the API again,
 under the same `Idempotency-Key`, and a launch that had already happened is answered with its deployment and
 `replay: true`. A `deployment_resume` that had no answer can be sent again with the same confirmation while the deployment
-has not moved; once it has, the answer is `confirm_stale`.
+has not moved; once it has, the answer is `confirm_stale`: read the deployment.
 
 A tool call starts a write only in its first 25 seconds, because the gateway cuts the call at 60. The revoke of the
 `chat_test` key goes however late it is.
@@ -161,7 +161,7 @@ send again with the same arguments, and its `detail` says so.
 | `offer_unknown` | 422 | no machine is offered under the id of a launch |
 | `offer_unavailable` | 409 | `action_preview`: the machine is held |
 | `wrong_state` | 409 | the deployment is not stopped or failed (resume), or not serving (`chat_test`) |
-| `upstream_timeout` | 504 | a write would have started more than 25 seconds into the call: nothing was sent |
+| `upstream_timeout` | 504 | a write, other than the revoke of the `chat_test` key, would have started more than 25 seconds into the call, so it was not sent |
 | `reconnect` | 401 | the inner call was answered 401 |
 | `no_credit` | the inner call's | the organization has no credit |
 | `service_unavailable` | 503, or the inner call's | a read got no answer; or a refusal that names no `code` and is not a 400, 401, 403, 404, 409 or 429 |
