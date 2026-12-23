@@ -933,7 +933,7 @@ func TestPullAndStartFailuresAreFailed(t *testing.T) {
 	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "FAILED")
 	_, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
-	if want := `{"id":"e1","phase":"FAILED","exitCode":null,"error":"image_pull_failed","log":[],"pull":null}`; body != want {
+	if want := `{"id":"e1","phase":"FAILED","exitCode":null,"error":"image_pull_failed","log":["registry unreachable"],"pull":null}`; body != want {
 		t.Errorf("pull failure: got %s", body)
 	}
 	code, body := putEngine(a, "e1", goodArgs())
@@ -948,7 +948,7 @@ func TestPullAndStartFailuresAreFailed(t *testing.T) {
 	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "FAILED")
 	_, body = callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
-	if want := `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":[],"pull":null}`; body != want {
+	if want := `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":["no such device"],"pull":null}`; body != want {
 		t.Errorf("start failure: got %s", body)
 	}
 	callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
@@ -956,6 +956,54 @@ func TestPullAndStartFailuresAreFailed(t *testing.T) {
 	if f.container() != nil {
 		t.Error("the container of a failed start was kept")
 	}
+}
+
+// A refusal's text is the daemon's and may echo what the daemon was given: the keys and a token go before the cut, so no part of one is left, also
+// where the cut of 1000 bytes would have gone through it.
+func TestTheLogOfARefusedStartHidesTheSecrets(t *testing.T) {
+	for name, secret := range map[string]string{"the engine key": testKey, "the agent key": agentKey, "a Hugging Face token": goodToken} {
+		for where, msg := range map[string]string{
+			"in a short text": "refused " + secret,
+			// the last 997 bytes of the text as Docker said it begin inside the secret, 20 characters before its end
+			"across the cut": strings.Repeat("x", 500) + secret + strings.Repeat("y", 977),
+		} {
+			var out syncBuf
+			f := newFake()
+			f.startErr = &apiError{500, msg}
+			a := newAgent(agentKey, []string{testImage}, f, log.New(&out, "", 0))
+			putEngine(a, "e1", goodArgs())
+			waitPhase(t, a, "e1", "FAILED")
+			_, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
+			for what, got := range map[string]string{"the answer": body, "the agent's log": out.String()} {
+				if !strings.Contains(got, "***") || strings.Contains(got, secret[:10]) || strings.Contains(got, secret[len(secret)-10:]) {
+					t.Errorf("%s, %s, %s: %q", name, where, what, got)
+				}
+			}
+		}
+	}
+}
+
+// The text is cut into lines where the runtime joins its words, a text with nothing in it is no line, and the cut never splits a character.
+func TestTheLinesOfARefusedStart(t *testing.T) {
+	for name, c := range map[string]struct {
+		msg  string
+		want []string
+	}{
+		"blank parts":      {": one: : two\nthree: ", []string{"one", "two", "three"}},
+		"two byte letters": {strings.Repeat("é", 800), []string{"..." + strings.Repeat("é", 498)}},
+	} {
+		f := newFake()
+		f.startErr = &apiError{500, c.msg}
+		_, lines := failedEngine(t, newTestAgent(f))
+		sameLines(t, name, lines, c.want)
+	}
+	f := newFake()
+	f.startErr = &apiError{500, ""}
+	a := newTestAgent(f)
+	putEngine(a, "e1", goodArgs())
+	waitPhase(t, a, "e1", "FAILED")
+	code, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
+	wantCall(t, "no text", code, body, 200, `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":[],"pull":null}`)
 }
 
 func TestGetUnknownIs404(t *testing.T) {
