@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, a rented machine with no request, or taken away, ends its deployment
+
+A serving rented deployment whose engine has processed no token for `rental.idle` (60 minutes by default) is now [stopped](operations/rented-machines.md#the-limits-of-a-run) with the reason `idle_timeout`, and `idleSince` of its `rental` says since when no request came. A pod that the provider takes away while the deployment serves, or while it is checked, now [fails the deployment at once](operations/rented-machines.md#the-agent-of-a-rented-machine) as `machine_taken`, and nothing is rented again by itself. [More time](operations/rented-machines.md#more-time) is now refused for an organization that is not active, and a stop pressed while it is asked wins.
+
 ## 2026-12-23, more time for a rented machine
 
 An owner or an admin can [add 1 to 4 hours](operations/rented-machines.md#more-time) to a serving rented deployment: `POST /organizations/{org}/deployments/{name}/extend`, which the gateway routes with the other actions. A repeat of the same body adds nothing, the money is counted before the provider is asked, and a provider that does not confirm the new end answers 503 `provider_unavailable`. By default a limit cannot go past the outer end asked of the provider at the rent. The read of the list behind an offer, and each call of an extend, now have 6 s instead of 20.
