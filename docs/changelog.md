@@ -11,6 +11,7 @@ In a deployment's [`rental`](api/reference-usage.md#deployments), `costSoFarMicr
 ## 2026-12-23, a rented offer lists only the smaller versions its launch would take
 
 For a [rented](operations/rented-machines.md) offer, [the smaller versions](services/catalog.md#smaller-versions) now leave out what a launch on it would refuse: a gated version, a GGUF version on more than one GPU and a version that the disk does not hold.
+
 ## 2026-12-23, an organization's own model answers at zero credit
 
 At zero credit, [chat and the model list](services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate) are no longer refused at the gateway: a model the organization registered for itself, on a rented or an own machine, is never charged per token and is served, and inference-service answers the 402 for a public model. Files, batches and every other `/v1` path answer 402 as before. Roll out inference-service first and the gateway after it: the other way round, a public model is served without credit for that moment. This closes row 44 of [Known gaps](reference/gaps.md).
