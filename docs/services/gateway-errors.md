@@ -44,6 +44,16 @@ did not answer in time therefore reach it as errors, and it writes the 503 with 
 code, or the 504 `upstream_timeout` for a timeout. A failed connect counts as a breaker failure. A route with no
 breaker gets the generic `service_unavailable` 503 from it for an unreachable upstream.
 
+## The refusals of a rented launch
+
+These are not the gateway's: deployment-service writes them in its own problem body, and the gateway passes them through. The other refusals of the deployment calls are in the [API reference](../api/reference-usage.md#errors-of-the-deployment-calls). Each has one fixed English message, as every refusal of the API has; the website writes its own sentence from the `code`.
+
+| Status | `code` | Message | When |
+|---|---|---|---|
+| 422 | `rental_token_refused` | a rented machine takes no Hugging Face token | a launch on a rented machine with a Hugging Face token, or of a gated model |
+| 422 | `rental_requirements` | the machine does not meet the requirements for renting (memory, disk, driver, number of cards or price) | more than one card for `basalt` or `llamacpp` on a rented machine, or a disk too small for the model |
+| 422 | `rental_budget_short` | the spending limit for rented machines is used up, nothing was rented | the budget for rented machines does not hold this price for the time limit and the grace |
+
 ## The access log
 
 `AccessLogFilter` writes one JSON line per request — refusals included, because it wraps the security chain —
