@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, a refused engine start says why
+
+When Docker refuses to pull, create or start an engine, the [agent's answer](operations/own-machine.md#the-agents-routes) now holds what Docker said, with the secrets replaced, so the [event `engine_log`](services/deployment.md#events) shows the cause where there was nothing. The agent keeps the end of a long message and no longer its first 200 bytes, and deployment-service writes one warning line for an engine that stopped before it served. An agent image built before this answers an empty `log`, as before.
+
 ## 2026-12-23, a rent that was never asked costs nothing
 
 A rented run for which [no rent call was ever sent](operations/rented-machines.md#releasing-a-machine), as when the provider refuses the template, is now closed at no cost at once, instead of being counted until a pod could no longer appear. A machine given back as [too slow](operations/rented-machines.md#the-limits-of-a-run) leaves its measured speed in the log, and [Lium's price list](services/catalog.md#freshness-and-limits) is now kept 5 minutes instead of 30.
