@@ -6,7 +6,7 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 
 ## 2026-12-23, a rented machine with no request, or taken away, ends its deployment
 
-A serving rented deployment whose engine has processed no token for `rental.idle` (60 minutes by default) is now [stopped](operations/rented-machines.md#the-limits-of-a-run) with the reason `idle_timeout`, and `idleSince` of its `rental` says since when no request came. A pod that the provider takes away while the deployment serves, or while it is checked, now [fails the deployment at once](operations/rented-machines.md#the-agent-of-a-rented-machine) as `machine_taken`, and nothing is rented again by itself. [More time](operations/rented-machines.md#more-time) is now refused for an organization that is not active, and a stop pressed while it is asked wins.
+A serving rented deployment whose engine has counted no new token and has had no request running for `rental.idle` (60 minutes by default) is now [stopped](operations/rented-machines.md#the-limits-of-a-run) with the reason `idle_timeout`, and `idleSince` of its `rental` says since when no request came. A pod that the provider takes away while the deployment serves, or while it is checked, now [fails the deployment at once](operations/rented-machines.md#the-agent-of-a-rented-machine) as `machine_taken`, and nothing is rented again by itself. [More time](operations/rented-machines.md#more-time) is now refused for an organization that is not active, and a stop pressed while it is asked wins.
 
 ## 2026-12-23, more time for a rented machine
 
