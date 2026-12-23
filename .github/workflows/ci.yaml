@@ -57,6 +57,7 @@ jobs:
           bash docker/check-copies-guards.sh
           bash docker/check-mcp.sh
           bash docker/check-mcp-guards.sh
+          bash docker/pick-modules-test.sh
 
       # The documentation says numbers and names that the code owns (counts, key prefixes, limits, Retry-After, alert names, links into
       # this repository, the nav). Each is read from the code here and looked for on its page, so a drift fails now and not in a review.
