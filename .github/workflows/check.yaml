@@ -1,0 +1,119 @@
+# The tests of a change BEFORE the join, on a throwaway branch check/<name>: only the modules that the change can affect (docker/pick-modules.sh),
+# one job each, the two slow services split. It never replaces ci.yaml, which runs everything after every push to main.
+#   pick    reads which module pointers moved against main and prints the job matrix
+#   test    one job per matrix entry
+#   checks  the cheap checks, the same steps as the job `checks` of ci.yaml
+#   agent   the machine agent's Go tests, only when machine-agent/ changed
+# Nothing from a branch name or a commit message reaches a shell line.
+name: check
+
+on:
+  push:
+    branches: ['check/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pick: ${{ steps.pick.outputs.pick }}
+    steps:
+      # all of the history: the change is what this branch has on top of main
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/fetch-modules
+        with:
+          token: ${{ secrets.CARMONAI_TOKEN }}
+
+      - name: Pick the modules
+        id: pick
+        run: |
+          base=$(git merge-base origin/main HEAD)
+          out=$(bash docker/pick-modules.sh "$base" HEAD)
+          echo "$out"
+          echo "pick=$out" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: pick
+    if: fromJSON(needs.pick.outputs.pick).include[0]
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest   # Docker preinstalled; Testcontainers needs a Linux runner
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pick.outputs.pick).include }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/fetch-modules
+        with:
+          token: ${{ secrets.CARMONAI_TOKEN }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # the arguments come from file names of the tree, so they go through a variable and are never read as shell text
+      - name: Build and test
+        env:
+          ARGS: ${{ matrix.args }}
+        run: mvn -B $ARGS
+
+  # the same steps as the job `checks` of ci.yaml
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/fetch-modules
+        with:
+          token: ${{ secrets.CARMONAI_TOKEN }}
+
+      - name: Check the copies agree
+        run: |
+          bash docker/check-copies.sh
+          bash docker/check-copies-guards.sh
+          bash docker/check-mcp.sh
+          bash docker/check-mcp-guards.sh
+          bash docker/pick-modules-test.sh
+
+      - name: Check the docs agree with the code
+        run: |
+          bash docker/check-docs.sh
+          bash docker/check-docs-guards.sh
+
+      - name: Check the rules, their tests and the dashboards
+        run: |
+          bash docker/check-prometheus.sh
+          bash docker/check-dashboards.sh
+
+  agent:
+    needs: pick
+    if: fromJSON(needs.pick.outputs.pick).agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Test the machine agent
+        run: docker build --target test machine-agent
