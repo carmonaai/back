@@ -1,13 +1,13 @@
 # Rented machines
 
-This page is for the person who runs the stack and wants it to rent GPU machines from a provider. **No code path rents a machine yet.** What exists is the record of the money, the [gates of a launch](#the-gates-of-a-launch), the settings, the two key files, the [release](#releasing-a-machine) of a rented machine and the [sweep](#the-sweep) of pods nobody owns; the calls that rent and delete the pod of a run are not written. The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
+This page is for the person who runs the stack and wants it to rent GPU machines from a provider. The service [rents the pod](#what-a-rental-does) of a run and [deletes it](#releasing-a-machine), but it does not reach the agent on a rented machine yet, so a launch on one cannot serve. The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
 
 ## What limits the money
 
 In the order they are trusted:
 
 1. **The budget of the key itself**, which you set at the provider and no program here can raise (next section).
-2. **A deletion asked of the provider** (not built yet): at the rent the provider is to be told to delete the machine by itself after the time limit and the grace, with an outer end in whole hours. The record of each run has a place for both ends.
+2. **A deletion asked of the provider**: at the rent the provider is told to delete the machine by itself after the time limit and the grace, with an outer end in whole hours. The record of each run keeps both ends.
 3. **The platform's own total**, in millionths of a US dollar, written before the provider is called (below).
 4. **The sweep**, which deletes a pod of this installation that nothing owns ([below](#the-sweep)).
 
@@ -24,7 +24,7 @@ A database restored from an older copy forgets what was spent, so after a restor
 
 ## The gates of a launch
 
-A rented machine is offered as `lium:<executor id>:<cards>`, with 1, 2, 4 or 8 cards. Nothing answers such an id yet, so a launch on one ends as `offer_unknown`. These are the gates it has to pass, in this order, each before anything is written:
+A rented machine is offered as `lium:<executor id>:<cards>`, with 1, 2, 4 or 8 cards, when the provider's list shows a machine that passes [the rules](#what-can-be-offered). These are the gates a launch on it has to pass, in this order, each before anything is written:
 
 1. **Who may rent.** The organization is in `rental.organizations` and the id names a number of cards. Otherwise `offer_unknown`, and the provider is not asked.
 2. **The offer.** `offer_unknown` when the provider has none, `offer_unavailable` when a deployment of ours already holds that machine.
@@ -36,9 +36,38 @@ The first gate is asked a second time before the rent: an organization taken off
 
 A launch on a machine of your own goes through the second gate only, beside the check every launch runs that the model fits the machine's cards and their memory: nobody is asked who may rent, a Hugging Face token is taken, and there is no disk test and no rental budget. A resume (**Retomar** on the website) runs no second disk test.
 
+## What can be offered
+
+The list of machines is read from the provider and kept for 30 seconds. A number of cards of one machine is offered only when `rental.organizations` is not empty, the key was read and all of this holds:
+
+- that many cards are free, and the machine rents as few as that;
+- the card is in the platform's table of GPUs and has at least 16 GB;
+- the driver is at least `rental.min-driver`, and a driver of the 615 series is 615.71.09 or newer;
+- the share of the machine's RAM and free disk that goes with those cards is at least `rental.min-ram-gb` and `rental.min-disk-gb`;
+- the price of those cards together is above zero and at most `rental.max-price-per-hour-micro-usd`;
+- the machine's tier is `secure` or `spot`, it is not offered as spot only and no notice is scheduled on it;
+- it has at least three free ports and the sysbox runtime.
+
+A model fits the disk of an offer when that share of free disk is at least twice the sum of the model's weights and 40 GiB.
+
+## What a rental does
+
+The rent is one step of the start, safe to repeat: every time it looks at what the provider already has before it creates anything.
+
+1. While the run has no row yet, the offer is read again, fresh. If the machine is no longer offered the deployment fails `offer_gone`, and if its price is more than one cent an hour above the one the launch showed, `price_changed`.
+2. The [row of the run](#the-platforms-own-total) is written, which counts the money before anything is asked of the provider. A total that no longer fits the budget fails the deployment `budget_short`.
+3. The pod is looked for by its name, `cm-<deployment id>-<run>`. A pod that is there is taken over, and nothing more is rented: steps 4 and 5 are left out.
+4. A template of the same name is made, or the one that is there is used: the agent image of `rental.agent-image` pinned by its digest, the ports 22, 7870 and 7871, the start script, and the settings of the agent, with a key made for this run alone.
+5. The pod is rented with an idempotency key of the run, so that a repeat never rents a second one, and its id is stored at once.
+6. The provider is told when to remove the pod (the time limit and the grace), and the template, which holds the agent's key, is deleted.
+
+A rent the provider refuses, with no pod of the name listed, closes the run at no cost and deletes the template, and the deployment fails `budget_short` (the budget or balance at the provider), `price_changed` or `offer_gone`. Anything else (no answer, a timeout, a 429 or a server error, a list that cannot be read, or a refusal while the pod is listed) leaves the run open, and the step comes again until the start runs out of time (`machine_unreachable`).
+
+Because the agent on a rented machine is not reached yet, a deployment that rented stays in `renting` until `rental.renting-timeout`, fails `renting_timeout`, and its machine is deleted.
+
 ## Releasing a machine
 
-A rented machine is released by deleting it, with its disk, so the hold on it is freed only when the provider proves it gone. No agent is asked: a machine that is gone has none. While the removal is not proven, the deployment stays in `stopping`. After the 12 minutes of that state it lands with the event `release_pending` and the detail `removal_unconfirmed`, keeps the hold, and the platform asks again every minute until the machine is gone (event `released`).
+A rented machine is released by deleting it, with its disk, so the hold on it is freed only when the provider proves it gone. No agent is asked: a machine that is gone has none. The service deletes the pod by its id and counts it gone only once that delete was answered, the pod is not found by its id and the account lists no pod of its name (a pod found under the name with another id is deleted too). A pod that was asked for and never seen is given up 10 minutes after the last rent call. While the removal is not proven, the deployment stays in `stopping`. After the 12 minutes of that state it lands with the event `release_pending` and the detail `removal_unconfirmed`, keeps the hold, and the platform asks again every minute until the machine is gone (event `released`).
 
 ## The sweep
 
