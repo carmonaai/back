@@ -123,9 +123,10 @@ a retry would replay tokens the client has — the stream carries the error and 
 
 | Hop | Connect | Read | Set in |
 |---|---|---|---|
-| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions` and `/v1/models` 660 s, files and batches 60 s, a deployment launch 25 s, the catalog reads 20 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
+| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions` and `/v1/models` 660 s, files and batches 60 s, `/mcp` 60 s, a deployment launch 25 s, the catalog reads 20 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
 | Feign clients (account, auth, usage, billing, batch, model, organization, deployment services) | 1000 ms | 3 s; 5 s for deployment → model and deployment → billing | `spring.cloud.openfeign.client.config.<name>` |
 | gateway → auth (key lookup, JWKS) | 1000 ms | 2 s | `GatewayApplication` |
+| mcp-service → gateway (a tool's calls) | 2000 ms | 30 s; no redirect, no retry; an answer cut at 8 MiB | `Gateway` |
 | inference → model-service (registered models) | 1000 ms | 5 s a page, 30 s a whole read, 2 s for the first read | `ModelRosterSync` |
 | inference → engine, first event | 1000 ms | 30 s (`ttft-timeout`, global; per model if the entry sets one; an optional prefill allowance can raise it for a long prompt) | `Engine`, `InferenceProperties` |
 | inference → engine, whole non-streamed answer | — | 600 s (`response-timeout`, global; a model's own is at most this) | same |
@@ -144,13 +145,16 @@ refuses at once instead of queueing for reactor-netty's 45 s default. The reader
 
 ## Circuit breakers and bulkheads, per route
 
-At the gateway, only the two routes that can absorb a flood have them:
+At the gateway, the two routes that can absorb a flood have both, and the route `mcp` has a bulkhead alone:
 
 | Route | Breaker | Bulkhead (`metadata.max-concurrent`) | Fallback code |
 |---|---|---|---|
 | `inference` (`/v1/chat/completions`, `/v1/models`, `/v1/models/**`) | `inference` | 64 | `inference_unavailable` |
 | `batch` (`/v1/files**`, `/v1/batches**`) | `batch` | 16 | `batch_unavailable` |
+| `mcp` (`/mcp`) | none | 64 | — |
 | console routes | none | none | — |
+
+The route `mcp` has no breaker: with mcp-service down or slow, the client gets a plain 503 or 504.
 
 Both breakers come from one `ResilienceConfiguration`: a sliding window of 20 calls, a minimum of 20 calls,
 a 50% failure rate, 30 s open and 5 half-open probes. A call counts as slow only past 700 s, above the longest

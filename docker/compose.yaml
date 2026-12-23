@@ -375,6 +375,13 @@ services:
     healthcheck: *readiness
     networks: [internal]
 
+  # mcp-service: the door for AI clients that hold a personal token (POST /mcp through the gateway, which drops the token and puts a short JWT in its place). No
+  # database and no secret: every tool calls the gateway again with that JWT.
+  mcp:
+    build: ../api/mcp-service
+    healthcheck: *readiness
+    networks: [internal]
+
   gateway:
     build: ../api/gateway-service
     # The only published port, on loopback. Exactly 8080 by default: with a range, Docker picks any free port in it (not

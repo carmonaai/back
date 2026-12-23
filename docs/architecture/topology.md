@@ -2,7 +2,7 @@
 
 ## What it is
 
-Ten Spring Boot services (the gateway and nine behind it), one Postgres, one Valkey and the model engines
+Eleven Spring Boot services (the gateway and ten behind it), one Postgres, one Valkey and the model engines
 (a simulator by default, vLLM on a GPU), all on a single Docker network. Exactly one container publishes a
 port: the gateway. Everything else — including every management port — is
 reachable only from inside, so the topology of this system is mostly the story of what the gateway forwards
@@ -109,7 +109,7 @@ and what it refuses to.
 <figcaption>The gateway is inside the boundary and is the only way in: it fans out to the console
 services (steps 2–4), to the metering and money pair (steps 5–6), to deployment-service (see the table
 below) and to the <code>/v1</code> lane (steps 7–8); step 9 is the engine call. The picture leaves out model-service, which
-has no gateway route. Where two edges share a segment they are drawn on top of each other, so a line
+has no gateway route, and mcp-service, which the gateway reaches on `/mcp` for an AI client. Where two edges share a segment they are drawn on top of each other, so a line
 appears to pass behind a service rather than through it. The edge to deployment-service runs in the gap between the two rows.</figcaption>
 </figure>
 
@@ -145,10 +145,11 @@ appears to pass behind a service rather than through it. The edge to deployment-
 | `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` | `/billing/organizations/{id}/balance`, `/billing/organizations/{id}/ledger` |
 | `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line` | `/v1/files/**`, `/v1/batches/**` |
 | `inference-service` | — | nothing durable; usage goes to a Valkey stream | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` |
+| `mcp-service` | — | nothing | `/mcp` |
 
 Eight services hold a schema in one Postgres, created by Flyway and versioned by date. Where Hibernate is used
 (account, auth, deployment, model, organization) it only validates; usage, billing and batch use plain JDBC.
-Two services hold none — the point of `/v1` is that after a key-cache hit nothing on the token path reads a database (a miss asks auth-service)
+Three services hold none: the gateway, inference-service and mcp-service. The point of `/v1` is that after a key-cache hit nothing on the token path reads a database (a miss asks auth-service)
 ([schemas](../data/schemas.md), [tenancy](../data/tenancy.md)).
 
 ## Where the state that is not a table lives
@@ -168,16 +169,16 @@ Valkey holds things that expire or are rebuilt, on purpose. Every key has one wr
 
 ## The container set
 
-`docker/compose.yaml` defines twenty services. A plain `up` starts eighteen of them (seventeen stay running:
+`docker/compose.yaml` defines twenty-one services. A plain `up` starts nineteen of them (eighteen stay running:
 `valkey-volume` is a one-shot that fixes the ownership of Valkey's data directory). Two more start only under
-a profile, and five overlay files change the set. The tutorial's command adds the MinIO overlay (three more containers, two of them one-shots that exit), so it ends with eighteen running: the seventeen and MinIO.
+a profile, and five overlay files change the set. The tutorial's command adds the MinIO overlay (three more containers, two of them one-shots that exit), so it ends with nineteen running: the eighteen and MinIO.
 
 | Container | Image or build | Notes |
 |---|---|---|
 | `db` | `postgres:17.11-bookworm` (digest-pinned) | one database, eight schemas |
 | `valkey-volume`, `valkey` | `valkey/valkey:9.0.6` (digest-pinned) | `--appendonly yes --appendfsync everysec`; the first container runs once and exits |
 | `mailpit` | `axllent/mailpit:v1.31.4` | verification and reset mail, locally |
-| `account`, `organization`, `model`, `deployment`, `auth`, `usage`, `billing`, `inference`, `batch`, `gateway` | `build: ../api/<name>/Dockerfile` | one jar per service, non-root, port 8080, management 8081 |
+| `account`, `organization`, `model`, `deployment`, `auth`, `usage`, `billing`, `inference`, `batch`, `gateway`, `mcp` | `build: ../api/<name>/Dockerfile` | one jar per service, non-root, port 8080, management 8081 |
 | `engine` | the simulator image, built once with `docker/sim/build.sh` (`ENGINE_IMAGE` swaps it) | the default engine; `ENGINE_REPLICAS` scales it |
 | `engine-own` (profile `own-engine`), `engine-lb` (profile `fleet`) | the simulator again; `nginx:1.28-alpine` | a stand-in for a rented GPU in the smoke test; a replica picker for the fleet stand-in, not a product component |
 | `tools` | built from `docker/tools` | a script host on the network: smoke, benches and the calls to internal endpoints |
@@ -190,7 +191,7 @@ off), `compose.fleet.yaml` (two simulators, `engine-a` and `engine-b`, with the 
 (the model list read from a file) and `compose.machine.yaml` (the two secrets and the settings that point deployment-service at an own machine, which CI does not use; see [Run the stack on an own machine](../operations/own-machine.md)). There is one network, `internal`, and the gateway is on it with everything
 else.
 
-Compose wires readiness, not just startup: the healthcheck of each of the ten Java services opens a socket to its own
+Compose wires readiness, not just startup: the healthcheck of each of the eleven Java services opens a socket to its own
 management port and greps `/actuator/health/readiness` for `UP`, so `service_healthy` means "answering". The other
 containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/health` where the engine has a shell, `promtool`). That probe exists in `compose.gpu.yaml` (the `vllm` container) and on `engine-lb` (the fleet profile's nginx); the simulator service `engine` has none, because its image has no shell, so `service_healthy` is not a promise about it and inference-service starts as soon as the engine container has started.
 
@@ -198,6 +199,8 @@ containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/
 
 | Caller | Callee | How | Why |
 |---|---|---|---|
+| `gateway-service` | `mcp-service` | HTTP route `/mcp` | an AI client's calls, with the JWT that its personal token was exchanged for |
+| `mcp-service` | `gateway-service` | HTTP (JDK client) | every tool call, with that JWT |
 | `gateway-service` | `auth-service` | WebClient | `GET /api-keys/{hash}` on a cache miss, and `GET /auth/jwks` |
 | `account-service` | `organization-service` | Feign `OrganizationController` | memberships for export and erasure |
 | `account-service`, `auth-service` | each other | Feign `AuthController` / `AccountController` | `closeSessions` on erasure and password reset, the personal tokens of an export, credential check and `whoami` |
@@ -241,7 +244,7 @@ cycle costs.
 An edge proxy in front of gateway replicas (Caddy is the design), a network split in three, and Kubernetes
 with a Deployment per service are design only and are not built ([what is not built](../reference/not-built.md)). A second replica of the gateway or of inference-service already works: the flood brake,
 the key cache, the credit flag and the in-flight slot leases are in Valkey. What stays in one JVM's memory is,
-in the gateway, the route bulkhead permits, the count of uploads arriving per organization and route, and the local buckets that take over when Valkey is down; and, in inference-service, the virtual in-flight token counters, the leases that JVM holds, its reading of each replica's health, drain state and token budget, the memory budget for request bodies, and the readings the reconciler compares. [Known gaps](../reference/gaps.md) has them.
+in the gateway, the route bulkhead permits, the count of uploads arriving per organization and route, and the local buckets that take over when Valkey is down; and, in inference-service, the virtual in-flight token counters, the leases that JVM holds, its reading of each replica's health, drain state and token budget, the memory budget for request bodies, and the readings the reconciler compares; and, in mcp-service, the confirmations already used. [Known gaps](../reference/gaps.md) has them.
 
 ## Where to look
 

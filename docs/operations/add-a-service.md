@@ -142,7 +142,7 @@ Three edits, and the third is the one that is forgotten:
 3. In `docker/prometheus/rules.test.yml` add a case like "ServiceDown names deployment-service when it stops answering",
    and run `bash docker/check-prometheus.sh`.
 
-The words "ten services" in the comments and the [Alerts](alerts.md) page change with the count.
+The words "eleven services" in the comments and the [Alerts](alerts.md) page change with the count.
 
 ## 9. The smoke test
 

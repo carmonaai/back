@@ -2,10 +2,10 @@
 
 ## What it is
 
-Carmona is one repository and one Maven build of seventeen modules under `api/`: seven **libraries** that
-hold a contract (and, in two of them, a value type both sides compute with), and ten **services**, each a
-Spring Boot application. Eight of the services own a Postgres schema; the gateway and inference-service own
-none. A service may call another service's library and may never read another service's
+Carmona is one repository and one Maven build of eighteen modules under `api/`: seven **libraries** that
+hold a contract (and, in two of them, a value type both sides compute with), and eleven **services**, each a
+Spring Boot application. Eight of the services own a Postgres schema; the gateway, inference-service and
+mcp-service own none. A service may call another service's library and may never read another service's
 tables. Where two services genuinely need each other's data, they call each other — and the page below is
 mostly about what that costs.
 
@@ -46,6 +46,7 @@ at a stub instead of a container.
 | `api/batch-service` | service | `batch-service` | `organization` |
 | `api/inference-service` | service | `inference-service` | none |
 | `api/gateway-service` | service | `gateway-service` | none |
+| `api/mcp-service` | service | `mcp-service` | none |
 
 Apart from that one library-to-library edge, every library's dependency list is the same two entries:
 `spring-cloud-starter-openfeign` and `lombok` (and, for tests only, `spring-boot-starter-test` in `billing`,
