@@ -110,7 +110,7 @@ the gateway holds configuration and the access log, and mcp-service holds nothin
 | `usage` | usage-service | `usage_event`, `usage_window`, `usage_seal`, `refused_request` |
 | `billing` | billing-service | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` |
 | `batch` | batch-service | `file` (metadata; the content is in an S3 bucket), `batch`, `batch_line` |
-| `deployments` | deployment-service | `deployment`, `machine`, `loaded_model`, `deployment_event` |
+| `deployments` | deployment-service | `deployment`, `machine`, `loaded_model`, `deployment_event`, `rental_run` |
 
 `spring.flyway.schemas` in each service's `application.yaml` points at its own schema. In the five services that
 use Hibernate (account, auth, deployment, model, organization) `hibernate.default_schema` does too, and
@@ -186,7 +186,7 @@ A refusal is not in that table. `V2026.11.17.001__refused_request.sql` makes `re
 `CHECK` either: the Java side leaves out a record that does not fit. `PartitionJob` makes and drops its partitions on the same
 schedule, in a transaction of its own. It is a new table, so its migration lifts no timeout.
 
-## deployments: four tables, nothing deleted
+## deployments: five tables, nothing deleted
 
 `V2026.11.15.001__create_tables.sql` of deployment-service makes `deployment` (`UNIQUE (organization_id, name)`; the name
 must match `^[a-z0-9][a-z0-9._-]{0,63}$` and the state is one of a closed set of words, a named `CHECK`),
@@ -221,6 +221,11 @@ anything else as `invalid`; the one free text is the engine's own exception line
 keys removed. The table and every new column carry a `COMMENT` that says what it is for, and the tables say that they hold no personal data.
 
 `V2026.12.09.001__machine_hours.sql` adds four columns to `loaded_model`, the machine time of a run. `price_per_hour_micro_brl` is the run's price, copied from the machine when the line opens. `slice_ms` is the length of one debit, from 10,000 to 3,600,000, copied from the setting at the same moment so that a changed setting never moves a slice already posted. `billed_until` is how far the ledger has been debited (`connected_at` at the start). `billed_micro_brl` is the sum debited so far, `NOT NULL DEFAULT 0` so that a sum over lines needs no `COALESCE`. Three of them carry a named check of their own (`loaded_model_price_not_negative`, `loaded_model_slice_in_range`, `loaded_model_billed_not_negative`; `billed_until` has none of its own), and two checks span columns: `loaded_model_meter_is_whole` (price, slice and `billed_until` are all null or all set; null means the line is not metered, which is the case for the operator's own lines and for lines older than the migration) and `loaded_model_billed_inside_the_line` (`billed_until` lies from `connected_at` to `stopped_at`, so that a close below a debit that was posted is refused by the table as well). That is five checks in all. There is no index: the table holds one row for each run. [Money](money.md) says what the meter does with these columns.
+
+`V2026.12.17.001__rental.sql` makes `rental_run`, one row for each run of a deployment that rents a machine (primary key
+`(deployment_id, run)`), written before the provider is called and open until the pod is proven gone (`removed_at`, which a check
+refuses with no `deleted_at`). The same file adds `price_per_hour_micro_usd` to `machine`, and `activity_mark` and `activity_at` to
+`deployment`. [Rented machines](../operations/rented-machines.md) says what the money total does with the rows.
 
 ## accounts: what outlives an account
 
@@ -260,8 +265,8 @@ estimate.
 ## What the missing foreign keys cost
 
 Inside one schema the constraints are real: `account_token.account_id` cascades from `account`,
-`membership.organization_id` references `organization`, `batch_line.batch_id` references `batch`, and `machine`
-and `loaded_model` reference `deployment`. Across
+`membership.organization_id` references `organization`, `batch_line.batch_id` references `batch`, and `machine`,
+`loaded_model`, `deployment_event` and `rental_run` reference `deployment`. Across
 schemas there is nothing — and in `auth` not even inside it: `api_key.organization_id`, `session.account_id` and
 `personal_token.account_id` are plain strings, because each would point into another service's schema.
 
