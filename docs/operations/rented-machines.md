@@ -48,7 +48,7 @@ A launch on a machine of your own goes through the second gate only, beside the 
 
 ## What can be offered
 
-The list of machines is read from the provider and kept for 30 seconds. When a read for an offer fails, that is kept as long, as a list with no machine in it, so a provider that is down is asked once in that time and not once for each row; a rent asks the provider every time. A number of cards of one machine is offered only when `rental.organizations` is not empty, the key was read and all of this holds:
+The list of machines is read from the provider and kept for 30 seconds. When a read for an offer fails, that is kept as long, as a list with no machine in it, so a provider that is down is asked once in that time and not once for each row; a rent asks the provider every time. A read for an offer may have a customer waiting for it, so it has 6 s for the whole call; a rent has 20 s, like the other calls of the pipeline and the sweep. A number of cards of one machine is offered only when `rental.organizations` is not empty, the key was read and all of this holds:
 
 - that many cards are free, and the machine rents as few as that;
 - the card is in the platform's table of GPUs and has at least 16 GB;
