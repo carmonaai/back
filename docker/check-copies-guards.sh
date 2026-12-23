@@ -98,6 +98,12 @@ breaks 'PinTrustTest: ' 's/@Test/@org.junit.jupiter.api.Test/' "api/inference-se
 breaks '"carmona-agent-identity-v1\n" is in' 's/^package .*/&\nclass Reader { static final String M = "carmona-agent-identity-v1\\n"; }/' "api/inference-service/$J/inference/PinWatcher.java"
 breaks '"carmona-agent-identity-v1\n" is in' 's/carmona-agent-identity-v1/carmona-agent-identity-v2/' "api/deployment-service/$J/deployment/AgentIdentity.java"
 
+# 10. The personal token's headers: set and stripped by the gateway, read by mcp-service alone.
+breaks '"id-personal-token" is in' 's/"id-personal-token"/"id-personal-tokens"/' "api/mcp-service/$J/mcp/McpController.java"
+breaks '"id-personal-token" is in' 's/^package .*/&\nclass Reader { static final String H = "id-personal-token"; }/' "api/usage-service/$J/usage/UsageResource.java"
+breaks '"mcp-scope" is in' 's/"mcp-scope"/"mcp-scopes"/g' "api/gateway-service/$J/gateway/IdentityHeadersFilter.java"
+breaks '"mcp-scope" is in' 's/"mcp-scope"/"mcp-scopes"/g' "api/mcp-service/$J/mcp/McpController.java"
+
 # the one thing that may differ: the callees
 f="$work/api/account-service/$J/account/InternalToken.java"
 cp "$f" "$bak/callees"

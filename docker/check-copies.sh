@@ -69,7 +69,7 @@ spelled only '"apikey:"' $AUTH/ApiKeyService.java $GW/ApiKeyAuthenticationManage
 spelled only '"no_credit:"' api/billing-service/$J/billing/CreditFlags.java $GW/ApiKeyAuthenticationManager.java $INF/Admission.java
 
 # 3. The identity headers: set and stripped by the gateway, read by inference-service and batch-service, sent by the batch worker, read by the controllers. gateway-held-ms (how long the gateway held the request) is set and stripped by the gateway and read by inference-service alone.
-spelled only '"id-account"' $GW/IdentityHeadersFilter.java api/{account,auth,billing,deployment,organization,usage}/$J/*/*Controller.java
+spelled only '"id-account"' $GW/IdentityHeadersFilter.java api/{account,auth,billing,deployment,organization,usage}/$J/*/*Controller.java api/mcp-service/$J/mcp/McpController.java
 spelled only '"id-organization"' $GW/IdentityHeadersFilter.java $INF/Caller.java $BATCH/Caller.java $BATCH/BatchWorker.java
 spelled only '"id-api-key"' $GW/IdentityHeadersFilter.java $INF/Caller.java $BATCH/Caller.java $BATCH/BatchWorker.java
 spelled only '"batch-line"' $GW/IdentityHeadersFilter.java $INF/Caller.java $BATCH/BatchWorker.java
@@ -114,5 +114,9 @@ for c in PinBook PinTrust; do same "$c" '/^package /d;/^import ai\.carmona\./d' 
 for c in TestCerts PinBookTest PinTrustTest; do same "$c" '/^package /d;/^import ai\.carmona\./d' api/deployment-service/$TP/deployment/$c.java api/inference-service/$TP/inference/$c.java; done
 spelled only '"carmona-agent-identity-v1\n"' api/deployment-service/$P/deployment/AgentIdentity.java
 
+# 10. The personal token's headers: set and stripped by the gateway, read by mcp-service alone.
+spelled only '"id-personal-token"' $GW/IdentityHeadersFilter.java api/mcp-service/$J/mcp/McpController.java
+spelled only '"mcp-scope"' $GW/IdentityHeadersFilter.java api/mcp-service/$J/mcp/McpController.java
+
 (( bad == 0 )) || exit 1
-echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned, and the certificate pin's book and trust manager are the same in the two services that use them"
+echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned, and the certificate pin's book and trust manager are the same in the two services that use them, and the personal token's headers are the gateway's and mcp-service's"
