@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, more time for a rented machine
+
+An owner or an admin can [add 1 to 4 hours](operations/rented-machines.md#more-time) to a serving rented deployment: `POST /organizations/{org}/deployments/{name}/extend`, which the gateway routes with the other actions. A repeat of the same body adds nothing, the money is counted before the provider is asked, and a provider that does not confirm the new end answers 503 `provider_unavailable`. By default a limit cannot go past the outer end asked of the provider at the rent. The read of the list behind an offer, and each call of an extend, now have 6 s instead of 20.
+
 ## 2026-12-23, rented machines: the time limit, a slow download, resume and the money of a deployment
 
 A run of a rented machine now [ends at its time limit](operations/rented-machines.md#the-limits-of-a-run) (`time_limit`), and a machine that downloads the model too slowly is given back (`machine_too_slow`); either way the machine is deleted and nothing is rented again by itself. A resume of a rented machine reads today's price of the whole offer and is refused after a slow machine, for an organization that may no longer rent and over the budget. Every [deployment](api/reference-usage.md#deployments) on a rented machine answers `rental`, its money in US dollars.

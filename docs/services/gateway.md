@@ -179,7 +179,7 @@ looked at.
 |---|---|
 | `read` | `GET` on `auth` (whoami), `personal-tokens`, `account`, `organization`, `organization-members`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `usage-deployment`, `usage-deployment-requests`, `catalog`, `catalog-offers`, `catalog-smaller`, `catalog-presets` |
 | `manage` | `POST` on `auth-logout-all`, `organization`, `organization-members`, `api-keys`; `PUT` on `account-rename`, `organization-rename`, `organization-member`; `DELETE` on `personal-token`, `organization`, `organization-member`, `api-keys`; `GET` on `account-export` |
-| `spend` | `POST` on `deployment-launch` and `deployment-actions` (cancel, stop, resume, end) |
+| `spend` | `POST` on `deployment-launch` and `deployment-actions` (cancel, stop, resume, end, extend) |
 
 Everything else is closed to a personal token whatever its scope: closing an account, signing in, registering and the
 mailed links, changing an e-mail address, creating a personal token, the model check that takes a Hugging Face token, and all of `/v1`.
@@ -248,7 +248,7 @@ forgot to declare one.
 | `deployments` | `GET` | `/organizations/{organization}/deployments`, `.../deployments/{name}` | `deployment:8080` | 15 s | — |
 | `deployment-reads` | `GET` | `/organizations/{organization}/deployments/{name}/events`, `/organizations/{organization}/offers`, `/organizations/{organization}/deployments/{name}/gpu` | `deployment:8080` | 15 s | — |
 | `deployment-launch` | `POST` | `/organizations/{organization}/deployments/launch` | `deployment:8080` | 25 s | — |
-| `deployment-actions` | `POST` | `/organizations/{organization}/deployments/{name}/{action}`, where `action` is `cancel`, `stop`, `resume` or `end` | `deployment:8080` | 15 s | — |
+| `deployment-actions` | `POST` | `/organizations/{organization}/deployments/{name}/{action}`, where `action` is `cancel`, `stop`, `resume`, `end` or `extend` | `deployment:8080` | 15 s | — |
 | `usage-deployment` | `GET` | `/usage/organizations/{organization}/deployments/{name}/requests`, `.../requests/{requestId}`, `.../window` | `usage:8080` | 30 s | — |
 | `catalog` | `GET` | `/catalog/models`, `/catalog/models/lookup` | `deployment:8080` | 20 s | — |
 | `catalog-offers` | `GET` | `/organizations/{organization}/catalog/offers` | `deployment:8080` | 20 s | — |
@@ -269,10 +269,10 @@ headers instead. A client reads the same routes in the [API reference](../api/re
 settings behind this page are in the [configuration reference](../operations/configuration.md#gateway-service).
 
 The three `deployment-` routes carry what a member does with a deployment: the offers and the events, the launch and
-the four verbs. Like `deployments`, they take an account's token and no API key. `deployment-launch` waits 25 s
+the five verbs. Like `deployments`, they take an account's token and no API key. `deployment-launch` waits 25 s
 because deployment-service reads the model's facts from Hugging Face (two calls, up to 6 s each) before it writes
 anything. The gateway passes the `Idempotency-Key` header of a launch on untouched, and its flood brake counts these
-calls in the account's bucket as it counts any other. A word after the name that is none of the four verbs has no
+calls in the account's bucket as it counts any other. A word after the name that is none of the five verbs has no
 route and gets the gateway's own 404.
 
 The five `catalog` routes carry what deployment-service reads for the console: a page of models and the lookup of one model (`catalog`, any account), the offers of one organization (`catalog-offers`, a member), the check of a gated model with the customer's own Hugging Face token (`catalog-check`, a member, the one `POST`) the smaller versions of a model (`catalog-smaller`, a member) and the presets (`catalog-presets`, a member). Like `deployments`, they take an account's token and no API key. They are whole paths, with the one method each, and they wait 20 s for two reasons: a lookup is two Hugging Face requests, and a list page or a smaller-versions read refills from the hub, one request after another ([limits](catalog.md#freshness-and-limits)). The gateway reads no body on them and has no filter on them: the token of a check passes from the customer's body to deployment-service, and the gateway's log keeps ids only. A path beside them (`/catalog/gpus`, `/catalog/models/x`) has no route and gets the gateway's own 404. [Catalog](catalog.md) describes what they answer.

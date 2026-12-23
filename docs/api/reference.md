@@ -76,6 +76,7 @@ organization in the path; anyone else gets 404.
 | `POST /organizations/{org}/deployments/{name}/stop` | Owner or admin | 202 | [usage](reference-usage.md) |
 | `POST /organizations/{org}/deployments/{name}/resume` | Owner or admin | 202 | [usage](reference-usage.md) |
 | `POST /organizations/{org}/deployments/{name}/end` | Owner or admin | 202 | [usage](reference-usage.md) |
+| `POST /organizations/{org}/deployments/{name}/extend` | Owner or admin | 202 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployments/{name}/requests` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployments/{name}/requests/{requestId}` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployments/{name}/window` | Member | 200 | [usage](reference-usage.md) |
