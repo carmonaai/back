@@ -158,7 +158,9 @@ request has ended — after the buckets are settled, never before.</figcaption>
 1. **The client posts the body** to the one published port. The gateway gives the request an id, replacing
    any id the client sent, and checks the request's framing before it looks at the credentials at all.
 2. **The gateway resolves the key**: a checksum check with no I/O, SHA-256, one Valkey lookup, and
-   auth-service only on a miss. It then refuses an inactive organization and a used-up balance.
+   auth-service only on a miss. It then refuses an inactive organization. A used-up balance it does not refuse
+   on this path: it passes the request on with `credit: none`, and inference-service refuses it for a public
+   model only.
 3. **Inference-service admits the request**: one Lua script debits the organization's three per-minute
    buckets, then a slot lease in Valkey decides whether the request runs now or waits.
 4. **The engine is called** and its server-sent events are relayed to the client one at a time, with a
@@ -179,9 +181,9 @@ request changes hands or changes state — which is also where it can be refused
   is refused without touching Valkey or auth-service, so the cheapest checks come first and a flood of
   garbage costs nothing downstream. See [The edge](edge.md).
 - **Identity is resolved on the way in, not by the service that uses it.** The gateway strips every inbound
-  identity header and sets its own; inference-service trusts `id-organization`, `id-api-key` and `tier` and
-  nothing else. That removes the alternative — every service calling auth-service to ask who is calling.
-  See [Who is calling](identity.md).
+  identity header and sets its own; about who is calling, inference-service trusts `id-organization`,
+  `id-api-key`, `tier` and `credit` and nothing else. That removes the alternative — every service calling
+  auth-service to ask who is calling. See [Who is calling](identity.md).
 - **Admission happens in front of the engine, in our code.** The engine's own queue would accept far more
   than the GPU can serve and answer all of it slowly; a 429 in milliseconds is a better answer than a
   request that sits for four seconds. See [Admission](admission.md).
