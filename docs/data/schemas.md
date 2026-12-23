@@ -95,9 +95,9 @@ would have done that checking — it stops well short of the second wall.</figca
 ## What it is
 
 Eight schemas in one database, each created and migrated by the service that owns it. The schema name is the
-service's subject (`accounts`, `organizations`, `models`, `deployments`, but `auth`, `usage`, `billing`, `batch`). Two services have no schema at all — `inference-service` and `gateway-service` —
-because neither owns a durable fact: inference holds slot leases and rate buckets in Valkey and usage in a stream,
-and the gateway holds configuration and the access log.
+service's subject (`accounts`, `organizations`, `models`, `deployments`, but `auth`, `usage`, `billing`, `batch`). Three services have no schema at all — `inference-service`, `gateway-service` and
+`mcp-service` — because none owns a durable fact: inference holds slot leases and rate buckets in Valkey and usage in a stream,
+the gateway holds configuration and the access log, and mcp-service holds nothing.
 
 ## One schema per service
 

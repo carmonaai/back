@@ -185,6 +185,7 @@ nav:
       - What the reads return: services/metering-reads.md
       - Billing: services/billing.md
       - Batch: services/batch.md
+      - MCP: services/mcp.md
       - Libraries: services/libraries.md
   - Data:
       - data/index.md

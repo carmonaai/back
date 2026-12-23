@@ -51,6 +51,7 @@ Tags are listed as published. Timers have a `_bucket`, `_count` and `_sum` serie
 | `carmona_deployment_meter_debited_micro_brl_total` | counter | none | deployment-service: micro-BRL posted to the ledger for machine time |
 | `carmona_deployment_meter_failures_total` | counter | `reason` (`billing_unavailable`, `charge_refused`, `clock_drift`) | deployment-service: `billing_unavailable`, the pass stopped because billing was not reached; `charge_refused`, billing answered a slice with a 400 or a 422 and the line waits for a person ([the way out](../data/money.md#a-machine-hour-line-that-will-not-advance)); `clock_drift`, the pass was skipped because the clocks of the database and of the service differ by over 5 s. No alert rule reads it yet |
 | `carmona_deployment_meter_stops_total` | counter | `reason` (`no_credit`) | deployment-service: deployments stopped because a debit left the balance at 0 or below ([Money](../data/money.md#stop-at-zero-credit)) |
+| `carmona_mcp_tool_calls_total` | counter | `tool` (`unknown` for a name that is no tool), `outcome` (`ok`, `refused`, `error`) | mcp-service: the calls of a tool by an AI client; `refused` is a status below 500, `error` the rest ([MCP](../services/mcp.md#log-and-counter)) |
 
 Three of these need a sentence of their own.
 

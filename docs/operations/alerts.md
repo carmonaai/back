@@ -25,7 +25,7 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 
 | Alert | Group | Fires when | For | Severity |
 |---|---|---|---|---|
-| [`ServiceDown`](#servicedown) | `availability` | a scrape of one of the ten services (`account`, `organization`, `model`, `deployment`, `auth`, `usage`, `billing`, `inference`, `batch`, `gateway`) fails | 2m | critical |
+| [`ServiceDown`](#servicedown) | `availability` | a scrape of one of the eleven services (`account`, `organization`, `model`, `deployment`, `auth`, `usage`, `billing`, `inference`, `batch`, `gateway`, `mcp`) fails | 2m | critical |
 | [`ReplicatedServiceAbsent`](#replicatedserviceabsent) | `availability` | `inference` or `gateway` has no scrape target at all | 2m | critical |
 | [`ReplicaMissing`](#replicamissing) | `availability` | `inference`, `gateway`, `engine` or `vllm` has fewer targets than its maximum over the last 30 minutes | 1m | warning |
 | [`EngineUnreachable`](#engineunreachable) | `availability` | every `engine` or `vllm` scrape fails, or neither job has a target | 1m | critical |

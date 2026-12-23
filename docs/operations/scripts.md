@@ -15,6 +15,8 @@ compose stack is running. "CI" is the step of the [`ci` workflow](ci.md#the-ci-w
 | `check-init-secrets.sh` | bash | Runs `init-secrets.sh` in a scratch folder and fails if a file is not made on its own, or if a second run changes one. | no |
 | `check-copies.sh` | bash, the modules | Fails, naming the file, when the copies of the internal-secret guard or a name that two or more services spell alike have drifted. Reads source only. | step 3 |
 | `check-copies-guards.sh` | bash, the modules | Breaks one thing at a time in a scratch copy of `api/*/src` and shows that each check of `check-copies.sh` fails. | step 3 |
+| `check-mcp.sh [root]` | bash, the modules | Fails when a tool of mcp-service calls a route or method that the gateway does not open to a personal token, or one above the scope of its file, or when an entry of the gateway is neither called nor listed, with a reason, as unused. Reads source only. | step 3 |
+| `check-mcp-guards.sh` | bash | Breaks one thing at a time in a fixture of its own and shows that each check of `check-mcp.sh` fails. | step 3 |
 | `check-docs.sh [root]` | bash, the modules for the full run | Fails, naming the page or the file, when a link into this repository, an alert name, a count, a known value (key prefixes, batch retention, body caps, rate limits, tiers, `Retry-After`) or the nav of the docs no longer matches the code. Reads files only. `API_DIR` points it at another checkout of the modules. Without the modules it prints `modules not checked out: the checks that read module code are skipped` and runs the rest. | step 4, and the `docs` workflow without the modules |
 | `check-docs-guards.sh` | bash, the modules | Breaks one thing at a time in a scratch copy of the repository and shows that each check of `check-docs.sh` fails on it and that the untouched copy passes. | step 4 |
 | `check-prometheus.sh` | Docker | `promtool` in the pinned Prometheus image: the config, the rules and `rules.test.yml`. Also checks that the jobs `inference`, `gateway`, `engine` and `vllm` are discovered by DNS. | step 5 |
@@ -50,7 +52,7 @@ timing report, enabled by `--enable-per-request-metrics`), and `tools/Dockerfile
 
 | File | Adds | Needs in `.env` | Notes |
 |---|---|---|---|
-| `compose.yaml` | the 20 services it defines: a plain `up` starts 18 and 17 stay running (`valkey-volume` is a one-shot that exits), and the profiled `engine-own` and `engine-lb` start only under their profile | the 7 base keys | the project is named `carmona` |
+| `compose.yaml` | the 21 services it defines: a plain `up` starts 19 and 18 stay running (`valkey-volume` is a one-shot that exits), and the profiled `engine-own` and `engine-lb` start only under their profile | the 7 base keys | the project is named `carmona` |
 | `compose.minio.yaml` | `minio-volume`, `minio`, `minio-init`; points batch-service at the bucket | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY` | `smoke.sh` needs it. The images are `pgsty/minio` and `pgsty/mc`, a community fork, because upstream's community edition was archived in April 2026 and removed from the registries. The console is not exposed. |
 | `compose.gpu.yaml` | `vllm`, with the model `carmona/qwen3-4b`; the simulator is switched off | `VLLM_API_KEY` | for a machine with an NVIDIA GPU. See [Running it locally](running.md#the-gpu-overlay). |
 | `compose.fleet.yaml` | two named simulators, `engine-a` and `engine-b`, and the health gate on | none | a drill stack with two replicas. Not with `compose.gpu.yaml`. |

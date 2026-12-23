@@ -2,7 +2,7 @@
 
 ## What it is
 
-Carmona is ten Spring Boot applications and seven contract libraries, in seventeen Git repositories under
+Carmona is eleven Spring Boot applications and seven contract libraries, in eighteen Git repositories under
 `api/`. Each service owns one Postgres schema, exposes a small HTTP surface, and talks to the others over
 Feign or not at all. This page is the key to the other pages of this section: what a service is here, what a library is, and
 which schema belongs to whom.
@@ -87,8 +87,8 @@ the one place where a contract is written down.
 
 A service writes its own schema and reads nobody else's. `accounts` belongs to account-service, `auth` to
 auth-service, `organizations` to organization-service, `models` to model-service, `deployments` to deployment-service, `usage` to usage-service, `billing` to
-billing-service, `batch` to batch-service. Two services have no schema at all — gateway-service holds no
-data, and inference-service deliberately holds none.
+billing-service, `batch` to batch-service. Three services have no schema at all — gateway-service and
+mcp-service hold no data, and inference-service deliberately holds none.
 
 That single rule buys three things:
 
@@ -103,7 +103,7 @@ That single rule buys three things:
 Every service also connects with `logServerErrorDetail=false`, so row values never reach an exception message
 or a log, and the JDBC-only services add `currentSchema` and a 5 s `statement_timeout` in the URL itself.
 
-## The ten services
+## The eleven services
 
 | Service | Schema | Migrations | What it owns | Page |
 |---|---|---|---|---|
@@ -117,6 +117,7 @@ or a log, and the JDBC-only services add `currentSchema` and a 5 s `statement_ti
 | `usage-service` | `usage` | 6 | what was consumed: events and the request record, refusal records, partitions, sealed windows, and a deployment's numbers | [Metering](metering.md) |
 | `billing-service` | `billing` | 4 | what it costs: prices, ledger, balance, credit flags | [Billing](billing.md) |
 | `batch-service` | `batch` | 3 | Files and the Batch API | [Batch](batch.md) |
+| `mcp-service` | none | — | the tools an AI client calls with a personal token | [MCP](mcp.md) |
 
 A migration count is a fair proxy for how settled a service is: organization-service has one file because one
 table pair has been enough, while auth-service and billing-service each needed more passes — among them one to add key
@@ -132,7 +133,7 @@ lists every operation, and the records list every field that crosses the wire.
 ## Why it is like this
 
 **One Git repository per module** is the decision that shapes everything else. `back` is an aggregator:
-seventeen submodules pinned by commit in `.gitmodules`, and a root `pom.xml` whose only content is the module
+eighteen submodules pinned by commit in `.gitmodules`, and a root `pom.xml` whose only content is the module
 list. The upside is that a module's history is its own; the cost is that a contract change is a commit in the
 library's repository before any service can build against it, which [Libraries](libraries.md) spells out.
 
@@ -163,7 +164,7 @@ first customer.
 
 ## Where to look
 
-- [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml) — the seventeen modules in dependency order.
+- [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml) — the eighteen modules in dependency order.
 - [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules) — each module is its own repository.
 - [organization/pom.xml](https://github.com/carmonaai/back/blob/main/api/organization/pom.xml) — what a library module actually contains.
 - [auth-service application.yaml](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/resources/application.yaml) — one schema, one datasource, one service.
@@ -239,6 +240,12 @@ first customer.
     ---
 
     `batch-service`: Files and the Batch API, held in object storage, claimed line by line, billed once, and hidden in production.
+
+-   **[MCP](mcp.md)**
+
+    ---
+
+    `mcp-service`: the tools an AI client calls with a personal token. No database, no secret, and every tool goes back through the gateway.
 
 -   **[Libraries](libraries.md)**
 

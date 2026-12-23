@@ -16,8 +16,8 @@ simulator; the real engine is vLLM on a GPU overlay (ADR 0002, `docker/compose.g
 
 ## Repository shape
 
-One Git repository per module, so `back` holds 17 git submodules under `api/` (`.gitmodules`, and the 17
-`<module>` lines of the root `pom.xml`): ten services and seven libraries.
+One Git repository per module, so `back` holds 18 git submodules under `api/` (`.gitmodules`, and the 18
+`<module>` lines of the root `pom.xml`): eleven services and seven libraries.
 
 | Submodule | Kind | Owns |
 |---|---|---|

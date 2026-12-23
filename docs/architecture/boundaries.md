@@ -2,8 +2,8 @@
 
 ## What it is
 
-Carmona is one repository and one Maven build of seventeen modules under `api/`: seven **libraries** that
-hold a contract (and, in two of them, a value type both sides compute with), and ten **services**, each a
+Carmona is one repository and one Maven build of eighteen modules under `api/`: seven **libraries** that
+hold a contract (and, in two of them, a value type both sides compute with), and eleven **services**, each a
 Spring Boot application. Eight of the services own a Postgres schema; the gateway and inference-service own
 none. A service may call another service's library and may never read another service's
 tables. Where two services genuinely need each other's data, they call each other — and the page below is

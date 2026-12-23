@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-22, mcp-service: the tools of an AI client
+
+`/mcp` now has a service behind it. `mcp-service`, a new module with no database and no secret, speaks the Model Context Protocol in both its eras from one handler, with no protocol library in production, and offers the first two tools, `account_get` and `orgs_list`, both reads. Every tool calls the gateway again with the JWT it was given. It is in the compose stack, Prometheus scrapes it, and `check-mcp.sh` keeps its tools and the gateway's route metadata in step. Page: [MCP](services/mcp.md).
+
 ## 2026-12-22, personal tokens
 
 A signed-in person creates personal tokens with their password, lists them and revokes them: `POST` and `GET /auth/personal-tokens` and `DELETE /auth/personal-tokens/{id}`. A token is shown once and stored as its SHA-256, has a scope (`read`, `manage` or `spend`) and ends on its date, at most 365 days on. The gateway trades its hash for a JWT of 2 minutes. Logging out everywhere, a password reset and erasure delete the tokens, and the account export lists them. Pages: [auth](services/auth.md#personal-tokens), [account](services/account.md#export), [the API](api/reference-console.md#personal-tokens), [schemas](data/schemas.md), [topology](architecture/topology.md), [decisions](reference/decisions.md) and [the ceilings](reference/gaps-ceilings.md).

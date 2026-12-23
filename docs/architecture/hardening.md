@@ -192,7 +192,7 @@ days), because a silently truncated summary is worse than a 400.
 
 ```yaml
 management:
-  server: { port: 8081 }            # never published, never routed; the comment is in all ten services
+  server: { port: 8081 }            # never published, never routed; the comment is in all eleven services
   endpoint: { health: { probes: { enabled: true } } }
   endpoints: { web: { exposure: { include: health,prometheus } } }   # billing adds reconcile; inference adds reconcile,drain
 ```

@@ -2,7 +2,7 @@
 
 ## What it is
 
-Carmona is ten Spring Boot services — the gateway and nine behind it — one Postgres holding one schema per
+Carmona is eleven Spring Boot services — the gateway and ten behind it — one Postgres holding one schema per
 service that owns data (eight schemas), one Valkey holding the state a `/v1` request may touch, and the model
 engines (a simulator by default, vLLM on a GPU, one or more replicas per model). Seven of the services
 publish a contract library — a Feign interface and its `In`/`Out` records — that other services call.
