@@ -179,7 +179,7 @@ It frees the hold of a deployment that has already landed in `stopped`, `failed`
 
 ## The agent's routes
 
-The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every route needs the header `Authorization: Bearer <agent key>`; without it, or with another key, the answer is 401 with no body. An engine id is the whole rest of the path and is 1 to 63 characters of `a-z`, `0-9` and `-`; any other path under `/v1/engine/` is 400 `invalid_request`. A Docker error is 503 `docker_unavailable`, with the daemon's own text in the agent's log (keys replaced) and never in the answer.
+The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every route needs the header `Authorization: Bearer <agent key>`; without it, or with another key, the answer is 401 with no body. An engine id is the whole rest of the path and is 1 to 63 characters of `a-z`, `0-9` and `-`; any other path under `/v1/engine/` is 400 `invalid_request`. A Docker error is 503 `docker_unavailable`, with the daemon's own text in the agent's log (keys replaced) and never in the answer. The backend reads at most 2 MiB of an answer of an agent, of your own machine or a rented one: a larger answer is read as an agent that is unreachable.
 
 | Route | Answers |
 |---|---|

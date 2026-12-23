@@ -1,6 +1,6 @@
 # Rented machines
 
-This page is for the person who runs the stack and wants it to rent GPU machines from a provider. The service [rents the pod](#what-a-rental-does) of a run and [deletes it](#releasing-a-machine), but it does not reach the agent on a rented machine yet, so a launch on one cannot serve. The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
+This page is for the person who runs the stack and wants it to rent GPU machines from a provider. The service [rents the pod](#what-a-rental-does) of a run, [speaks to the agent on it](#the-agent-of-a-rented-machine) and [deletes it](#releasing-a-machine). The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
 
 ## What limits the money
 
@@ -63,7 +63,30 @@ The rent is one step of the start, safe to repeat: every time it looks at what t
 
 A rent the provider refuses, with no pod of the name listed, closes the run at no cost and deletes the template, and the deployment fails `budget_short` (the budget or balance at the provider), `price_changed` or `offer_gone`. Anything else (no answer, a timeout, a 429 or a server error, a list that cannot be read, or a refusal while the pod is listed) leaves the run open, and the step comes again until the start runs out of time (`machine_unreachable`).
 
-Because the agent on a rented machine is not reached yet, a deployment that rented stays in `renting` until `rental.renting-timeout`, fails `renting_timeout`, and its machine is deleted.
+## The agent of a rented machine
+
+The start goes on through the agent of the pod, with the same calls and the same limits as on [a machine of your own](own-machine.md#the-agents-routes), over TLS pinned to the certificate that agent proved. The first call finds the agent:
+
+1. The pod is read by its id. Its address is used only while the pod is `RUNNING`, together with the ports the provider opened for 7870 (the agent) and 7871 (the engine). A pod that does not say its address and both ports is read again at the next try.
+2. The agent proves itself: it answers the sha256 of its certificate, and an HMAC under the key made for this run of that sha256 and of a number the service drew for this call. The call carries no key. A certificate or a proof that does not match stores nothing.
+3. The address, the two ports and the pin are written together to the [row of the run](#the-platforms-own-total). The later calls of the service to the agent, and its checks of the engine, go there over TLS that accepts that certificate alone, and the calls to the agent carry the key of the run. Without the pin nothing is sent, and there is never a plain HTTP call.
+
+An instance that restarted, or did not make the rent, reads the address and the pin from the row ([row 88 of the known gaps](../reference/gaps-ceilings.md)). A pod that restarts makes a new certificate, which the pin refuses.
+
+When the first call finds a pod that is not `RUNNING`, and later whenever the agent does not answer, the status the provider gives the pod decides:
+
+| Status of the pod | Before the agent was reached | After |
+|---|---|---|
+| `RUNNING`, `PENDING`, `START_PENDING`, `REBOOT_PENDING` | tried again | tried again |
+| `CREATION_FAILED` | `machine_unreachable` | `machine_unreachable` |
+| `FAILED`, `BROKEN`, `REBOOT_FAILED` | `machine_unreachable` | `machine_taken` |
+| `STOPPED`, `STOP_PENDING` | `machine_taken` | `machine_taken` |
+| `DELETING` | `machine_taken` | `machine_taken` |
+| any other word, or none | tried again | tried again |
+| no pod of that id | tried again | `machine_taken` |
+| the pod cannot be read | tried again | tried again |
+
+A reason in the table ends a start. A pod that the platform itself deletes is not read as taken: once its delete was answered, `DELETING` is tried again, and after the agent was reached so is every other row. Tries end with the time of the state (`renting_timeout`, `download_timeout` and the others of [a launch](../services/deployment.md#a-launch)). A deployment that already serves is judged by the watch, as on a machine of your own.
 
 ## Releasing a machine
 
