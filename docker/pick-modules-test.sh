@@ -59,6 +59,20 @@ fixture; put docs/a/b.md; put mkdocs.yml; put requirements.txt; out=$(pick)
 check "docs only: no module" "" "$(names "$out")"
 check "docs only: no agent job" false "$(agent "$out")"
 
+paged() { # a new fixture with two pages in BASE; a test of billing opens the first one
+  fixture; put docs/ops/a.md; put docs/ops/b.md; git commit -qm pages; BASE=$(git rev-parse HEAD)
+  mkdir -p api/billing/src/test/java
+  echo 'Path.of("../../docs/ops/a.md")' > api/billing/src/test/java/PagesTest.java
+}
+paged; echo y > docs/ops/a.md; git add docs; out=$(pick)
+check "a changed page that a test names: that module and its users" "billing;billing-service" "$(names "$out")"
+paged; git rm -q docs/ops/a.md; out=$(pick)
+check "a deleted page that a test names: the same" "billing;billing-service" "$(names "$out")"
+paged; git mv docs/ops/a.md docs/ops/c.md; out=$(pick)
+check "a renamed page that a test names: the same" "billing;billing-service" "$(names "$out")"
+paged; echo y > docs/ops/b.md; git add docs; out=$(pick)
+check "a page that no test names: no module" "" "$(names "$out")"
+
 fixture; put machine-agent/x.go; out=$(pick)
 check "agent only: no module" "" "$(names "$out")"
 check "agent only: the agent job" true "$(agent "$out")"

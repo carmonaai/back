@@ -2,8 +2,9 @@
 # pick-modules.sh <base> <head>: which modules a change can affect, as JSON for the job matrix of check.yaml:
 #   {"include":[{"name":"billing-service","args":"verify -pl api/billing-service -am"}],"agent":false}
 # A moved module selects itself, every module whose pom.xml names it and every module whose tests open a file of it; deployment-service and
-# inference-service are one job for the unit tests and three for the integration test classes. Run inside a checkout of <head> with the
-# modules fetched: the poms and the test classes are read from the files. Cases: docker/pick-modules-test.sh.
+# inference-service are one job for the unit tests and three for the integration test classes. A file of the site (docs/, mkdocs.yml,
+# requirements.txt) selects only the modules whose tests name it. Run inside a checkout of <head> with the modules fetched: the poms, the tests
+# and the test classes are read from the files. Cases: docker/pick-modules-test.sh.
 set -euo pipefail
 export LC_ALL=C
 [ $# = 2 ] || { echo "usage: pick-modules.sh <base> <head>" >&2; exit 2; }
@@ -13,7 +14,7 @@ mods=$(sed -nE 's/^[[:space:]]*path = api\/([^[:space:]]+).*/\1/p' .gitmodules |
 for m in $mods; do [ -f "api/$m/pom.xml" ] || { echo "api/$m is not checked out: nothing can be picked" >&2; exit 1; }; done
 
 diff=$(git diff --raw --no-renames --no-abbrev "$1" "$2")
-sel=' '; agent=false; all=false
+sel=' '; agent=false; all=false; site=
 while IFS=$'\t' read -r meta path; do
   [ -n "$path" ] || continue
   read -r om nm _ <<< "${meta#:}"
@@ -22,7 +23,7 @@ while IFS=$'\t' read -r meta path; do
     sel+="$m "                                   # a moved module pointer
   else
     case $path in
-      docs/*|mkdocs.yml|requirements.txt) ;;     # the site: no Maven module reads it
+      docs/*|mkdocs.yml|requirements.txt) site+="../../$path"$'\n' ;;   # the site: no build reads it, a test may (below)
       machine-agent/*) agent=true ;;             # Go, a job of its own
       # Everything else that a build or a stack reads (pom.xml, .github/**, docker/**), and every kind of path that no rule
       # above names: unknown means everything.
@@ -30,11 +31,14 @@ while IFS=$'\t' read -r meta path; do
     esac
   fi
 done <<< "$diff"
+# a module whose tests name a changed file of the site, as "../../<path>" (the pages that NoRealAddressesTest scans)
+[ -z "$site" ] || sel+=$(printf %s "$site" | grep -rlsF -f - api/*/src/test | cut -d/ -f2 | tr '\n' ' ' || true)
 ! $all || sel=" $(echo $mods) "
 
 # a selected module selects every module whose pom.xml names it, or whose tests open a file of it ("../<module>/...", which no pom says),
 # and so on until nothing is added
-# ponytail: only that spelling is seen in the tests; a path built from pieces (Path.of("..", "<module>")) would need its own pattern
+# ponytail: only these two spellings are seen in the tests; a path built from pieces (Path.of("..", "<module>")) or a folder of pages that a
+# test walks would need its own pattern
 grew=1
 while [ $grew = 1 ]; do
   grew=0
