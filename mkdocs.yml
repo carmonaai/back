@@ -142,6 +142,7 @@ nav:
       - Console and keys: api/reference-console.md
       - Balance and usage: api/reference-usage.md
       - Files and batches: api/reference-batch.md
+      - Connect an AI client: api/mcp.md
   - The path of a request:
       - requests/index.md
       - 1 · The edge: requests/edge.md
