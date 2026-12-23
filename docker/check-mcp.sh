@@ -49,6 +49,9 @@ table=$(tr -d '\r' < "$YAML" | awk '
 literals=$(grep -rHoE '"(GET|POST|PUT|DELETE|PATCH) /[^" ]*"' "$MOD" | tr -d '\r' || true)
 [[ -n $table ]] || fail "nothing found: no mcp entry in $YAML"
 [[ -n $literals ]] || fail "nothing found: no route literal in $MOD"
+# "DELETE " + "/accounts/{id}" would pass unread: method and path are one string
+split=$(grep -rHE '"(GET|POST|PUT|DELETE|PATCH) "' "$MOD" | tr -d '\r' || true)
+[[ -z $split ]] || fail "a route literal split after its verb: $split"
 (( bad == 0 )) || exit 1
 
 declare -A SCOPE ID CALLED
@@ -73,7 +76,9 @@ held=$(awk '{ print $3, $1 }' <<< "$table" | sort -u)
 while read -r id method; do
   [[ -n ${CALLED["$id $method"]:-} || $'\n'$UNUSED == *$'\n'"$id $method "?* ]] || fail "$id $method is neither called nor in UNUSED with a reason"
 done <<< "$held"
-# and every line of UNUSED is still true
+# and every line of UNUSED is there once and still true
+twice=$(awk 'NF { print $1, $2 }' <<< "$UNUSED" | sort | uniq -d)
+[[ -z $twice ]] || fail "UNUSED names twice: $twice"
 while read -r id method _; do
   [[ -n $id ]] || continue
   { grep -qxF "$id $method" <<< "$held" && [[ -z ${CALLED["$id $method"]:-} ]]; } || fail "stale UNUSED line: $id $method (no route holds the entry, or a tool calls it)"

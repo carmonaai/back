@@ -63,6 +63,8 @@ breaks '"GET /closed" has no mcp entry' "a literal on a route without metadata"
 echo '"POST /orgs/{o}/things/{n}/start"' >> "$T/SpendTools.java"
 breaks '/start" has no mcp entry' "a word that the path does not list"
 NOMETA= breaks '"POST /v1/chat/completions" has no mcp entry' "a literal that NOMETA no longer names"
+echo '"DELETE " + "/things/{id}"' >> "$T/ReadTools.java"
+breaks 'route literal split after its verb' "a literal split right after the verb"
 
 # 2. an entry scope above the file's
 echo '"POST /things"' >> "$T/ReadTools.java"
@@ -79,6 +81,7 @@ UNUSED='spare GET' breaks 'spare GET is neither called nor in UNUSED' "a line wi
 # 4. a stale line of UNUSED
 UNUSED=$'spare GET later\ngone GET later' breaks 'stale UNUSED line: gone GET' "a line for a route that is not there"
 UNUSED=$'spare GET later\nthings GET later' breaks 'stale UNUSED line: things GET' "a line for an entry a tool calls"
+UNUSED=$'spare GET later\nspare GET again' breaks 'UNUSED names twice: spare GET' "a line written twice"
 
 # 5. nothing found
 rm "$T"/*.java
