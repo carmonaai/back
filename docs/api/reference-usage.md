@@ -240,6 +240,9 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `model_access_denied` | the model needs access that the token does not give |
 | 422 | `preset_unknown` | the preset does not exist |
 | 422 | `preset_not_startable` | the preset cannot be started on this machine |
+| 422 | `rental_token_refused` | Máquinas alugadas não recebem token do Hugging Face. |
+| 422 | `rental_budget_short` | O limite de gasto com máquinas alugadas acabou. Nada foi alugado. |
+| 422 | `rental_requirements` | Não atende aos requisitos para alugar (memória, disco, driver, número de placas ou preço). |
 | 503 | `model_facts_unavailable` | the model information could not be read now, try again later |
 | 503 | `billing_unavailable` | the balance could not be read |
 
@@ -276,6 +279,12 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | `machine_disk_full` | the machine has no room for the model |
 | `machine_memory_short` | the machine has too little memory for the model |
 | `machine_outdated` | the agent on the machine is too old for this launch |
+| `time_limit` | the time limit of the rented machine ended and it was deleted |
+| `idle_timeout` | the deployment had no request for the time allowed and the rented machine was deleted |
+| `price_changed` | the price of the machine went up before it was rented and nothing was rented |
+| `budget_short` | the spending limit for rented machines is used up |
+| `machine_taken` | the provider took the rented machine out of service |
+| `machine_too_slow` | the rented machine downloaded the model too slowly and was deleted |
 
 ## Requests of a deployment
 
