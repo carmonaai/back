@@ -37,14 +37,18 @@ minute, with a quarter of jitter either way; the loop has no circuit breaker, be
 ## A name that is not in the list
 
 **A name that is not in the list.** model-service can list a model that inference-service has not read yet. So a chat request whose model name
-is not known brings the next read forward, waits for it, at most 1 s, and looks the name up once more, for the caller's organization as
-before: a model of another organization is still the 404 of a model that is not there. It is the loop's own read and not a second
-caller, so there is still one read at a time, and the requests that come while it is due or runs share it. For all names together, no
-read is brought forward within 2 s of the end of the last one, nor while the reads are failing: such a request gets its 404 at once.
-A model is therefore known at its first chat, at most one early read every 2 s. The first chat is still a 404, and a later one finds
-the model, when a read ended less than 2 s before it and the model was listed after that read, when the read it waits for had begun
-before the model was listed, or when that read fails or takes more than 1 s. A model that is known never waits, and
-`GET /v1/models` and `GET /v1/models/{id}` bring no read forward.
+is not known waits for the end of the first read that starts after the request came, and looks the name up once more, for the caller's
+organization as before: a model of another organization is still the 404 of a model that is not there. A read that already runs does not
+count, because it may have read the list before the model was in it. It is the loop's own read, brought forward, and not a second caller, so
+there is still one read at a time, and the requests that come before it starts share it. For all names together it is brought forward to no
+sooner than 1 s after the end of the read before, so names that do not exist bring at most one read a second. A request waits 2.5 s at most in
+all: the rest of a running read, that second and the read itself. While the reads are failing none is brought forward and such a request gets
+its 404 at once, and a read that fails answers the requests that wait.
+
+So a model that is listed is known at its first chat while the reads work and one takes 0.75 s at most. When the read fails or takes too long,
+the chat is the 404 and a later one finds the model. The wait is before admission: it holds no slot of an organization or an engine and no
+thread, but the request stays open, with its body in memory and its place in the gateway's cap of requests in flight. A model that is known
+never waits, and `GET /v1/models` and `GET /v1/models/{id}` bring no read forward.
 
 ## What is applied
 

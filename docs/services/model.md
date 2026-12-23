@@ -44,7 +44,8 @@ serves what it finds. All four calls are internal: they need the shared secret, 
 </svg>
 </div>
 <figcaption>Steps 1 and 2 write: a registration is checked, its engine key is sealed, and one row is written. Steps 3 and 4 read, on
-inference-service's own timer, never on a request's path. Step 5 is what a customer's request then does: it is sent to the engine at
+inference-service's own timer: no request makes the call, though a chat for a name not yet read brings the next read forward. Step 5 is what
+a customer's request then does: it is sent to the engine at
 the address the entry names, with the key the entry holds.</figcaption>
 </figure>
 
@@ -176,7 +177,7 @@ metric of its own: the standard JVM and HTTP series are on the management port 8
 
 ## Why it is like this
 
-**A service of its own.** inference-service holds no database on purpose and its request path never waits for anything slow, so the
+**A service of its own.** inference-service holds no database on purpose and a request for a model it knows waits for nothing slow, so the
 list lives here and is read on a timer; model-service down changes nothing for a model that runs. **A snapshot, not a feed**, because it
 heals itself after any missed step. **Retire, then register**, because there is one way to change an entry, and it is the way a GPU rented for
 part of the day comes back on another address under the same name. **The UUID in the path**, because a model id has a slash and a path segment does not. **Zero price by

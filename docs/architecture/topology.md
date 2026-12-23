@@ -213,7 +213,7 @@ containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/
 | `deployment-service` | `billing-service` | Feign `BillingController` | the machine-hour debit and the balance read of launch and resume |
 | `batch-service` | `inference-service` | HTTP | runs each batch line through `/v1/chat/completions` |
 | `model-service` | `organization-service` | Feign `OrganizationController` | `tenant(id)`, to retire the models of a closed organization |
-| `inference-service` | `model-service` | WebClient | `GET /models/active` on a timer, with the shared secret; never on a request's path |
+| `inference-service` | `model-service` | WebClient | `GET /models/active` on a timer, with the shared secret; no request makes the call, but a chat for a model name not yet read brings the next one forward |
 | `deployment-service` | Hugging Face, the machine agent, an engine | HTTP (JDK client) | a model's facts at launch; renting, starting and stopping the engine; its health and the checks before it goes live |
 | `inference-service` | engine | WebClient | every customer request to an engine |
 

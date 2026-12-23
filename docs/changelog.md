@@ -6,7 +6,7 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 
 ## 2026-12-23, a model that was just registered answers its first chat
 
-inference-service reads the list of registered models every 5 s, so a chat sent right after a model was registered could get 404 `model_not_found`. A chat request for a model name it does not know now brings the next read forward, waits for it for at most 1 s and looks the name up once more. For all names together, at most one read in 2 s is brought forward, and none while the reads are failing. Page: [Registered models](services/inference-registered-models.md#a-name-that-is-not-in-the-list).
+inference-service reads the list of registered models every 5 s, so a chat sent right after a model was registered could get 404 `model_not_found`. A chat request for a model name it does not know now waits for the end of the first read that starts after it, 2.5 s at most, and looks the name up once more. That read is brought forward to no sooner than 1 s after the one before, so at most one a second for all names together, and none while the reads are failing. Page: [Registered models](services/inference-registered-models.md#a-name-that-is-not-in-the-list).
 
 ## 2026-12-22, mcp-service: the read, manage and spend tools
 
