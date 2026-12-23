@@ -59,6 +59,35 @@ check "a docker/ file: every module" "$ALL" "$(names "$out")"
 fixture; put newthing/x; out=$(pick)
 check "a path no rule names: every module" "$ALL" "$(names "$out")"
 
+split() { # split <module> <class path under src/test/java>...: a new fixture with that slow module and these files
+  local m=$1 f; shift
+  fixture; mod "$m"; git add .gitmodules; git commit -qm split; BASE=$(git rev-parse HEAD)
+  for f; do
+    mkdir -p "api/$m/src/test/java/$(dirname "$f")"
+    case $f in *Base*) echo "public abstract class $(basename "$f") {}" ;; *) echo "class $(basename "$f") {}" ;; esac > "api/$m/src/test/java/$f.java"
+  done
+  move "$m"
+}
+listed() { grep -o -e '-Dit.test=[^ "]*' <<< "$1" | cut -d= -f2 | tr ',' '\n' | sort | paste -sd';' -; }
+
+split deployment-service a/AIT a/BIT a/CIT a/DIT b/EIT b/FIT b/GIT a/BaseIT a/FooTest a/Helper; out=$(pick)
+check "a slow service: one job for the unit tests, three for the integration tests" \
+  "deployment-service unit;deployment-service it 1;deployment-service it 2;deployment-service it 3" "$(names "$out")"
+check "the unit job runs no integration test" "test -pl api/deployment-service -am" "$(args "$out" "deployment-service unit")"
+check "an integration job runs no unit test" \
+  "verify -pl api/deployment-service -am -Dtest=NoUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=a.AIT,a.DIT,b.GIT -Dfailsafe.failIfNoSpecifiedTests=false" \
+  "$(args "$out" "deployment-service it 1")"
+check "every integration class exactly once, no base class" "a.AIT;a.BIT;a.CIT;a.DIT;b.EIT;b.FIT;b.GIT" "$(listed "$out")"
+
+split inference-service a/AIT a/BIT; out=$(pick)
+check "fewer classes than jobs: no job with an empty list (it would run them all)" \
+  "inference-service unit;inference-service it 1;inference-service it 2" "$(names "$out")"
+
+# the script's own guard: a copy that deals wrongly must refuse to answer
+split deployment-service a/AIT a/BIT a/CIT a/DIT
+sed 's|i % 3|i % 4|' "$S" > "$T/broken.sh"; git commit -qm change; err=$(bash "$T/broken.sh" "$BASE" HEAD 2>&1 >/dev/null)
+check "a class left out of the jobs: the script fails" "1|yes" "$?|$(grep -q 'exactly once' <<< "$err" && echo yes)"
+
 fixture; rm api/billing/pom.xml; move gateway-service; pick > /dev/null 2>&1
 check "a module that is not checked out: refused" 1 $?
 
