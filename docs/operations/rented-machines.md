@@ -16,7 +16,7 @@ In the order they are trusted:
 Each run of a deployment that rents a machine has one row in `deployments.rental_run`, written before the call to the provider.
 
 - A run whose pod was deleted counts the price of an hour for the time from the rent to the answered delete.
-- Every other run counts the price from the rent to the later of the time limit plus the grace and the latest end asked of the provider.
+- Every other run counts the price from the rent to the latest of three: the time limit plus the grace, the latest end asked of the provider, and now. A pod whose deletion keeps failing goes on costing, so it goes on counting.
 - Each run counts in whole seconds and is rounded up to a millionth of a dollar.
 - A rent goes ahead only if the total, plus the price for the time limit and the grace, is at most `rental.budget-micro-usd`, which is 0 by default. One reservation at a time reads and writes the total.
 
@@ -64,7 +64,7 @@ One key serves one installation: every pod is named with the fixed prefix `cm-`,
 
 ## When the key file is read
 
-The key is read once, at start. A missing or malformed file never stops the start: it writes a warning that names the setting (never the path or the content) when an organization may rent, when the file exists, or when a run of a rented machine is still open. The public key file is read at each new rent.
+The key is read once, at start. A missing or malformed file never stops the start. With no well formed key in it, a warning that names the setting (never the path or the content) is written when an organization is listed in `rental.organizations`, when a run of a rented machine is still open, or when the file could be read and is malformed. The public key file is read at each new rent.
 
 `carmona.deployment.rental.organizations` lists the ids of the organizations that may rent a new machine, and nobody is listed by default. Emptying it stops new rents only: the key is still read and the [sweep](#the-sweep) goes on, so that what is already rented can be deleted.
 

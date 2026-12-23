@@ -271,7 +271,7 @@ These are read by the compose files in `docker/`, not by a service. Secrets are 
 | `DB_NAME`, `DB_USER` | none | Database name and user, from `docker/.env`. See `docker/.env.example` for every name. |
 | `DB_PASSWORD`, `VALKEY_PASSWORD`, `JWT_PRIVATE_KEY`, `ENGINE_API_KEY`, `VLLM_API_KEY`, `GRAFANA_ADMIN_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY` | none | Secrets, set in the environment. |
 
-The four secret files, `internal_token`, `model_key`, `engine_key_seed` and `agent_key`, are made by `docker/init-secrets.sh` and mounted from `docker/secrets/`. The last two are mounted in deployment-service by `compose.machine.yaml` only.
+The four secret files, `internal_token`, `model_key`, `engine_key_seed` and `agent_key`, are made by `docker/init-secrets.sh` and mounted from `docker/secrets/`. The last two are mounted in deployment-service by `compose.machine.yaml` only. Rented machines have two more secret files, the provider's key (`lium_api_key`) and an SSH public key (`rental_ssh_pub`): the operator [makes them](rented-machines.md#make-the-providers-key), and no compose file mounts them yet.
 
 ## The production profile
 
