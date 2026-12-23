@@ -118,7 +118,7 @@ revokes it. The secret is in no result and no log. The organization needs credit
 A confirmation acts once, and a new `action_preview` gives a new one. The service remembers the used ones in memory, one
 instance at a time. `deployment_launch` is the exception: within its window the same confirmation reaches the API again,
 under the same `Idempotency-Key`, and a launch that had already happened is answered with its deployment and
-`replay: true`. A `deployment_resume` that had no answer can be sent again with the same confirmation while the deployment
+`replay: true` (and `done: false` when that deployment is stopping, stopped, failed or ended). A `deployment_resume` that had no answer can be sent again with the same confirmation while the deployment
 has not moved; once it has, the answer is `confirm_stale`: read the deployment.
 
 A tool call starts a write only in its first 25 seconds, because the gateway cuts the call at 60. The revoke of the
