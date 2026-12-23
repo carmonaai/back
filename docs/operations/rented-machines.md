@@ -1,6 +1,6 @@
 # Rented machines
 
-This page is for the person who runs the stack and wants it to rent GPU machines from a provider. **No code path rents a machine yet.** What exists is the record of the money, the settings, and the two key files; the calls to the provider and the sweep of pods nobody owns are not built. The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
+This page is for the person who runs the stack and wants it to rent GPU machines from a provider. **No code path rents a machine yet.** What exists is the record of the money, the [gates of a launch](#the-gates-of-a-launch), the settings, and the two key files; the calls to the provider and the sweep of pods nobody owns are not built. The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
 
 ## What limits the money
 
@@ -21,6 +21,18 @@ Each run of a deployment that rents a machine has one row in `deployments.rental
 - A rent goes ahead only if the total, plus the price for the time limit and the grace, is at most `rental.budget-micro-usd`, which is 0 by default. One reservation at a time reads and writes the total.
 
 A database restored from an older copy forgets what was spent, so after a restore only the budget of the provider's key binds.
+
+## The gates of a launch
+
+A rented machine is offered as `lium:<executor id>:<cards>`, with 1, 2, 4 or 8 cards. Nothing answers such an id yet, so a launch on one ends as `offer_unknown`. These are the gates it has to pass, in this order, each before anything is written:
+
+1. **Who may rent.** The organization is in `rental.organizations` and the id names a number of cards. Otherwise `offer_unknown`, and the provider is not asked.
+2. **The offer.** `offer_unknown` when the provider has none, `offer_unavailable` when a deployment of ours already holds that machine.
+3. **No token.** No Hugging Face token and no gated model, because the host of a rented machine can read what is on it: `rental_token_refused`.
+4. **The model on the machine.** More than one card takes vLLM (`basalt` and `llamacpp` take one), and the disk has to hold the model's weights: `rental_requirements`.
+5. **The money.** The platform's total, plus this price for the time limit and the grace, is at most the budget (exactly the budget passes): `rental_budget_short`.
+
+A machine of your own goes through none of them. A resume (**Retomar** on the website) runs no second disk test.
 
 ## Make the provider's key
 
