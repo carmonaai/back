@@ -1,6 +1,6 @@
 # Rented machines
 
-This page is for the person who runs the stack and wants it to rent GPU machines from a provider. **No code path rents a machine yet.** What exists is the record of the money, the [gates of a launch](#the-gates-of-a-launch), the settings, and the two key files; the calls to the provider and the sweep of pods nobody owns are not built. The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
+This page is for the person who runs the stack and wants it to rent GPU machines from a provider. **No code path rents a machine yet.** What exists is the record of the money, [what the catalog shows](#what-the-catalog-shows), the [gates of a launch](#the-gates-of-a-launch), the settings, and the two key files; the calls to the provider and the sweep of pods nobody owns are not built. The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
 
 ## What limits the money
 
@@ -21,6 +21,16 @@ Each run of a deployment that rents a machine has one row in `deployments.rental
 - A rent goes ahead only if the total, plus the price for the time limit and the grace, is at most `rental.budget-micro-usd`, which is 0 by default. One reservation at a time reads and writes the total.
 
 A database restored from an older copy forgets what was spent, so after a restore only the budget of the provider's key binds.
+
+## What the catalog shows
+
+To an organization in `rental.organizations`, the [catalog](../services/catalog.md#machines) does not show a Lium row of its public list as it is: it shows what the provider offers of that executor (`lium:<executor id>:<cards>`), so that a row says what a launch of it would do. Where the provider offers nothing, or cannot be read, the list's row stays, with `rental_requirements`. While no rental provider is written, that is every Lium row. Every other organization reads the list's rows with `market_price_only`.
+
+- **Rows.** One for each number of cards on which the model fits. Where it fits on none, one row, of the largest number its engine takes, that says why. Only vLLM splits a model over the cards of a rented machine, so a GGUF is offered on one card, and on a machine that rents two or more only it is one row with `rental_requirements`. A model that is not named, or whose fit cannot be told, gets one row, of the fewest cards.
+- **The disk.** Each row is asked the launch's disk test with the model's weights (of a GGUF, the file the row judges). A row that fails it is not rentable: `rental_requirements`.
+- **Money.** `pricePerHourMicroUsd` is the price of the cards of the row together, and `maxCostMicroUsd` that price for the time limit `rental.limit` (`limitMinutes`). `idleMinutes` is `rental.idle`. The budget is not asked here, so a launch can still end as `rental_budget_short`.
+- **Available** says that no deployment of ours holds the machine. Whether the pod answers is not asked: it does not exist yet.
+- **Presets** list a rented offer in `offerIds` when its card and number of cards are the preset's and no deployment of ours holds the machine. The disk and the money are asked by the launch.
 
 ## The gates of a launch
 
