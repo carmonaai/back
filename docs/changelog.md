@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-22, mcp-service: the read, manage and spend tools
+
+`mcp-service` now has forty tools. Nineteen need a token of scope `read`, seventeen more than before, for personal tokens, members, API keys, credit, usage, deployments with their events, figures and requests, the model catalog, GPU offers and presets; long answers are cut down before they reach the AI client. Fifteen need scope `manage`, for the account, organizations, members, API keys and personal tokens. Six need scope `spend`: they launch and resume a deployment on the organization's own machines, with a price ceiling per hour, stop, cancel and end a deployment, and test its chat. The sixteen tools that add access, remove something or need `spend` act only with a confirmation sentence from `action_preview`. A confirmation acts once (only a launch or a resume can be sent again with it), and a tool call starts a write only in its first 25 seconds. Page: [MCP](services/mcp.md).
+
 ## 2026-12-22, mcp-service: the tools of an AI client
 
 `/mcp` now has a service behind it. `mcp-service`, a new module with no database and no secret, speaks the Model Context Protocol in both its eras from one handler, with no protocol library in production, and offers the first two tools, `account_get` and `orgs_list`, both reads. Every tool calls the gateway again with the JWT it was given. It is in the compose stack, Prometheus scrapes it, and `check-mcp.sh` keeps its tools and the gateway's route metadata in step. Page: [MCP](services/mcp.md).

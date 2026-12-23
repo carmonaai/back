@@ -6,7 +6,8 @@
 client that holds a [personal token](auth.md#personal-tokens). It has no database and no secret. The gateway
 [exchanges the token](gateway.md#personal-tokens-and-mcp) for a JWT of 2 minutes and passes the call on, and every tool
 calls the gateway again with that JWT, so a tool can do nothing that the token's scope and the route's metadata do not
-allow. It has no published port: 8080 for the calls, 8081 for management.
+allow (`chat_test` sends its one chat with a temporary API key instead). It has no published port: 8080 for the calls,
+8081 for management.
 
 ## The door
 
@@ -34,14 +35,94 @@ in the production code; the MCP Java SDK's clients of both eras are test depende
 
 `tools/list` shows only the tools within the token's scope (`read`, then `manage`, then `spend`, each including the ones
 before). Every tool states the four annotations, and answers `structuredContent` with the same JSON as a text block. Text
-that a person wrote, a name for one, is one line of at most 200 characters with control and format characters replaced, and
-the tool's description says it is data, not instructions. An argument that goes into a path is one segment: it starts with a
+that a person, Hugging Face or a provider wrote, in the fields a tool's description calls data, is one line of at most 200
+characters (500 for an engine's log line and the reply of `chat_test`) with control and format characters replaced, and
+the description says it is data, not instructions. An argument that goes into a path is one segment: it starts with a
 letter or a digit and holds only letters, digits and `. _ : -`, at most 128 characters.
 
 | Tool | Scope | Arguments | What it answers | Calls |
 |---|---|---|---|---|
 | `account_get` | `read` | none | the signed-in account: id, name, e-mail address | `GET /accounts/{id}` |
 | `orgs_list` | `read` | `page` (0), `size` (20, 1 to 100) | the account's organizations with role and status, as `{items, page, size, next}` | `GET /organizations` |
+| `tokens_list` | `read` | none | the account's personal tokens, never a secret, as `{items}` | `GET /auth/personal-tokens` |
+| `members_list` | `read` | `organization_id`, `page` (0), `size` (20, 1 to 100) | members with role and when they joined, as `{items, page, size, next}` | `GET /organizations/{id}/members` |
+| `keys_list` | `read` | `organization_id`, `page` (0), `size` (20, 1 to 100) | API keys, revoked ones included, never a secret, as `{items, page, size, next}` | `GET /organizations/{id}/api-keys` |
+| `credit_balance` | `read` | `organization_id` | the credit and whether it is used up | `GET /billing/organizations/{id}/balance` |
+| `credit_history` | `read` | `organization_id`, `from` (30 days), `to`, `kind`, `size` (25, 1 to 100), `cursor` | credit movements with the balance after each | `GET /billing/organizations/{id}/ledger` |
+| `usage_summary` | `read` | `organization_id`, `from` (30 days), `to`, `group_by` (`model`; `day`, `hour`, `apiKey`), `api_key_id` | tokens and cost as `{from, to, groupBy, items}` | `GET /usage/organizations/{id}/summary` |
+| `deployments_list` | `read` | `organization_id`, `page` (0), `size` (20, 1 to 30) | deployments, as `{items, page, size, next}` | `GET /organizations/{id}/deployments` |
+| `deployment_get` | `read` | `organization_id`, `name` | `{deployment, gpu}`; `gpu: null` with `gpuError` when only the second call fails | `GET /organizations/{id}/deployments/{name}`, `…/gpu` |
+| `deployment_events` | `read` | `organization_id`, `name`, `after` (0), `size` (30, 1 to 50) | the steps as `{items, next}` | `GET /organizations/{id}/deployments/{name}/events` |
+| `deployment_window` | `read` | `organization_id`, `name`, `from` (1 hour), `to`, `bucket` | one deployment's figures in buckets | `GET /usage/organizations/{id}/deployments/{name}/window` |
+| `deployments_activity` | `read` | `organization_id`, `from` (24 hours), `to`, `bucket` | request counts over time, all deployments | `GET /usage/organizations/{id}/deployment-requests` |
+| `requests_list` | `read` | `organization_id`, `name`, `from` (24 hours), `to`, `state`, `api_key_id`, `min_duration_ms`, `max_duration_ms`, `size` (25, 1 to 50), `cursor` | requests, newest first, without their stages | `GET /usage/organizations/{id}/deployments/{name}/requests` |
+| `request_get` | `read` | `organization_id`, `name`, `request_id` | one request with its stages | `GET /usage/organizations/{id}/deployments/{name}/requests/{requestId}` |
+| `models_search` | `read` | `q`, `sort` (`trendingScore`, `downloads`, `createdAt`), `format` (`safetensors`, `gguf`), `cursor` | a page of Hugging Face models, without their files | `GET /catalog/models` |
+| `model_get` | `read` | `model`, `revision`, `organization_id`, `offer_id` | `{model, smaller}`; `smaller: null` with `smallerError` when only the second call fails | `GET /catalog/models/lookup`, `GET /organizations/{id}/catalog/models/smaller` |
+| `offers_list` | `read` | `organization_id`, `model`, `revision`, `context_tokens` (4096), `file`, `slots` (1 to 64) | every own machine, then the 20 cheapest others, and `omitted`; the verdict of each file on own machines only | `GET /organizations/{id}/catalog/offers` |
+| `presets_list` | `read` | `organization_id` | the ready-made setups | `GET /organizations/{id}/catalog/presets` |
+
+A time is an ISO-8601 instant. `to` is now when left out, and `from` is `to` less the time in the table. A `bucket` is 60,
+300, 900, 3600, 7200, 21600 or 86400 seconds; left out, it is the smallest that gives at most 60 buckets, and a `from` that
+was left out too starts on its boundary. `credit_history` and `requests_list` answer the `from` and `to` the service read;
+with `cursor`, both are required.
+
+The tools of scope `manage`:
+
+| Tool | What it does | Confirm |
+|---|---|---|
+| `action_preview` | Shows what a confirm tool would do and returns its `confirm` sentence; changes nothing | no |
+| `account_export` | Exports the account's own data | no |
+| `account_rename` | Changes the account's display name | no |
+| `org_create` | Creates an organization | no |
+| `org_rename` | Renames an organization | no |
+| `member_add` | Adds an existing account as a member | yes |
+| `member_set_role` | Changes a member's role | yes |
+| `key_create` | Creates an API key; the secret is shown once, with a warning. A sentence makes one key: the existing keys are part of its digest | yes |
+| `sessions_end_all` | Signs out everywhere and deletes every personal token, the one in use included | yes |
+| `token_revoke` | Deletes one personal token | yes |
+| `org_close` | Closes an organization for good: API keys stop, live deployments are ended, stored batch files are deleted for good; members stay members and can still read it | yes |
+| `org_leave` | Leaves an organization | yes |
+| `member_remove` | Removes a member | yes |
+| `key_revoke` | Revokes an API key | yes |
+| `key_rotate` | Replaces an API key's secret | yes |
+
+A tool that takes `confirm` acts only with the sentence `action_preview` returned for the same account, tool and arguments.
+The sentence ends in a short digest of those, of the facts that define the action and of a 5-minute window; the window
+before still counts. The acting tool reads the facts again, and when anything moved, or the confirmation was already used,
+it answers `confirm_stale` (409) with a new preview and changes nothing. A call without `confirm` is `invalid_arguments`.
+The text is not signed: it stops a slip, not a model that has been fooled. A `member_add` e-mail with white space, a
+quotation mark or a square bracket is `invalid_arguments`.
+
+Every such tool is listed with `_meta["anthropic/requiresUserInteraction"]: true`. Only a client that honours it asks the
+person; another one lets the model pass `confirm` by itself.
+
+The tools of scope `spend`, all with `confirm`:
+
+| Tool | Scope | Arguments | What it answers | Calls |
+|---|---|---|---|---|
+| `deployment_launch` | `spend` | `organization_id`, `name`, `offer_id`, `max_brl_per_hour`, `model` or `preset`; `revision`, `context_tokens`, `slots`, `queue`, `file`; `confirm` | `{done, replay, deployment, note}` | `GET /organizations/{id}`, `GET .../offers`, `POST .../deployments/launch` |
+| `deployment_resume` | `spend` | `organization_id`, `name`, `max_brl_per_hour`, `confirm` | `{done, already, deployment}` | the organization, the deployment, the offers, `POST .../deployments/{name}/resume` |
+| `deployment_stop` | `spend` | `organization_id`, `name`, `confirm` | `{done, already, deployment}` | the organization, the deployment, `POST .../{name}/stop` |
+| `deployment_cancel` | `spend` | the same | the same | `POST .../{name}/cancel` |
+| `deployment_end` | `spend` | the same | the same | `POST .../{name}/end` |
+| `chat_test` | `spend` | `organization_id`, `name`, `message` (up to 500), `confirm` | `{done, reply, finishReason, usage, latencyMs, keyRevoked, note}` | the organization, the deployment, `POST .../api-keys`, `POST /v1/chat/completions`, `DELETE .../api-keys/{id}` |
+
+`deployment_launch` and `deployment_resume` take only a machine the organization owns (offer id `own:...`). Renting a GPU
+is not possible by chat. Both take `max_brl_per_hour`, the most the person accepts to pay per hour, and refuse a machine
+above it.
+
+`chat_test` makes an API key named `mcp-test` that lasts 10 minutes, sends one request of at most 64 tokens with it and
+revokes it. The secret is in no result and no log. The organization needs credit, also on its own machine.
+
+A confirmation acts once, and a new `action_preview` gives a new one. The service remembers the used ones in memory, one
+instance at a time. `deployment_launch` is the exception: within its window the same confirmation reaches the API again,
+under the same `Idempotency-Key`, and a launch that had already happened is answered with its deployment and
+`replay: true`. A `deployment_resume` that had no answer can be sent again with the same confirmation while the deployment
+has not moved; once it has, the answer is `confirm_stale`.
+
+A tool call starts a write only in its first 25 seconds, because the gateway cuts the call at 60. The revoke of the
+`chat_test` key goes however late it is.
 
 `docker/check-mcp.sh` compares the calls of the tools with what the gateway's routes allow a personal token, so a tool
 that needs a route the gateway keeps closed fails in CI ([Scripts](../operations/scripts.md#scripts)).
@@ -67,7 +148,16 @@ A tool call that did not work is a result with `isError: true` whose JSON is `{c
 |---|---|---|
 | `scope_too_small` | 403 | the token's scope is below the tool's |
 | `invalid_arguments` | 400 | an argument is missing, unknown, of the wrong type or out of range |
-| `result_too_large` | 413 | the result is over 50,000 characters |
+| `result_too_large` | 413 | the result is over 50,000 characters, or a read's inner answer over 8 MB |
+| `confirm_stale` | 409 | the facts or the time window moved, or the confirmation was already used; the result carries `preview`, and the call did nothing |
+| `conflict` | 409 | the API key is already revoked |
+| `not_found` | 404 | the member, API key or personal token is not in the list |
+| `rental_not_by_chat` | 403 | the offer is not one of the organization's own machines |
+| `over_ceiling` | 422 | the machine costs more per hour than `max_brl_per_hour` |
+| `offer_unknown` | 422 | no machine is offered under the id of a launch |
+| `offer_unavailable` | 409 | `action_preview`: the machine is held |
+| `wrong_state` | 409 | the deployment is not stopped or failed (resume), or not serving (`chat_test`) |
+| `upstream_timeout` | 504 | a write would have started more than 25 seconds into the call: nothing was sent |
 | `reconnect` | 401 | the inner call was answered 401 |
 | `no_credit` | the inner call's | the organization has no credit |
 | `service_unavailable` | 503 | a read got no answer |
@@ -82,8 +172,9 @@ A tool call that did not work is a result with `isError: true` whose JSON is `{c
 | `carmona.mcp.gateway-url` | `CARMONA_MCP_GATEWAYURL` | `http://gateway:8080` |
 
 An inner call is HTTP/1.1, follows no redirect, gives the connection 2 s and the answer 30 s, and carries the JWT and
-nothing of the client's own headers. It spends the account's [flood bucket](gateway.md#the-credit-gate-and-the-brake-that-does-not-gate),
-the one the website's calls use.
+nothing of the client's own headers (the chat of `chat_test` carries its temporary key instead; a launch adds an
+`Idempotency-Key`). It spends the account's [flood bucket](gateway.md#the-credit-gate-and-the-brake-that-does-not-gate),
+the one the website's calls use; the chat of `chat_test` is a `/v1` call with its own key and is limited as one.
 
 ## Log and counter
 

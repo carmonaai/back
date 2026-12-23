@@ -19,37 +19,11 @@ grep -rqF mcp-scope "$GW" || { echo "  SKIP: $GW holds no mcp-scope, so the gate
 # check-mcp-guards.sh sets this list and the next for its fixture.
 [[ -v UNUSED ]] || UNUSED='
 auth GET account_get reads the account
-auth-logout-all POST MCP-23
-personal-tokens GET MCP-22
-personal-token DELETE MCP-23
-account-export GET MCP-23
-account-rename PUT MCP-23
-organization POST MCP-23
-organization DELETE MCP-23
-organization-members GET MCP-22
-organization-members POST MCP-23
-organization-member PUT MCP-23
-organization-member DELETE MCP-23
-organization-rename PUT MCP-23
-api-keys GET MCP-22
-api-keys POST MCP-23
-api-keys DELETE MCP-23
-billing-balance GET MCP-22
-billing-ledger GET MCP-22
-usage-summary GET MCP-22
-deployments GET MCP-22
-deployment-reads GET MCP-22
-deployment-launch POST MCP-24
-deployment-actions POST MCP-24
-usage-deployment GET MCP-22
-catalog GET MCP-22
-catalog-offers GET MCP-22
-catalog-smaller GET MCP-22
-catalog-presets GET MCP-22
-usage-deployment-requests GET MCP-22
 '
-# NOMETA: literals that need no `mcp` entry, because the gateway has no entry of their own for them, one per line: METHOD path reason. Starts empty.
-[[ -v NOMETA ]] || NOMETA=''
+# NOMETA: literals that need no `mcp` entry, because the gateway has no entry of their own for them, one per line: METHOD path reason.
+[[ -v NOMETA ]] || NOMETA='
+POST /v1/chat/completions an API key, not the JWT of the token
+'
 
 # one line per entry and path: "METHOD path id scope", every {name} written {} and a {name:a|b} once for each word
 table=$(tr -d '\r' < "$YAML" | awk '
