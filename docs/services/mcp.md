@@ -11,7 +11,7 @@ allow (`chat_test` sends its one chat with a temporary API key instead). It has 
 
 ## The door
 
-One JSON-RPC message per request, answered in JSON: no stream, no session id, nothing kept between two calls. `GET` and
+One JSON-RPC message per request, answered in JSON: no stream and no session id; the one thing kept between two calls is which confirmations were used ([below](#the-tools)). `GET` and
 `DELETE` are a 405 with `Allow: POST`. A notification (a message with no `id`) is a 202 with no body. A request without the
 headers the gateway sets (`id-account`, `id-personal-token`, `mcp-scope` and `Authorization`) is a 401.
 
