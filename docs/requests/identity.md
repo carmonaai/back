@@ -6,8 +6,10 @@ checks, with a request id of ours attached, and about to be authenticated.
 ## What it is
 
 The gateway turns `Authorization: Bearer cmn_…` into a triple — organization, API key id, tier — and refuses
-the request if the organization is not active or its prepaid balance is used up. Almost every request is
-answered from one Valkey lookup; auth-service is asked only when the cache does not have the answer.
+the request if the organization is not active or its prepaid balance is used up. On `/v1/chat/completions`,
+`/v1/models` and `/v1/models/**` the gateway does not refuse a used-up balance: it passes the request on with
+`credit: none`. Almost every request is answered from one Valkey lookup; auth-service is asked only when the
+cache does not have the answer.
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
