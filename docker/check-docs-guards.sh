@@ -52,19 +52,19 @@ breaks 'PayingTierRefusalz' 's/^\( *- alert: \)PayingTierRefusals/\1PayingTierRe
 breaks 'NoSuchAlert' 's/^| \[`ServiceDown`\]/| [`NoSuchAlert`](#nosuchalert) | `availability` | x | 1m | info |\n&/' docs/operations/alerts.md
 
 # c. The counts: a number on a page, and a number in the code.
-breaks 'defines 20 services' 's/defines twenty services/defines nineteen services/' docs/architecture/topology.md
+breaks 'defines 21 services' 's/defines twenty-one services/defines twenty services/' docs/architecture/topology.md
 breaks 'alerts.md does not say "11 groups"' 's/eleven groups/twelve groups/' docs/operations/alerts.md
 breaks '"24 alert rules"' 's/24 alert rules/23 alert rules/' docs/operations/alerts.md
-breaks '17 Maven modules' 's/17 Maven modules/16 Maven modules/' docs/operations/ci.md
-breaks '10 Spring Boot services' 's/ten Spring Boot services/nine Spring Boot services/I' docs/index.md
+breaks '18 Maven modules' 's/18 Maven modules/17 Maven modules/' docs/operations/ci.md
+breaks '11 Spring Boot services' 's/eleven Spring Boot services/ten Spring Boot services/I' docs/index.md
 breaks '7 shared libraries' 's/seven shared libraries/eight shared libraries/' docs/index.md
 breaks '25 alert rules' 's/^\( *- alert: ServiceDown\)/      - alert: ExtraAlert\n        expr: up == 0\n\1/' docker/prometheus/rules.yml
-breaks '18 Maven modules' '$a [submodule "api/extra-service"]\n\tpath = api/extra-service\n\turl = https://github.com/carmonaai/extra-service.git' .gitmodules
-breaks '19 git submodules' '$a [submodule "extra"]\n\tpath = extra\n\turl = https://github.com/carmonaai/extra.git' .gitmodules
-breaks '21 services' 's/^  tools:/  extra-one:\n    image: x\n&/' docker/compose.yaml
+breaks '19 Maven modules' '$a [submodule "api/extra-service"]\n\tpath = api/extra-service\n\turl = https://github.com/carmonaai/extra-service.git' .gitmodules
+breaks '20 git submodules' '$a [submodule "extra"]\n\tpath = extra\n\turl = https://github.com/carmonaai/extra.git' .gitmodules
+breaks '22 services' 's/^  tools:/  extra-one:\n    image: x\n&/' docker/compose.yaml
 # a count phrase wrapped over a line break inside an indented block says the same
 cp "$work/docs/operations/ci.md" "$bak/ci.md"
-sed -i 's/ 17 Maven modules/ 17\n   Maven modules/' "$work/docs/operations/ci.md"
+sed -i 's/ 18 Maven modules/ 18\n   Maven modules/' "$work/docs/operations/ci.md"
 cmp -s "$work/docs/operations/ci.md" "$bak/ci.md" && fail "the sed script wrapped nothing in docs/operations/ci.md"
 [[ $(run) == *SUCCESS* ]] || fail "a count wrapped over an indented line break failed: $(run)"
 cp "$bak/ci.md" "$work/docs/operations/ci.md"

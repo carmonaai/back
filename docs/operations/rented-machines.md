@@ -44,7 +44,7 @@ Make a key for this installation alone, never the default key.
 4. Put the key, one line of 16 to 200 printable characters, in the file that `carmona.deployment.rental.api-key-file` names (default `/run/secrets/lium_api_key`). It is never written to a log, an event or an error.
 5. Put the public key to install on a new machine, one line, in the file that `carmona.deployment.rental.ssh-public-key-file` names (default `/run/secrets/rental_ssh_pub`).
 
-One key serves one installation: every pod is named with the fixed prefix `cm-`, by which the installation finds its own ([row 81 of the known gaps](../reference/gaps-ceilings.md)).
+One key serves one installation: every pod is named with the fixed prefix `cm-`, by which the installation finds its own ([row 83 of the known gaps](../reference/gaps-ceilings.md)).
 
 ## When the key file is read
 

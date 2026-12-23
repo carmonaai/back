@@ -2,7 +2,7 @@
 
 **The backend of an OpenAI-compatible inference service for Brazil, with prepaid credit in BRL.**
 
-Carmona is ten Spring Boot services that take a request from an API key to a model engine, count what it used, and
+Carmona is eleven Spring Boot services that take a request from an API key to a model engine, count what it used, and
 bill it against a prepaid balance. This site is for the engineers who run it, call it or change it, and it is
 written for a reader who has the repository open beside it. Every page names the code behind its facts, and the
 pages on gaps and on what is not built say plainly what is missing.
@@ -212,7 +212,7 @@ other than the gateway is reachable from outside. Those two facts shape most of 
 
 ## The system in one paragraph
 
-Ten Spring Boot services and seven shared libraries front a model engine: vLLM on a GPU, or a simulator in
+Eleven Spring Boot services and seven shared libraries front a model engine: vLLM on a GPU, or a simulator in
 development and CI ([ADR 0002](decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)). A customer
 authenticates with an API key, and every request is admitted against a rate budget and a share of the engine's
 slots before it can reach the model. While it runs, its usage is written to a durable stream; when it ends, that

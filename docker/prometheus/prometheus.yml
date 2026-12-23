@@ -29,6 +29,11 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     static_configs: [{targets: ["deployment:8081"]}]
 
+  # mcp-service: the door for AI clients that hold a personal token. One replica, no replica knob: static, like organization.
+  - job_name: mcp
+    metrics_path: /actuator/prometheus
+    static_configs: [{targets: ["mcp:8081"]}]
+
   - job_name: auth
     metrics_path: /actuator/prometheus
     static_configs: [{targets: ["auth:8081"]}]

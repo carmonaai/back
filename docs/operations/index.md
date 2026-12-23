@@ -137,9 +137,9 @@ with nowhere to send them.</figcaption>
   <span><i class="is-accent"></i> the observability stack (teal outline)</span>
 </div>
 
-1. **`mvn -B verify` from the repository root** builds all 17 modules in dependency order, runs the unit tests and the
+1. **`mvn -B verify` from the repository root** builds all 18 modules in dependency order, runs the unit tests and the
    Testcontainers integration tests, and leaves the jars the images package.
-2. **`docker compose -f compose.yaml -f compose.minio.yaml up -d --build --wait`** starts 18 containers and blocks until
+2. **`docker compose -f compose.yaml -f compose.minio.yaml up -d --build --wait`** starts 19 containers and blocks until
    every health check passes. `.env`, the secret files and the simulated engine image must exist first.
 3. **`bash smoke.sh`** drives the stack through the gateway end to end — accounts, sessions, organizations,
    API keys, inference on the simulated engine, usage, billing, the Batch API, erasure and a canary sweep.
@@ -240,5 +240,5 @@ surface to the gateway, at the cost of having to be on the machine to look at a 
 - [Alerts](alerts.md) — the 24 alert rules: what each means, what to look at first, the fix.
 - [Add a service](add-a-service.md) — what to touch when a new service joins the stack.
 - [Knowledge base](knowledge-base.md) — the working notes in the repository, and which side wins when they differ.
-- [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 20 services (18 start by default, 17 stay
+- [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 21 services (19 start by default, 18 stay
   running), their health checks and their dependencies, in one file.

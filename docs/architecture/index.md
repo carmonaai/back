@@ -2,7 +2,7 @@
 
 ## What it is
 
-Carmona is ten Spring Boot services — the gateway and nine behind it — one Postgres holding one schema per
+Carmona is eleven Spring Boot services — the gateway and ten behind it — one Postgres holding one schema per
 service that owns data (eight schemas), one Valkey holding the state a `/v1` request may touch, and the model
 engines (a simulator by default, vLLM on a GPU, one or more replicas per model). Seven of the services
 publish a contract library — a Feign interface and its `In`/`Out` records — that other services call.
@@ -173,7 +173,7 @@ inference-service already works: the flood brake, the API-key cache, the credit 
 leases ([why leases](../decisions/0001-slot-leases-in-shared-store.md)) are all in Valkey, so every replica sees one count. What is still in one JVM's memory is smaller: the
 gateway's route bulkhead permits and its fallback buckets (used only while Valkey is down), and
 inference-service's virtual token counters, which only order the requests that wait, and its replica health
-opinion. An edge proxy in front of the gateway (Caddy is the design) and Kafka once an event has a second
+opinion; mcp-service keeps there the confirmations already used. An edge proxy in front of the gateway (Caddy is the design) and Kafka once an event has a second
 consumer are not built; their ceilings are written down in [known gaps](../reference/gaps.md) and what was left out on purpose is in
 [what is not built](../reference/not-built.md).
 

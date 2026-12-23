@@ -229,7 +229,7 @@ last byte and its `XADD`, about a millisecond wide, loses that request's usage e
 - **A second replica of anything.** More than one gateway or inference replica already works, because the
   brake, the key cache, the credit flag and the leases are in Valkey. What is still per JVM is small: the
   virtual token counters (they only order the waiters), the gateway's route bulkhead permits and fallback
-  buckets, and each replica's health opinion of the engines.
+  buckets, each replica's health opinion of the engines, and the confirmations mcp-service has seen used.
 - **Batch files outgrowing the gateway.** File content is in an S3-compatible bucket (MinIO in compose), not in
   PostgreSQL, but an upload is still capped at 4 MB by the `/v1` body limit; a larger limit and a real bucket
   in production are the open parts.

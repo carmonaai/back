@@ -45,7 +45,7 @@ five jobs that need the modules run the same code. The step column is the step's
 |---|---|---|---|---|
 | 1 | every job | checkout | `actions/checkout@v7`, with `persist-credentials: false`, clones `back` with the default token | |
 | 2 | checks, test-a, test-b, test-c, stack | Fetch the modules | asks the GitHub API about every repository in `.gitmodules`, then `git submodule update --init --recursive` | [the token](#the-token-for-the-modules) cannot read a repository |
-| 3 | checks | Check the copies agree | `bash docker/check-copies.sh`, then `bash docker/check-copies-guards.sh` | a copy of the internal-secret guard or a shared spelling drifted |
+| 3 | checks | Check the copies agree | `bash docker/check-copies.sh`, `check-copies-guards.sh`, `check-mcp.sh`, `check-mcp-guards.sh` | a copy of the internal-secret guard or a shared spelling drifted, or the tools of mcp-service and the gateway's routes disagree |
 | 4 | checks | Check the docs agree with the code | `bash docker/check-docs.sh`, then `bash docker/check-docs-guards.sh` | a number, a name or a link on a page no longer matches the code: [the docs check](#the-docs-check) |
 | 5 | checks | Check the rules, their tests and the dashboards | `bash docker/check-prometheus.sh`, then `bash docker/check-dashboards.sh` | an alert rule, its test or a dashboard is wrong |
 | 6 | test-a, test-b, test-c, stack | setup-java | `actions/setup-java@v6`, Temurin 25, `cache: maven` | |
@@ -66,7 +66,7 @@ five jobs that need the modules run the same code. The step column is the step's
 
 ### The token for the modules
 
-`back` holds 18 git submodules: the 17 Maven modules under `api/`, and `bench/`, the benchmark kit. They are private
+`back` holds 19 git submodules: the 18 Maven modules under `api/`, and `bench/`, the benchmark kit. They are private
 repositories, and `GITHUB_TOKEN`, the token Actions issues, is scoped to the repository the workflow runs in, so it cannot
 read a sibling. `CARMONAI_TOKEN` is a fine-grained token with `Contents: read-only` on the module repositories and on
 `bench`, and not on `back`. CI does not build or run `bench`, but `git submodule update` visits it like the others.
@@ -98,6 +98,9 @@ services, and a few names are spelled in two or more services: the secret header
 keys, the identity headers and the model id shape. `check-copies.sh` reads source files only, with no JDK and no Docker, and
 fails naming the file when a copy differs or a spelling moved, so drift shows in seconds and not as a 401 in the smoke test.
 `check-copies-guards.sh` breaks one thing at a time in a scratch copy and shows that each check fails on it.
+
+The same step runs `check-mcp.sh`, which compares the calls of the tools of mcp-service with the `mcp` metadata of the
+gateway's routes, and `check-mcp-guards.sh`, which shows that each of its checks fails ([MCP](../services/mcp.md#the-tools)).
 
 ### The docs check
 
@@ -230,7 +233,7 @@ appears in CI of `back`, not in the pull request that caused it.
 
 ## Why it is like this
 
-**One workflow, not one per module.** 17 modules with 17 workflows would be 17 places to keep a Java version in step. The
+**One workflow, not one per module.** 18 modules with 18 workflows would be 18 places to keep a Java version in step. The
 integration test that matters needs all the modules at once, and only `back` sees them all.
 
 **Six jobs that wait for nobody.** The checks read files and answer in about two minutes, so a page or a copy that drifted is told at once, and a red
@@ -261,7 +264,7 @@ run's state, and the one long-lived secret is a read-only token.
 - [docs.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/docs.yaml): the site build and its one setting.
 - [agent-image.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/agent-image.yaml): the agent's image, its attestation and its one setting.
 - [engine-image-basalt.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/engine-image-basalt.yaml): the basalt engine image, its smoke test, its attestation and its one setting.
-- [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 17 modules in dependency order, the order the reactor builds them in.
-- [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules): the 18 repositories the token must read.
+- [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 18 modules in dependency order, the order the reactor builds them in.
+- [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules): the 19 repositories the token must read.
 - [check-docs.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs.sh) and [check-docs-guards.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs-guards.sh): the docs check and the proof that it can fail.
 - [smoke.sh](https://github.com/carmonaai/back/blob/main/docker/smoke.sh): what step 14 asserts.

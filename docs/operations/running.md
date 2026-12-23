@@ -189,7 +189,7 @@ simulator, so on the drill stack that one check can read the idle one and pass w
 
 ## Memory on one host
 
-The whole stack, ten JVMs included, runs in one Docker VM, and the GPU overlay asks the most of the host. The arithmetic is in
+The whole stack, eleven JVMs included, runs in one Docker VM, and the GPU overlay asks the most of the host. The arithmetic is in
 `compose.gpu.yaml`: `--gpu-memory-utilization 0.78` of the card's memory is split by the file's own comment into weights,
 CUDA overhead and KV cache, with `shm_size: 2gb` on top.
 
@@ -197,7 +197,7 @@ Two rules follow. **Do not run a second Python or torch process beside vLLM** on
 why `bench.sh` drives load with `curl` workers inside the `tools` container. And **leave the GPU stack down when the host is
 short on memory**: a Docker VM that is out of memory stops answering the API, and restarting Docker Desktop brings it back with
 its volumes. `prometheus` and `grafana` are capped at 512m/0.5 cpu and 384m/0.5 cpu (compose.yaml) for the same reason: the VM
-also runs ten JVMs, one for each service.
+also runs eleven JVMs, one for each service.
 
 ## Stopping and starting over
 
@@ -233,7 +233,7 @@ forgetting one is a startup error with a readable message rather than a service 
 
 ## Where to look
 
-- [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 20 services (18 start by default, 17 stay
+- [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 21 services (19 start by default, 18 stay
   running), the shared `x-readiness` health check, and every `depends_on` condition.
 - [.env.example](https://github.com/carmonaai/back/blob/main/docker/.env.example) — every variable name, with the
   `openssl` command for each secret and the `OWN_MACHINE_` block for a machine.
