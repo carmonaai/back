@@ -159,6 +159,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 400 | `invalid_reasoning_effort` | `reasoning_effort` is not one of the levels the model lists, except the word `none` (only a model that lists some) |
 | 400 | `invalid_role`, `nesting_too_deep` | a message role outside the allowed set, or a body nested deeper than 128 levels (the control-token guard) |
 | 400 | `control_token_in_content` | only when the guard is set to `reject` instead of the default `neutralize` |
+| 402 | `insufficient_balance` | [admission](../requests/admission.md): the organization has no credit and the model is a public one |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | [admission](../requests/admission.md): a bucket, a cap, or no spare capacity for flex |
 | 503 | `engine_unavailable` | no replica may take new work, or the engine could not be reached |
 | 503 | `engine_timeout` | the engine did not answer within the first-event, idle or response timeout |

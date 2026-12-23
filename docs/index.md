@@ -217,5 +217,5 @@ development and CI ([ADR 0002](decisions/0002-gpu-engines-only-simulator-for-dev
 authenticates with an API key, and every request is admitted against a rate budget and a share of the engine's
 slots before it can reach the model. While it runs, its usage is written to a durable stream; when it ends, that
 usage becomes an event, the event becomes a sealed five-minute window, and the window becomes a ledger entry
-against a prepaid balance in micro-BRL. If the balance runs out, a flag in Valkey turns the next request into a
+against a prepaid balance in micro-BRL. If the balance runs out, a flag in Valkey turns the next paid request into a
 402. Nothing in that sentence touches a prompt: the platform stores ids and counts, never content.

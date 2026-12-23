@@ -54,7 +54,7 @@ Migration counts are the files in each service's `src/main/resources/db/migratio
 | Class | What it does |
 |---|---|
 | `V1RequestFilter` | `/v1` checks that run *before* authentication: refuses `Transfer-Encoding` and HTTP/1.0 (a body must not be readable two ways), refuses credentials in the query string, requires `Content-Length`, caps the body at **4 MB** (`request-body.max-size`), or **32 MB** (`chat-max-size`) for `POST /v1/chat/completions` only. |
-| `ApiKeyAuthenticationManager` | Bearer `cmn_…` → format + CRC check (no I/O) → SHA-256 → Valkey `apikey:{hash}` (60 s TTL) → on a miss, auth-service. Caches misses too, so garbage keys cannot hammer auth-service. Refuses an expired key from the cache. Then the `no_credit:{org}` flag → 402. |
+| `ApiKeyAuthenticationManager` | Bearer `cmn_…` → format + CRC check (no I/O) → SHA-256 → Valkey `apikey:{hash}` (60 s TTL) → on a miss, auth-service. Caches misses too, so garbage keys cannot hammer auth-service. Refuses an expired key from the cache. Then the `no_credit:{org}` flag → 402, except on the chat and model paths, where it adds `credit: none` and inference-service decides by the model. |
 | `ApiKeyFormat` | The key's shape and its checksum, so an obviously malformed key never costs a round trip. |
 | `McpAuthenticationManager` | `/mcp` only: Bearer `cmn_pat_…` → format + CRC check → SHA-256 → auth-service `POST /personal-tokens/exchange`, no cache, a pool of 8. |
 | `McpScopeFilter` | A JWT with the claim `mcp` may do only what the route's `mcp` metadata says for the method; otherwise 403 `not_for_personal_tokens`. |
@@ -161,7 +161,7 @@ takes the better of two random replicas that have room, by the used fraction of 
 - The ledger and the price table are **append-only**, enforced by database triggers that refuse UPDATE, DELETE
   and TRUNCATE.
 - `CreditFlags` sets `no_credit:{org}` in Valkey when `balance + credit_limit ≤ 0`; the gateway turns that
-  into **402**.
+  into **402**, and on the chat and model paths leaves it to inference-service, which refuses public models only.
 - `reconcile()` re-syncs every flag and checks every balance against the sum of its ledger — a `FULL OUTER
   JOIN`, so an organization with ledger entries but no balance row is **loud instead of invisible**. Every
   10 minutes, and on demand at `GET /actuator/reconcile`. `docker/revenue-check.sh` exits non-zero when the

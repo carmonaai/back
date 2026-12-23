@@ -283,7 +283,7 @@ operator's to change.
 ### POST /organizations
 
 Caller: token. Creates an organization with the caller as its owner. It starts `active` on the `trial` tier, with
-a zero balance, so its first `/v1` request is 402 until credit is added.
+a zero balance, so until credit is added a `/v1` call to a public model is 402.
 
 ```bash
 curl -s -X POST "$G/organizations" -H "Authorization: Bearer $TOKEN" \

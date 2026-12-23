@@ -4,6 +4,30 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, the money of a rented deployment is its whole cost and a true ceiling
+
+In a deployment's [`rental`](api/reference-usage.md#deployments), `costSoFarMicroUsd` now adds all its runs, and `maxCostMicroUsd`, there and [in the catalog](services/catalog.md#machines), holds the [grace after the time limit](operations/rented-machines.md#the-platforms-own-total), so a run that ends at its limit no longer costs more than the maximum shown.
+
+## 2026-12-23, a rented offer lists only the smaller versions its launch would take
+
+For a [rented](operations/rented-machines.md) offer, [the smaller versions](services/catalog.md#smaller-versions) now leave out what a launch on it would refuse: a gated version, a GGUF version on more than one GPU and a version that the disk does not hold.
+
+## 2026-12-23, an organization's own model answers at zero credit
+
+At zero credit, [chat and the model list](services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate) are no longer refused at the gateway: a model the organization registered for itself, on a rented or an own machine, is never charged per token and is served, and inference-service answers the 402 for a public model. Files, batches and every other `/v1` path answer 402 as before. Roll out inference-service first and the gateway after it: the other way round, a public model is served without credit for that moment. This closes row 44 of [Known gaps](reference/gaps.md).
+
+## 2026-12-23, a rented machine with no request, or taken away, ends its deployment
+
+A serving rented deployment whose engine has counted no new token and has had no request running for `rental.idle` (60 minutes by default) is now [stopped](operations/rented-machines.md#the-limits-of-a-run) with the reason `idle_timeout`, and `idleSince` of its `rental` says since when no request came. A pod that the provider takes away while the deployment serves, or while it is checked, now [fails the deployment at once](operations/rented-machines.md#the-agent-of-a-rented-machine) as `machine_taken`, and nothing is rented again by itself. [More time](operations/rented-machines.md#more-time) is now refused for an organization that is not active, and a stop pressed while it is asked wins.
+
+## 2026-12-23, more time for a rented machine
+
+An owner or an admin can [add 1 to 4 hours](operations/rented-machines.md#more-time) to a serving rented deployment: `POST /organizations/{org}/deployments/{name}/extend`, which the gateway routes with the other actions. A repeat of the same body adds nothing, the money is counted before the provider is asked, and a provider that does not confirm the new end answers 503 `provider_unavailable`. By default a limit cannot go past the outer end asked of the provider at the rent. The read of the list behind an offer, and each call of an extend, now have 6 s instead of 20.
+
+## 2026-12-23, rented machines: the time limit, a slow download, resume and the money of a deployment
+
+A run of a rented machine now [ends at its time limit](operations/rented-machines.md#the-limits-of-a-run) (`time_limit`), and a machine that downloads the model too slowly is given back (`machine_too_slow`); either way the machine is deleted and nothing is rented again by itself. A resume of a rented machine reads today's price of the whole offer and is refused after a slow machine, for an organization that may no longer rent and over the budget. Every [deployment](api/reference-usage.md#deployments) on a rented machine answers `rental`, its money in US dollars.
+
 ## 2026-12-23, rented machines can be offered, rented, reached and given back
 
 The code can now offer a machine of the rental provider, rent it for a launch, reach its agent over TLS pinned to the certificate that agent proved, and delete it. It is off by default, since nobody may rent, and **it has never run against the real provider**. A list of the provider that cannot be read no longer ends a start as `offer_gone`, a failed read of it is kept for 30 seconds for the offers, and the smaller versions of a model take a rented offer from an organization that may rent. What a rental does not do yet is in [Not built](reference/not-built.md). Pages: [rented machines](operations/rented-machines.md), [catalog](services/catalog.md#smaller-versions), [deployment](services/deployment.md), [money](data/money.md), [resilience](architecture/resilience.md) and [recorded ceilings](reference/gaps-ceilings.md).
@@ -20,7 +44,6 @@ The ground for renting GPU machines from a provider is laid, and the service ren
 
 The provider of a rented machine calls it running only after an SSH check, so the `agent-rental` image now has an ssh server: `root` by public key only, no password and no forwarding, host keys made at each container's start, and no `AGENT_KEY` in its environment. Carmona never logs in. Nothing is published by this change. See [TLS mode](operations/own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet) and [known gaps](reference/gaps-ceilings.md).
 
-## 2026-12-22, the agent says how far an image pull is, and a rented machine pulls at start
 ## 2026-12-22, mcp-service: the read, manage and spend tools
 
 `mcp-service` now has forty tools. Nineteen need a token of scope `read`, seventeen more than before, for personal tokens, members, API keys, credit, usage, deployments with their events, figures and requests, the model catalog, GPU offers and presets; long answers are cut down before they reach the AI client. Fifteen need scope `manage`, for the account, organizations, members, API keys and personal tokens. Six need scope `spend`: they launch and resume a deployment on the organization's own machines, with a price ceiling per hour, stop, cancel and end a deployment, and test its chat. The sixteen tools that add access, remove something or need `spend` act only with a confirmation sentence from `action_preview`. A confirmation acts once, except that a launch, and a resume of a deployment that has not moved, reach the API again with it. A tool call starts a write only in its first 25 seconds, apart from revoking the test key of `chat_test`. A new page, [Connect an AI client](api/mcp.md), shows how to make a personal token and add Carmona's MCP server to Claude Code, and `docker/smoke.sh` has a section that drives `/mcp` through the gateway. Page: [MCP](services/mcp.md).

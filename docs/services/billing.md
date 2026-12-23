@@ -65,8 +65,8 @@ balance with the sum of its ledger and never repairs one.</figcaption>
    window's start, so a re-run writes nothing.
 4. **The balance is updated in the same transaction as those entries**, and the cursor moves with them: a
    window is billed entirely or not at all.
-5. **The flag follows the balance.** When `amount + credit_limit ≤ 0`, `no_credit:{organization}` is set and
-   the gateway answers 402 on the next request.
+5. **The flag follows the balance.** When `amount + credit_limit ≤ 0`, `no_credit:{organization}` is set, and
+   the next `/v1` call that would cost reais is answered 402.
 6. **A reconciliation compares every balance with the sum of its ledger** and re-syncs every flag. It reports;
    it does not repair.
 
@@ -167,9 +167,11 @@ prepaid organization is out of credit at exactly zero.
 The key has **no TTL**, and that is the point: it is state, not a cache. Its whole purpose is to keep the money
 decision off the request path — the gateway reads one Valkey key after resolving an API key, and this service
 is not called at all. The gateway turns its presence into 402 with OpenAI's `insufficient_quota` type and the
-code `insufficient_balance`: deliberate rather than a retryable 429, because retrying cannot add credit. The
-flag and the balance can disagree until the reconciliation re-syncs it, and `BalanceOut.noCredit` reports what
-the gateway will do, not what the arithmetic says. Where two writers of one organization race, `CreditFlags.converge`
+code `insufficient_balance`: deliberate rather than a retryable 429, because retrying cannot add credit. On the
+chat and model paths it passes the fact to inference-service instead, which refuses a public model and serves the
+organization's own ([the credit gate](gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)). The
+flag and the balance can disagree until the reconciliation re-syncs it, and `BalanceOut.noCredit` reports the
+flag, not what the arithmetic says. Where two writers of one organization race, `CreditFlags.converge`
 re-reads the balance after each write and writes again if the balance no longer says what it wrote, up to five rounds,
 so the flag ends up saying what the balance says; the reconciliation re-syncs anything past that. The machine-hours debit
 re-syncs the flag too, and its answer carries `noCredit`, which stops a deployment ([Money](../data/money.md#stop-at-zero-credit)).
@@ -193,7 +195,7 @@ debits, never 0, at most 10^12 in size. It has the same replay and 422 rules, wi
 **409 `balance_would_be_negative`**, nothing written, unless the request says `allowNegative`.
 
 `POST /billing/organizations/{id}/open` gives a new organization its zero balance row and raises its `no_credit`
-flag, so its first `/v1` request is a 402 until a grant arrives. It is safe to repeat: an organization that has a
+flag, so until a grant arrives a `/v1` call that would cost reais is a 402. It is safe to repeat: an organization that has a
 balance keeps it and only has its flag re-synced. organization-service calls it after creating an organization,
 and the reconciliation pass calls it for every organization that has none. There is no payment rail behind any
 of this.
@@ -237,7 +239,7 @@ count organizations and never name one.
 | Gauge | Reads | Absent when |
 |---|---|---|
 | `carmona_billing_debit_lag_seconds` | seconds since the end of the oldest sealed window not yet billed; 0 when none waits | the cursor or the clock cannot be read, or usage-service does not answer |
-| `carmona_billing_no_credit_organizations` | the number of `no_credit:*` keys in Valkey, so the customers the gateway answers with 402 | Valkey does not answer |
+| `carmona_billing_no_credit_organizations` | the number of `no_credit:*` keys in Valkey, so the customers whose paid calls are answered 402 | Valkey does not answer |
 
 A series that cannot be computed is absent, never 0, because a 0 says healthy about a check that never ran. The
 lag is measured on the oldest window, so it keeps growing if the debit stops while newer windows keep sealing.

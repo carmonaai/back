@@ -14,7 +14,7 @@ nothing from the request is echoed, and `e.getMessage()` is never used.
 | 401 | `invalid_request_error` | `invalid_api_key` | `/v1`: missing, malformed, unknown, revoked or expired key | — |
 | 401 | `invalid_request_error` | `invalid_token` | console routes: no token, or a token that does not verify (with `WWW-Authenticate: Bearer`) | — |
 | 401 | `invalid_request_error` | `invalid_token` | `/mcp`: no personal token, or one that is wrong, revoked or expired (with `WWW-Authenticate: Bearer`) | — |
-| 402 | `insufficient_quota` | `insufficient_balance` | the organization's prepaid balance is used up | — |
+| 402 | `insufficient_quota` | `insufficient_balance` | the organization's prepaid balance is used up, on a `/v1` path other than chat and models (there inference-service answers it, for a public model) | — |
 | 403 | `permission_error` | `organization_not_active` | the key is fine, the organization is not | — |
 | 403 | `permission_error` | `forbidden_origin` | a browser `POST` to a cookie endpoint, or any browser call to `/mcp`, from an origin that is not a console origin | — |
 | 403 | `permission_error` | `not_for_personal_tokens` | the scope of a personal token does not allow the call | — |
@@ -53,6 +53,8 @@ These are not the gateway's: deployment-service writes them in its own problem b
 | 422 | `rental_token_refused` | a rented machine takes no Hugging Face token | a launch on a rented machine with a Hugging Face token, or of a gated model |
 | 422 | `rental_requirements` | the machine does not meet the requirements for renting (memory, disk, driver, number of cards or price) | more than one card for `basalt` or `llamacpp` on a rented machine, or a disk too small for the model |
 | 422 | `rental_budget_short` | the spending limit for rented machines is used up, nothing was rented | the budget for rented machines does not hold this price for the time limit and the grace |
+
+[`extend`](../api/reference-usage.md#post-organizationsorgdeploymentsnameextend) answers 409 `organization_not_active` when the organization is not active, `rental_budget_short` with the same text when the budget does not hold the added hours, and 503 `provider_unavailable` ("the provider did not confirm the new end, try again later") when the provider does not move the end of the pod.
 
 ## The access log
 

@@ -135,7 +135,7 @@ a retry would replay tokens the client has — the stream carries the error and 
 | deployment → Hugging Face (the catalog's list and lookup) | 3 s | 6 s for the whole exchange; no redirect followed and no retry; two at a time (a third waits up to 5 s for a place, at most eight wait, then a bare `503`), the operations 1 s apart; an API answer cut at 2 MiB and `config.json` at 4 MiB; a lookup body over a cap is `model_not_servable`, never a 503, and a list page over its cap keeps its whole rows | `HuggingFaceReads`, `ModelFacts` |
 | deployment → the two public price lists and the central bank's rate | 3 s | 15 s for the whole exchange; no redirect followed; bodies cut at 8 MiB; no retry within a read, a failed source waits 5 minutes and keeps its last good records; the catalog's own two threads, never in a customer's request | `CatalogSources` |
 | deployment → machine agent | 3 s | 3 s for the whole exchange; 5 s for the [look](../services/deployment.md#is-a-machine-there) at each machine of your own every 10 s, one open at a time for each and none from a request; no retry, no redirect, HTTP/1.1, the agent key as the only credential; an answer cut at 2 MiB, and one over it is an agent that does not answer. The same limits hold for the agent of a rented machine, over TLS pinned to its certificate | `AgentWire`; the look: `OwnMachineProvider` |
-| deployment → the rental provider's API | 5 s | 20 s for the whole exchange; no redirect followed and no retry, HTTP/1.1; an answer cut at 8 MiB, and one over it is no answer | `LiumClient` |
+| deployment → the rental provider's API | 5 s | 20 s for the whole exchange, 6 s for the read of the list behind an offer and for each of the two calls of an extend, which a customer may be waiting for; no redirect followed and no retry, HTTP/1.1; an answer cut at 8 MiB, and one over it is no answer | `LiumClient` |
 | deployment → engine (watch and checks) | 3 s | health 3 s; the three reads of the check 5 s each; the first completion 60 s; each for the whole exchange, no retry; bodies cut at 64 KiB, the metrics at 2 MiB; the completion goes out on a connection of its own, because an engine may close its socket after each answer and a POST is never repeated; a missed check is one log line (deployment, run, code, try) | `EngineProbe` |
 | gateway/inference → Valkey | 1 s | 1 s in the gateway, 500 ms in inference | `spring.data.redis` |
 
@@ -175,14 +175,15 @@ excluded from the count, because a service that answers "no such organization" i
 |---|---|---|---|
 | `401` | `invalid_api_key` | gateway | unknown, revoked and expired keys are deliberately indistinguishable |
 | `403` | `organization_not_active` | gateway | the key is real; the tenant is not |
-| `402` | `insufficient_balance` | gateway (`no_credit:{org}`) or inference (batch and flex credit check) | **not** OpenAI's `429 insufficient_quota`, "because SDKs retry 429s, and retrying can't add credit" |
+| `402` | `insufficient_balance` | gateway (`no_credit:{org}`, on `/v1` paths other than chat and models) or inference (a public model: chat and batch lines) | **not** OpenAI's `429 insufficient_quota`, "because SDKs retry 429s, and retrying can't add credit" |
 | `429` | `rate_limit_exceeded`, `model_busy`, `resource_unavailable`, `gateway_busy` | inference admission (the rate buckets, the organization's cap, the tier's share of slots, flex), gateway flood brake, gateway bulkhead | the caller's own limit: `retry-after` and `retry-after-ms` say when to come back; `gateway_busy` is a route's capacity, not a fault |
 | `503` | `engine_unavailable`, `engine_timeout`, `service_unavailable`, `inference_unavailable`, `batch_unavailable`, `credit_check_unavailable`, `server_draining` | inference, `UpstreamFailureHandler` and the key lookup (the gateway) | a dependency or a restart, not the caller: `Retry-After` is 1 s while draining, 5 s for a failed lookup or an engine 503, 30 s for an open breaker |
 | `502` | `engine_error` | inference | the engine failed or sent something that is not an answer: a 5xx, a 4xx without an OpenAI-shaped body (one with such a body is the 4xx `engine_rejected`, with the engine's own status), a refusal of our own key (401 or 403), or a non-streamed 200 with no answer in it (empty, not JSON, no `choices` array) |
 
 Only the 429 and the 503 name a time to come back; the 402 and the 403 do not — which is why the credit gate is a 402.
-inference-service answers a 402 itself only for a batch line, which reaches it without the gateway; it reads the
-same `no_credit` flag, and a failed read is a `503 credit_check_unavailable`.
+inference-service answers a 402 itself for a public model only: on a chat call the gateway marked `credit: none`, and
+on a batch line, which reaches it without the gateway. For a batch line it reads the same `no_credit` flag, and a
+failed read is a `503 credit_check_unavailable`.
 
 ## Fail closed, and one deliberate fail open
 

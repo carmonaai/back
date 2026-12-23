@@ -13,7 +13,7 @@ shape, where rounding is allowed to happen, and why the ledger refuses to be edi
   <desc id="dmoney-desc">A sealed five-minute usage window goes to the billing debit job. The job reads the
   price row in effect at the window's start, prices the window once, and writes one ledger entry per
   organization, model and mode. The balance is updated in the same transaction, and when it is exhausted a
-  flag is set in Valkey so the gateway answers that organization's next request with 402.</desc>
+  flag is set in Valkey, so that organization's next call that would cost reais is answered 402.</desc>
 
   <defs>
     <marker id="dmoney-arrow" viewBox="0 0 10 10" refX="9" refY="5"
@@ -92,8 +92,8 @@ shape, where rounding is allowed to happen, and why the ledger refuses to be edi
 </div>
 <figcaption>Step 1 hands the debit job the next sealed window in cursor order; step 2 is the price lookup —
 one row, the one in effect at the window's start, whatever rows were added after it. Steps 3 and 4 turn the
-window into ledger entries and a new balance in one transaction; step 5 is the consequence, and the gateway
-turns the organization's next request into a 402 while that flag is set.</figcaption>
+window into ledger entries and a new balance in one transaction; step 5 is the consequence: while that flag is
+set, the organization's next call that would cost reais is a 402.</figcaption>
 </figure>
 
 <div class="cmn-legend">
@@ -112,7 +112,10 @@ The six steps below are the token chain; machine time is [a second chain](#a-mac
 4. **One ledger entry per charge is inserted, and the balance moves in the same transaction**, with the cursor
    advance. A window is billed entirely or not at all.
 5. **If `balance + credit_limit ≤ 0`, the job sets `no_credit:{org}` in Valkey** — no TTL, cleared by the next
-   grant or by the reconciliation. The gateway answers **402** `insufficient_balance` while it is set.
+   grant or by the reconciliation. While it is set, a `/v1` call that would cost reais is answered **402**
+   `insufficient_balance`. On chat the gateway leaves that answer to inference-service, which knows the model: one the
+   organization registered for itself is served, and listing models is free
+   ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)).
 6. **Every 10 minutes, `reconcile()` compares each balance with the sum of its ledger** and re-syncs every
    flag. It reports; it never repairs.
 
@@ -235,8 +238,9 @@ unmetered line.
   copied onto the line when it opens; a resume takes the offer's price of that moment. A configured machine can be launched, and
   so can a rented offer, by an organization that may [rent](../operations/rented-machines.md): its price in BRL is 0, so
   no machine hour is debited, and its cost in US dollars is
-  [the platform's own record](../operations/rented-machines.md#the-platforms-own-total). Every other price in the catalog
-  is information only.
+  [the platform's own record](../operations/rented-machines.md#the-platforms-own-total). The reais figure that the catalog
+  shows for a rented offer is its dollar price converted, for information: it is not what is debited. Every other price in
+  the catalog is information only.
 - **The slice** is `carmona.deployment.meter.slice` (5 minutes), also copied at open. Every `pass-every` (30 seconds) a
   pass takes 50 due lines and posts up to 12 slices of each. A slice `[start, end)` begins at `billed_until` and ends at
   `start + slice_ms`, or at `stopped_at` for the last slice of a closed line. Its amount is
@@ -274,8 +278,8 @@ open, the meter moves the line and calls `stopForNoCredit`: the deployment goes 
 `stateReason` `no_credit` ("the prepaid balance ran out"), its machine released and its name kept. A launch or resume
 with a price above 0 and an exhausted balance is a 402 `insufficient_balance` ("the prepaid balance is used up"); a
 balance that cannot be read is a 503 `billing_unavailable` ("the balance could not be read"), after one read and no
-retry. A replay of an accepted launch is answered first. A top-up restarts nothing. At zero credit the gateway answers
-402 to every key, so the customer's own deployment is unreachable, stopped or not ([Not built](../reference/not-built.md)).
+retry. A replay of an accepted launch is answered first. A top-up restarts nothing. A model the organization registered
+for itself is never charged per token, so at zero credit its calls are still served while its deployment runs.
 
 ## A machine-hour line that will not advance
 

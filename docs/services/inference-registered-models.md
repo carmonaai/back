@@ -69,8 +69,9 @@ place until they end, an over-count for as long as the longest of them and never
 **Who sees what.** A configured model, and a registered one with no owner, is public. A registered model with an owner is listed by
 `GET /v1/models` and found by a chat request for that organization's keys only. For every other caller, a model of another
 organization, a retired one and an unknown one alike, it is the same `404 model_not_found`, so no request can learn that a model
-exists. The operator's tools (drain, the replica states, the scrape) see every model. The gateway's credit rule is unchanged and
-knows no model: an organization with no credit is refused before any model is looked at, so it cannot call its own model either.
+exists. The operator's tools (drain, the replica states, the scrape) see every model. A registered model with an owner is never
+charged per token, so it is served to an organization with no credit ([the credit gate](gateway.md#the-credit-gate-and-the-brake-that-does-not-gate));
+a public model is a 402 then.
 
 ## Retire
 

@@ -19,7 +19,7 @@ the failure mode. Console traffic carries a JWT and reaches auth, account, organ
 The `/v1` API carries an API key and reaches inference-service (and batch-service, where batch is offered),
 which admits the request against a rate budget and a share of the engine's slots before it may touch a GPU. The two lanes meet only in one place:
 the money. A finished request becomes usage, usage becomes a priced window, and a used-up balance turns the
-next `/v1` call into a 402 — see [billing](../services/billing.md) and [money](../data/money.md).
+next `/v1` call that would cost reais into a 402 — see [billing](../services/billing.md) and [money](../data/money.md).
 
 `/mcp` is a third door: there an AI client sends a personal token, which the gateway exchanges for a JWT of 2 minutes.
 
