@@ -54,6 +54,8 @@ type fakeDaemon struct {
 	created  map[string]any // the body of the last create call
 	fail     int            // when set, every call answers with this status and daemonText
 
+	refuse map[string]string // by "METHOD /path": that one call answers 500 with this message
+
 	// exec: what the daemon answers to the three calls of an exec
 	execBody, startBody map[string]any // the bodies of the last create-exec and start calls
 	execOut             []byte         // the framed output of the exec
@@ -109,6 +111,10 @@ func (d *fakeDaemon) serve(w http.ResponseWriter, r *http.Request) {
 	d.calls = append(d.calls, line)
 	if d.fail != 0 {
 		say(w, d.fail, daemonText)
+		return
+	}
+	if msg, ok := d.refuse[r.Method+" "+r.URL.Path]; ok {
+		say(w, 500, msg)
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/")
@@ -1155,4 +1161,81 @@ func TestPullAtStartNeedsExactlyOneImage(t *testing.T) {
 	two := testImage + ",basalt=vllm/other@sha256:" + strings.Repeat("a", 64)
 	refused(t, "AGENT_PULL_AT_START", cfgEnv(t, map[string]string{"AGENT_PULL_AT_START": "1", "AGENT_ALLOWED_IMAGES": two}))
 	refused(t, "AGENT_PULL_AT_START", cfgEnv(t, map[string]string{"AGENT_PULL_AT_START": "CANARY"}))
+}
+
+// ---- why a start was refused ----
+
+// What a real machine answered: the runtime's own words first, 176 bytes of them, and the cause at the end.
+const sysctlRefusal = "failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: " +
+	"unable to start container process: error during container init: open sysctl net.ipv4.ip_unprivileged_port_start file: unsafe procfs detected"
+
+var sysctlLines = []string{"failed to create task for container", "failed to create shim task", "OCI runtime create failed", "runc create failed",
+	"unable to start container process", "error during container init", "open sysctl net.ipv4.ip_unprivileged_port_start file", "unsafe procfs detected"}
+
+// failedEngine asks for the engine e1, waits until it is FAILED and gives the error word and the log of the GET.
+func failedEngine(t *testing.T, a *Agent) (string, []string) {
+	t.Helper()
+	if code, body := putEngine(a, "e1", goodArgs()); code != 202 {
+		t.Fatalf("PUT: got %d %s, want 202", code, body)
+	}
+	waitPhase(t, a, "e1", "FAILED")
+	_, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
+	var got struct {
+		Error string
+		Log   []string
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err, body)
+	}
+	return got.Error, got.Log
+}
+
+func TestAStartThatDockerRefusesSaysWhyInTheLog(t *testing.T) {
+	inStream := `{"errorDetail":{"message":"` + sysctlRefusal + `"},"error":"` + sysctlRefusal + `"}` + "\n"
+	for name, c := range map[string]struct {
+		call, stream, code string
+		first              []string // what stands before Docker's own words
+	}{
+		"start":                   {call: "POST /containers/" + engineName + "/start", code: "engine_start_failed"},
+		"create":                  {call: "POST /containers/create", code: "engine_start_failed"},
+		"pull":                    {call: "POST /images/create", code: "image_pull_failed"},
+		"pull, inside its answer": {stream: inStream, code: "image_pull_failed", first: []string{"docker", "pull failed"}},
+	} {
+		d := newDaemon(t)
+		d.with(func() {
+			if c.call != "" {
+				d.refuse = map[string]string{c.call: sysctlRefusal}
+			} else {
+				d.pull = c.stream
+			}
+		})
+		logs := &syncBuf{}
+		code, lines := failedEngine(t, newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(logs, "", 0)))
+		if code != c.code {
+			t.Errorf("%s: error %q, want %q", name, code, c.code)
+		}
+		sameLines(t, name, lines, append(c.first, sysctlLines...))
+		if got := logs.String(); !strings.Contains(got, sysctlRefusal) {
+			t.Errorf("%s: the agent's log must hold the whole text: %q", name, got)
+		}
+	}
+}
+
+// A long answer keeps its end, also one longer than 4 KiB: the cause stands there.
+func TestALongRefusalOfDockerKeepsItsEnd(t *testing.T) {
+	d := newDaemon(t)
+	d.with(func() {
+		d.refuse = map[string]string{"POST /containers/" + engineName + "/start": strings.Repeat("boilerplate ", 500) + ": the cause"}
+	})
+	logs := &syncBuf{}
+	_, lines := failedEngine(t, newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(logs, "", 0)))
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "...") || lines[1] != "the cause" {
+		t.Fatalf("the log: %q", lines)
+	}
+	if n := len(strings.Join(lines, ": ")); n != 1000 {
+		t.Errorf("%d bytes kept, want 1000", n)
+	}
+	if got := logs.String(); !strings.HasSuffix(got, ": the cause\n") || len(got) > 1100 {
+		t.Errorf("the agent's log: %q", got)
+	}
 }
