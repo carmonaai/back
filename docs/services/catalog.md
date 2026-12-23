@@ -159,7 +159,7 @@ The ceilings ([Known gaps](../reference/gaps.md)): no throttle of its own for an
 
 ## Why it is like this
 
-The catalog stores nothing, so it has no table and needs no service of its own; it sits in deployment-service, which already reads a model's facts and refuses a launch. Its permits are separate from the launch's, so a catalog read cannot starve the pipeline or refuse a launch. The fit rule is the launch's, so the console shows the server's verdict and does no arithmetic of its own. A market offer is information because nothing here rents at a price site. The alternatives are in [ADR 0014](../decisions/0014-the-catalog-is-a-package-of-deployment-service.md).
+The catalog stores nothing, so it has no table and needs no service of its own; it sits in deployment-service, which already reads a model's facts and refuses a launch. Its permits are separate from the launch's, so a catalog read cannot starve the pipeline or refuse a launch. The fit rule is the launch's, so the console shows the server's verdict and does no arithmetic of its own. A market offer is information, not something to launch: what can be rented comes from the provider's offers, which the catalog [shows to an organization that may rent](../operations/rented-machines.md#what-the-catalog-shows). The alternatives are in [ADR 0014](../decisions/0014-the-catalog-is-a-package-of-deployment-service.md).
 
 ## What would change it
 

@@ -179,7 +179,7 @@ record always finds its deployment. **Pulled, not pushed**, as model-service's s
   them. One query for each table and a `REPEATABLE READ` read are the upgrade if a page gets heavy.
 - **The sweep is one status call for each organization with a deployment not ended**, per pass, with those deployments held in memory; an `organization.closed` event replaces it when that grows.
 - **More than one loaded model for a deployment** needs a second naming level, and `GET /v1/models` shows the name and not what is loaded.
-- **The operator's machines are declared, not checked** against any provider. The machines of a launch are the configured ones, at most 8 ([Known gaps](../reference/gaps.md)).
+- **The operator's machines are declared, not checked** against any provider. The own machines of a launch are the configured ones, at most 8 ([Known gaps](../reference/gaps.md)). An organization in `rental.organizations` can also launch on a [rented offer](../operations/rented-machines.md#the-gates-of-a-launch), which is not a configured machine and does not count in the 8.
 
 ## Reference
 
