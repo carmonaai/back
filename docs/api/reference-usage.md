@@ -99,7 +99,7 @@ A day or hour with no usage is not listed. Requests that ended in `error` are le
 
 ## Deployments
 
-A deployment is a model that an organization runs on a machine. Members read it. An owner or an admin launches, cancels, stops, resumes and ends it. How a launch becomes a running engine is in [Deployment service](../services/deployment.md) and [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md), and the machines are in [Run the stack on an own machine](../operations/own-machine.md) and [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md). The four actions answer 409 `deployment_not_managed` on a deployment the operator made.
+A deployment is a model that an organization runs on a machine. Members read it. An owner or an admin launches, cancels, stops, resumes, ends and extends it. How a launch becomes a running engine is in [Deployment service](../services/deployment.md) and [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md), and the machines are in [Run the stack on an own machine](../operations/own-machine.md) and [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md). The five actions answer 409 `deployment_not_managed` on a deployment the operator made.
 
 | Field | Meaning |
 |---|---|
@@ -117,6 +117,7 @@ A deployment is a model that an organization runs on a machine. Members read it.
 | `servedSeconds` | The time it has served, over all its runs, in whole seconds, the open run counted to now |
 | `download` | What is coming in: the model while `state` is `downloading`, the engine's image while it is `starting_engine` and the machine says how far the pull is. Null when nothing is, and in every other state. `doneBytes`, `totalBytes` (for the model, the sum of the files the machine was told to fetch; for the image, 0 while the machine does not know it) and `bytesPerSecond` (null while no speed is measured, never 0; a pull that stands still has none). The time left is the client's to work out |
 | `stateLimitSeconds` | How long the state the deployment is in may last, in whole seconds from `stateSince`: the budget of [the state](../services/deployment.md#a-launch), which for `downloading` follows the size of the model and for `starting_engine` grows while the engine's image comes in. Null for `serving`, for the landed states, on the operator's deployments and in the first answer of a launch (the 202); a replay and every read carry it |
+| `rental` | The money of a rented machine, read from the last run, so it stays on a stopped, failed or ended deployment; null on a machine of your own and on the operator's. Amounts are millionths of a US dollar: `pricePerHourMicroUsd` (the whole offer, all its GPUs), `costSoFarMicroUsd` (from the rent to the answered delete, or to now) and `maxCostMicroUsd` (to `limitAt`). `limitAt` is when the run [is ended](../operations/rented-machines.md#the-limits-of-a-run). `idleLimitSeconds` is `rental.idle`, the time without a request after which the machine [is stopped](../operations/rented-machines.md#the-limits-of-a-run), and `idleSince` is the time since which a serving deployment has had none (null in every other state). `country` is the offer's, `tier` is `on-demand` or `spot`, `machineRemoved` says whether the provider proved the machine gone, and `extendable` whether the run could be given one more hour by [`extend`](#post-organizationsorgdeploymentsnameextend) (the budget is not asked here). Before the first run there is the price, a cost of 0 and the most a run of `rental.limit` costs, and `limitAt`, `tier` and `machineRemoved` are null |
 
 The three cost fields (`costSoFarMicroBrl`, `debitedMicroBrl` and `servedSeconds`) are null for a deployment the operator made and 0 for a launched one that never went live. On a machine with a price of 0 the seconds count and both amounts stay 0. There is no figure for a month and no breakdown by run. How the meter debits is in [Deployment service](../services/deployment.md#what-a-deployment-costs).
 
@@ -181,7 +182,7 @@ The checks run in this order, and a refusal leaves nothing behind: role, organiz
 
 The steps of a deployment, oldest first. `after` is the last `seq` the client has (default 0, below 0 is a 400); `size` is the most to return (default 50, a larger one is taken as 100, below 1 is a 400).
 
-200: an array of `seq`, `happenedAt`, `run` (1 for the launch, plus one for each resume), `state`, `code` and `detail`. `code` is one of the [event codes](../services/deployment.md#events). `detail` is null, an id, a reason word or a flag name. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, 500 characters at most, with the key masked. 404 `deployment_not_found` for an unknown name.
+200: an array of `seq`, `happenedAt`, `run` (1 for the launch, plus one for each resume), `state`, `code` and `detail`. `code` is one of the [event codes](../services/deployment.md#events). `detail` is null, an id, a reason word, a flag name or, for `extended`, the new time limit in UTC, as `20261220T150000Z`. `release_pending` of a rented machine has the detail `removal_unconfirmed`: the provider has not proved the machine gone, so it may still bill it. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, 500 characters at most, with the key masked. 404 `deployment_not_found` for an unknown name.
 
 ### GET /organizations/{org}/deployments/{name}/gpu
 
@@ -206,6 +207,22 @@ Owner or admin, no body. 202 with the deployment when the call moved it, 200 whe
 | `end` | Ends it for good | any state but `ended` | `ended` |
 
 From any other state the answer is 409 `wrong_state`, except `stop` and `resume` of an `ended` deployment: 409 `deployment_ended`. The machine is stopped after the answer, so `stopping` lasts a while. `resume` also needs an active organization (409 `organization_not_active`), a free machine (409 `offer_unavailable`) and no release left from the last run (409 `release_pending`). It meets the same balance check as a launch, at the price of the new run (the offer's now, else the last run's): 402 `insufficient_balance` or 503 `billing_unavailable`. `end` of a `stopped` or `failed` deployment goes straight to `ended`.
+
+On a rented machine `stop` deletes the machine with its disk, and `resume` rents again, at the price of that moment and with a new time limit. That `resume` is 409 `wrong_state` after the reason `machine_too_slow`, 422 `offer_unknown` once the organization may not rent, and 422 `rental_budget_short` when the spending limit does not hold the price for the time limit and the grace. Its price in reais is 0, so no balance is asked ([limits of a run](../operations/rented-machines.md#the-limits-of-a-run)).
+
+### POST /organizations/{org}/deployments/{name}/extend
+
+Owner or admin. More time for a serving deployment on a rented machine: `{"hours": 2, "limitAt": "2026-12-20T14:00:00.000Z"}`, with `hours` from 1 to 4 and `limitAt` the limit of `rental.limitAt` that the caller shows. 202 with the deployment when this call moved the limit. 200 with the deployment when the stored limit is already `limitAt` plus `hours`, so the same body can be sent again. Compared to the millisecond.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_request` | `hours` outside 1 to 4, no `limitAt`, an organization that may no longer rent, a limit more than 24 hours after the rent, or (by default) an end past the one asked of the provider at the rent |
+| 409 | `wrong_state` | not a serving deployment on a rented machine (also one stopped while the provider was being asked), or a stored limit that is neither `limitAt` nor `limitAt` plus `hours` |
+| 409 | `organization_not_active` | the organization is not active. A repeat of a call that already moved the limit is still 200 |
+| 422 | `rental_budget_short` | the budget for rented machines does not hold the added hours |
+| 503 | `provider_unavailable` | the provider did not confirm the new end. The limit stays, and the same body can be sent again |
+
+The role and the unknown name are answered as for the other actions. [More time](../operations/rented-machines.md#more-time) says why a limit can be refused and what is written first.
 
 ### Errors of the deployment calls
 
@@ -245,6 +262,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `rental_requirements` | the machine does not meet the requirements for renting (memory, disk, driver, number of cards or price) |
 | 503 | `model_facts_unavailable` | the model information could not be read now, try again later |
 | 503 | `billing_unavailable` | the balance could not be read |
+| 503 | `provider_unavailable` | the provider did not confirm the new end, try again later |
 
 ### Reasons
 

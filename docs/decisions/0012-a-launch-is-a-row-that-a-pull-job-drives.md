@@ -49,6 +49,8 @@ ADR 0006 said that deployment-service passes the engine's address and key on and
 
 > **Correction, 2026-12-10.** The second metric is `carmona_deployment_pipeline_orphans_stopped_total`; the name above lacks `pipeline_`.
 
+> **Correction, 2026-12-23.** A resume on a rented machine is not faster: the machine and its disk are deleted at the stop, so the weights are downloaded again ([limits of a run](../operations/rented-machines.md#the-limits-of-a-run)).
+
 ## More information
 
 - [Deployment](../services/deployment.md) describes the service. [Run the stack on an own machine](../operations/own-machine.md) is the runbook.

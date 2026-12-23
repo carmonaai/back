@@ -1,6 +1,6 @@
 # Rented machines
 
-This page is for the person who runs the stack and wants it to rent GPU machines from a provider. The service [rents the pod](#what-a-rental-does) of a run, [speaks to the agent on it](#the-agent-of-a-rented-machine) and [deletes it](#releasing-a-machine). The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
+This page is for the person who runs the stack and wants it to rent GPU machines from a provider. The service [rents the pod](#what-a-rental-does) of a run, [speaks to the agent on it](#the-agent-of-a-rented-machine), [ends it at its limits](#the-limits-of-a-run) and [deletes it](#releasing-a-machine). The provider whose public list the [catalog](../services/catalog.md) reads is the one the settings point at (`rental.api-url`, default `https://lium.io/api`).
 
 ## What limits the money
 
@@ -48,7 +48,7 @@ A launch on a machine of your own goes through the second gate only, beside the 
 
 ## What can be offered
 
-The list of machines is read from the provider and kept for 30 seconds. When a read for an offer fails, that is kept as long, as a list with no machine in it, so a provider that is down is asked once in that time and not once for each row; a rent asks the provider every time. A number of cards of one machine is offered only when `rental.organizations` is not empty, the key was read and all of this holds:
+The list of machines is read from the provider and kept for 30 seconds. When a read for an offer fails, that is kept as long, as a list with no machine in it, so a provider that is down is asked once in that time and not once for each row; a rent asks the provider every time. A read for an offer may have a customer waiting for it, so it has 6 s for the whole call; a rent has 20 s, like the other calls of the pipeline and the sweep. A number of cards of one machine is offered only when `rental.organizations` is not empty, the key was read and all of this holds:
 
 - that many cards are free, and the machine rents as few as that;
 - the card is in the platform's table of GPUs and has at least 16 GB;
@@ -96,7 +96,29 @@ When the first call finds a pod that is not `RUNNING`, and later whenever the ag
 | no pod of that id | tried again | `machine_taken` |
 | the pod cannot be read | tried again | tried again |
 
-A reason in the table ends a start in a state that calls the agent. `checking` asks only the engine, so a pod taken then ends the deployment with the reason of the failed check (`check_health` or another `check_*`), and a pod that is not there before its agent was first reached is tried again until `renting_timeout`. A pod that the platform itself deletes is not read as taken: once its delete was answered, `DELETING` is tried again, and after the agent was reached so is every other row. Tries end with the time of the state (`renting_timeout`, `download_timeout` and the others of [a launch](../services/deployment.md#a-launch)). A deployment that already serves is judged by the watch, as on a machine of your own.
+A reason in the table ends a start in a state that calls the agent. `checking` asks the engine, and a failed check asks the agent once: a pod that was taken ends the deployment `machine_taken`, anything else keeps the reason of the check (`check_health` or another `check_*`). A pod that is not there before its agent was first reached is tried again until `renting_timeout`. A pod that the platform itself deletes is not read as taken: once its delete was answered, `DELETING` is tried again, and after the agent was reached so is every other row. Tries end with the time of the state (`renting_timeout`, `download_timeout` and the others of [a launch](../services/deployment.md#a-launch)). A deployment that already serves is judged by the watch: when the engine's health fails the agent is asked once, and a taken pod ends the deployment at once, `failed` with the reason `machine_taken`, without waiting for the ten misses. Nothing is rented again by itself, and **Retomar** is the way on. A [budget of the provider's key](#make-the-providers-key) that is spent deletes the pods, and the platform cannot tell that from a machine the provider took: the deployment ends `machine_taken`, whose sentence then names the wrong cause.
+
+## The limits of a run
+
+The platform ends a run of its own accord in three cases. Each time the deployment goes through `stopping`, the machine is [deleted](#releasing-a-machine) with its disk, and nothing is rented again by itself.
+
+- **The time limit.** A run ends `rental.limit` after its rent (4 hours by default), at the time kept in its row, which [more time](#more-time) moves later. The first step of the deployment that finds that time passed stops it: it lands `stopped` with the reason `time_limit`. This holds in every state from `requested` to `serving`, also for an organization that has left `rental.organizations`. The deletion asked of the provider is only the net under it.
+- **A slow download.** From the third minute of `downloading` a rented machine is given back when both hold: at the pace so far the whole download takes more than `rental.max-download` (30 minutes by default), and the average speed so far is below `rental.min-download-bytes-per-second` (20,000,000 by default; 0 turns the rule off). The pace is the bytes done over the time since the state began, never the speed the agent reports. With no byte done or no total yet, the [stall rule of the download](../services/deployment.md#a-launch) covers it. The deployment lands `failed` with the reason `machine_too_slow`.
+- **No request.** A serving deployment whose engine has processed no token for `rental.idle` (60 minutes by default) is stopped: it lands `stopped` with the reason `idle_timeout`, and **Retomar** rents again. After a healthy `/health` the watch reads the engine's `/metrics` and takes the sum of the prompt and the answer tokens it has counted: `vllm:prompt_tokens_total` and `vllm:generation_tokens_total` on vLLM, `basalt_prompt_tokens_total` and `basalt_generation_tokens_total` on Basalt, `llamacpp:prompt_tokens_total` and `llamacpp:tokens_predicted_total` on llama.cpp. A request is what moves that sum, so a health read is none. Any change starts the time again, downwards too (an engine that restarted counts from zero), and a long streaming answer keeps the sum moving. The time starts when the deployment starts to serve, so set-up and download are never idle, and `rental.organizations` does not switch the rule off. The sum and its time are kept on the row, so a restart of the backend does not lose them. While `/metrics` cannot be read nothing is counted and nothing is stopped (one warning for the run), and the time limit still ends it. `idleSince` of the deployment says since when no request came.
+
+**Pause and resume.** **Pausar** on the website (`stop`, of a serving deployment) deletes the machine and keeps the deployment. **Retomar** (`resume`, also of a failed one) rents the same offer as a new run: a new pod, a new time limit, and the model is downloaded again. It reads the price of all the cards again; where the list does not show the offer, the last price stays and the rent decides. It is refused, with nothing written and nothing rented:
+
+- `wrong_state` after `machine_too_slow`, because it would rent the same machine: launch on another one;
+- `offer_unknown` when the organization is no longer in `rental.organizations`;
+- `rental_budget_short` when the total, plus this price for the time limit and the grace, is above the budget, the test a launch makes.
+
+## More time
+
+An owner or an admin adds 1 to 4 hours to the time limit of a serving deployment with [`extend`](../api/reference-usage.md#post-organizationsorgdeploymentsnameextend). The body says the limit the page shows, so a repeat, a second click or a second tab never adds twice. The later limit is refused with `invalid_request` when the organization is no longer in `rental.organizations`, when it is more than 24 hours after the rent, and, unless `rental.extend-past-net` is true, when the limit and the grace would end after the outer end asked of the provider at the rent. The provider says that a scheduled removal replaces that outer end only before the pod starts, so with the defaults (a limit of 4 hours, a grace of 15 minutes, an outer end of 5 hours) one more hour is refused.
+
+Before anything is counted or asked, the organization must be active, as for a resume (`organization_not_active`): the platform pays for the machine.
+
+The money is counted before the provider is asked. The platform's total plus the added hours at the run's price must be at most the budget (`rental_budget_short`), and the run's row takes the later end that is about to be asked. Then the pod is told its new end (`schedule-removal`) and read back, and only then the limit moves and the deployment gets the event `extended`. A pod that does not show the new end (a minute of difference is allowed), or a provider that does not answer within 6 s a call, is 503 `provider_unavailable`: the limit stays where it was and the money stays counted as asked, so the total can be too high and never too low. The same body can be sent again. A stop pressed while the provider is asked wins: the call answers `wrong_state`, no limit moves, and what was counted stays counted until the machine is proven gone. What is left open is a [known gap](../reference/gaps-ceilings.md).
 
 ## Releasing a machine
 

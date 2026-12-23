@@ -54,6 +54,8 @@ These are not the gateway's: deployment-service writes them in its own problem b
 | 422 | `rental_requirements` | the machine does not meet the requirements for renting (memory, disk, driver, number of cards or price) | more than one card for `basalt` or `llamacpp` on a rented machine, or a disk too small for the model |
 | 422 | `rental_budget_short` | the spending limit for rented machines is used up, nothing was rented | the budget for rented machines does not hold this price for the time limit and the grace |
 
+[`extend`](../api/reference-usage.md#post-organizationsorgdeploymentsnameextend) answers 409 `organization_not_active` when the organization is not active, `rental_budget_short` with the same text when the budget does not hold the added hours, and 503 `provider_unavailable` ("the provider did not confirm the new end, try again later") when the provider does not move the end of the pod.
+
 ## The access log
 
 `AccessLogFilter` writes one JSON line per request — refusals included, because it wraps the security chain —
