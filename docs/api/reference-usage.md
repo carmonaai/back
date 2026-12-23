@@ -240,9 +240,9 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `model_access_denied` | the model needs access that the token does not give |
 | 422 | `preset_unknown` | the preset does not exist |
 | 422 | `preset_not_startable` | the preset cannot be started on this machine |
-| 422 | `rental_token_refused` | Máquinas alugadas não recebem token do Hugging Face. |
-| 422 | `rental_budget_short` | O limite de gasto com máquinas alugadas acabou. Nada foi alugado. |
-| 422 | `rental_requirements` | Não atende aos requisitos para alugar (memória, disco, driver, número de placas ou preço). |
+| 422 | `rental_token_refused` | a rented machine takes no Hugging Face token |
+| 422 | `rental_budget_short` | the spending limit for rented machines is used up, nothing was rented |
+| 422 | `rental_requirements` | the machine does not meet the requirements for renting (memory, disk, driver, number of cards or price) |
 | 503 | `model_facts_unavailable` | the model information could not be read now, try again later |
 | 503 | `billing_unavailable` | the balance could not be read |
 
