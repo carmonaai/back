@@ -16,7 +16,7 @@ In the order they are trusted:
 Each run of a deployment that rents a machine has one row in `deployments.rental_run`, written before the call to the provider.
 
 - A run whose pod was deleted counts the price of an hour for the time from the rent to the answered delete.
-- Every other run counts the price from the rent to the later of the time limit plus the grace and the latest end asked of the provider.
+- Every other run counts the price from the rent to the latest of three: the time limit plus the grace, the latest end asked of the provider, and now. A pod whose deletion keeps failing goes on costing, so it goes on counting.
 - Each run counts in whole seconds and is rounded up to a millionth of a dollar.
 - A rent goes ahead only if the total, plus the price for the time limit and the grace, is at most `rental.budget-micro-usd`, which is 0 by default. One reservation at a time reads and writes the total.
 
