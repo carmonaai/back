@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, a model that was just registered answers its first chat
+
+inference-service reads the list of registered models every 5 s, so a chat sent right after a model was registered could get 404 `model_not_found`. A chat request for a model name it does not know now brings the next read forward, waits for it for at most 1 s and looks the name up once more. For all names together, at most one read in 2 s is brought forward, and none while the reads are failing. Page: [Registered models](services/inference-registered-models.md#a-name-that-is-not-in-the-list).
+
 ## 2026-12-22, mcp-service: the read, manage and spend tools
 
 `mcp-service` now has forty tools. Nineteen need a token of scope `read`, seventeen more than before, for personal tokens, members, API keys, credit, usage, deployments with their events, figures and requests, the model catalog, GPU offers and presets; long answers are cut down before they reach the AI client. Fifteen need scope `manage`, for the account, organizations, members, API keys and personal tokens. Six need scope `spend`: they launch and resume a deployment on the organization's own machines, with a price ceiling per hour, stop, cancel and end a deployment, and test its chat. The sixteen tools that add access, remove something or need `spend` act only with a confirmation sentence from `action_preview`. A confirmation acts once, except that a launch, and a resume of a deployment that has not moved, reach the API again with it. A tool call starts a write only in its first 25 seconds, apart from revoking the test key of `chat_test`. A new page, [Connect an AI client](api/mcp.md), shows how to make a personal token and add Carmona's MCP server to Claude Code, and `docker/smoke.sh` has a section that drives `/mcp` through the gateway. Page: [MCP](services/mcp.md).
