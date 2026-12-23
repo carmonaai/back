@@ -232,8 +232,11 @@ columns, `price_per_hour_micro_brl`, `slice_ms`, `billed_until` and `billed_micr
 unmetered line.
 
 - **The price** is `carmona.deployment.machines[n].price-per-hour-micro-brl`, 0 to 1,000,000,000, 0 when unset. It is
-  copied onto the line when it opens; a resume takes the offer's price of that moment. Only a configured machine can be
-  launched; market prices in the catalog are information only.
+  copied onto the line when it opens; a resume takes the offer's price of that moment. A configured machine can be launched, and
+  so can a rented offer, by an organization that may [rent](../operations/rented-machines.md): its price in BRL is 0, so
+  no machine hour is debited, and its cost in US dollars is
+  [the platform's own record](../operations/rented-machines.md#the-platforms-own-total). Every other price in the catalog
+  is information only.
 - **The slice** is `carmona.deployment.meter.slice` (5 minutes), also copied at open. Every `pass-every` (30 seconds) a
   pass takes 50 due lines and posts up to 12 slices of each. A slice `[start, end)` begins at `billed_until` and ends at
   `start + slice_ms`, or at `stopped_at` for the last slice of a closed line. Its amount is
