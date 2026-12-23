@@ -44,6 +44,16 @@ check "a library: the modules that name its dependents too" "account;auth;auth-s
 fixture; move billing-service; move gateway-service; out=$(pick)
 check "two modules: both" "billing-service;gateway-service" "$(names "$out")"
 
+# unit tests of the gateway and usage services open a file of inference-service, which no pom says
+fixture; mod inference-service; mod usage-service; git add .gitmodules; git commit -qm more; BASE=$(git rev-parse HEAD)
+mkdir -p api/inference-service/src/test/java
+for m in gateway-service usage-service; do
+  mkdir -p "api/$m/src/test/java"
+  echo 'new FileSystemResource("../inference-service/src/main/resources/application.yaml")' > "api/$m/src/test/java/ReadsTest.java"
+done
+move inference-service; out=$(pick)
+check "a module whose files other tests read: those modules too" "gateway-service;inference-service unit;usage-service" "$(names "$out")"
+
 ALL="account;auth;auth-service;billing;billing-service;gateway-service"
 fixture; put docs/a/b.md; put mkdocs.yml; put requirements.txt; out=$(pick)
 check "docs only: no module" "" "$(names "$out")"

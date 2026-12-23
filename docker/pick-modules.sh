@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # pick-modules.sh <base> <head>: which modules a change can affect, as JSON for the job matrix of check.yaml:
 #   {"include":[{"name":"billing-service","args":"verify -pl api/billing-service -am"}],"agent":false}
-# A moved module selects itself and every module whose pom.xml names it; deployment-service and inference-service are one job for the
-# unit tests and three for the integration test classes. Run inside a checkout of <head> with the modules fetched: the poms and the
-# test classes are read from the files. Cases: docker/pick-modules-test.sh.
+# A moved module selects itself, every module whose pom.xml names it and every module whose tests open a file of it; deployment-service and
+# inference-service are one job for the unit tests and three for the integration test classes. Run inside a checkout of <head> with the
+# modules fetched: the poms and the test classes are read from the files. Cases: docker/pick-modules-test.sh.
 set -euo pipefail
 export LC_ALL=C
 [ $# = 2 ] || { echo "usage: pick-modules.sh <base> <head>" >&2; exit 2; }
@@ -32,14 +32,16 @@ while IFS=$'\t' read -r meta path; do
 done <<< "$diff"
 ! $all || sel=" $(echo $mods) "
 
-# a selected module selects every module whose pom.xml names it, and so on until nothing is added
+# a selected module selects every module whose pom.xml names it, or whose tests open a file of it ("../<module>/...", which no pom says),
+# and so on until nothing is added
+# ponytail: only that spelling is seen in the tests; a path built from pieces (Path.of("..", "<module>")) would need its own pattern
 grew=1
 while [ $grew = 1 ]; do
   grew=0
   for m in $mods; do
     [[ $sel == *" $m "* ]] && continue
     for d in $sel; do
-      grep -q "<artifactId>$d</artifactId>" "api/$m/pom.xml" && { sel+="$m "; grew=1; break; }
+      grep -rqsF -e "<artifactId>$d</artifactId>" -e "../$d/" "api/$m/pom.xml" "api/$m/src/test" && { sel+="$m "; grew=1; break; }
     done
   done
 done
