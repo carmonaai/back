@@ -52,3 +52,6 @@
 [submodule "api/deployment-service"]
 	path = api/deployment-service
 	url = https://github.com/carmonaai/deployment-service.git
+[submodule "api/mcp-service"]
+	path = api/mcp-service
+	url = https://github.com/carmonaai/mcp-service.git
