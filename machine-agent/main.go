@@ -24,7 +24,7 @@ import (
 type config struct {
 	listen, key, bind, volume, socket, cacheDir, engineTLS string
 	entries                                                []string
-	tls                                                    bool
+	tls, pullAtStart                                       bool
 }
 
 var (
@@ -94,6 +94,17 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return fail("AGENT_TLS", "must be empty or 1")
 	}
 
+	switch getenv("AGENT_PULL_AT_START") {
+	case "":
+	case "1":
+		if len(c.entries) != 1 {
+			return fail("AGENT_PULL_AT_START", "needs exactly one entry in AGENT_ALLOWED_IMAGES")
+		}
+		c.pullAtStart = true
+	default:
+		return fail("AGENT_PULL_AT_START", "must be empty or 1")
+	}
+
 	c.volume = cmp.Or(getenv("AGENT_CACHE_VOLUME"), "carmona-hf-cache")
 	if !volumeRe.MatchString(c.volume) {
 		return fail("AGENT_CACHE_VOLUME", "must be a volume name of letters, digits, _ . - (a path is refused)")
@@ -130,6 +141,9 @@ func main() {
 	a.cacheDir = c.cacheDir
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if c.pullAtStart {
+		go a.bootPull(ctx)
+	}
 	if c.tls {
 		if err := runTLS(ctx, c, a, l); err != nil {
 			l.Fatal("TLS mode: a door ended") // not err: a Go network error text is never logged here

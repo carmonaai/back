@@ -28,6 +28,9 @@ A machine far from the platform's server starts every answer later, and nothing 
 ## 2026-12-22, the backend looks at its machines by itself
 
 A far machine could show as unavailable although it worked: each read of the offers asked every machine live and gave it one second for a whole new connection. deployment-service now looks at every machine by itself, at the start and every 10 seconds, with 5 seconds for each look, and the offers and presets answer from that memory without asking any machine. A machine is unavailable once it has given no good answer for 60 seconds, so one that goes off can still show as available for that long, and after a restart each shows as unavailable until its first look answers. The connect limit to an agent is now 3 seconds. Pages: [deployment](services/deployment.md#is-a-machine-there), [an own machine](operations/own-machine.md), [the catalog](services/catalog.md), [the API](api/reference-usage.md), [resilience](architecture/resilience.md), [hardening](architecture/hardening.md) and [the product decisions](reference/decisions-product-and-billing.md).
+## 2026-12-22, the agent says how far an image pull is, and a rented machine pulls at start
+
+`GET /v1/engine/{id}` of the machine agent has a new last member, `pull`: the downloaded and total bytes of the engine image, the speed and the seconds since a layer of the image last changed, or null. With `AGENT_PULL_AT_START=1`, which the entry script of the `agent-rental` image sets, the agent pulls its one engine image as soon as it starts, beside the model download, and an engine start waits for that pull instead of making its own. A machine of one's own gets the figures with a new agent image; the backend does not read them yet. See [the image pull](operations/own-machine.md#the-image-pull).
 
 ## 2026-12-17, an organization's own deployment runs without its tier's limits
 

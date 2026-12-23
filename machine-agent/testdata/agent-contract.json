@@ -105,5 +105,6 @@
       ]
     }
   ],
-  "keyVector": {"seed":"golden-seed-for-the-key-vector-only-0123456789abcdef","deploymentId":"00000000-0000-4000-8000-000000000001","run":1,"expected":"qXrIdfpLH2xDzpXNTTNdSwb7sndKkLGnSAwg0XWF46I"}
+  "keyVector": {"seed":"golden-seed-for-the-key-vector-only-0123456789abcdef","deploymentId":"00000000-0000-4000-8000-000000000001","run":1,"expected":"qXrIdfpLH2xDzpXNTTNdSwb7sndKkLGnSAwg0XWF46I"},
+  "pullingEngine": {"id":"e1","phase":"PULLING","exitCode":null,"error":null,"log":[],"pull":{"doneBytes":1000,"totalBytes":4000,"bytesPerSecond":0,"idleSeconds":0}}
 }

@@ -164,7 +164,7 @@ func (a *Agent) putDownload(w http.ResponseWriter, r *http.Request, id string) {
 	rec := &dlRecord{id: id, repo: q.Repo, body: body, phase: dlChecking, prog: &progress{}, cancel: cancel, done: make(chan struct{})}
 	a.dl = rec
 	a.log.Printf("download %s: started", id)
-	go a.sample(rec, a.speedTick)
+	go sample(rec.done, rec.prog.done.Load, &rec.bps, a.speedTick)
 	go a.transfer(ctx, rec, q)
 	reply(w, 202, engineRef{id, dlChecking})
 }
@@ -198,8 +198,8 @@ func (a *Agent) transfer(ctx context.Context, rec *dlRecord, q dlRequest) {
 	}
 }
 
-// sample keeps the last speedRing readings of the done counter; the speed is the rise over the time they span.
-func (a *Agent) sample(rec *dlRecord, tick time.Duration) {
+// sample keeps the last speedRing readings of a byte counter until over is closed; the speed is the rise over the time they span.
+func sample(over <-chan struct{}, count func() int64, bps *atomic.Int64, tick time.Duration) {
 	type reading struct {
 		at   time.Time
 		done int64
@@ -209,20 +209,20 @@ func (a *Agent) sample(rec *dlRecord, tick time.Duration) {
 	defer t.Stop()
 	for {
 		select {
-		case <-rec.done:
-			rec.bps.Store(0)
+		case <-over:
+			bps.Store(0)
 			return
 		case now := <-t.C:
-			ring = append(ring, reading{now, rec.prog.done.Load()})
+			ring = append(ring, reading{now, count()})
 			if len(ring) > speedRing {
 				ring = ring[1:]
 			}
 			first, last := ring[0], ring[len(ring)-1]
-			var bps int64
+			var speed int64
 			if span := last.at.Sub(first.at).Seconds(); span > 0 {
-				bps = max(0, int64(float64(last.done-first.done)/span))
+				speed = max(0, int64(float64(last.done-first.done)/span))
 			}
-			rec.bps.Store(bps)
+			bps.Store(speed)
 		}
 	}
 }
