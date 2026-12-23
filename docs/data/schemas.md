@@ -104,7 +104,7 @@ and the gateway holds configuration and the access log.
 | Schema | Owning service | The tables that matter |
 |---|---|---|
 | `accounts` | account-service | `account`, `account_token`, `terms_acceptance` |
-| `auth` | auth-service | `api_key`, `session` |
+| `auth` | auth-service | `api_key`, `session`, `personal_token` |
 | `organizations` | organization-service | `organization`, `membership` |
 | `models` | model-service | `model`, `model_clock` |
 | `usage` | usage-service | `usage_event`, `usage_window`, `usage_seal`, `refused_request` |
@@ -262,8 +262,8 @@ estimate.
 Inside one schema the constraints are real: `account_token.account_id` cascades from `account`,
 `membership.organization_id` references `organization`, `batch_line.batch_id` references `batch`, and `machine`
 and `loaded_model` reference `deployment`. Across
-schemas there is nothing — and in `auth` not even inside it: `api_key.organization_id` and
-`session.account_id` are plain strings, because both would point into another service's schema.
+schemas there is nothing — and in `auth` not even inside it: `api_key.organization_id`, `session.account_id` and
+`personal_token.account_id` are plain strings, because each would point into another service's schema.
 
 What that buys is that a service's migrations are its own, and that services can be split into separate
 databases later by changing a URL. What it costs is that the database will happily hold an id that refers to

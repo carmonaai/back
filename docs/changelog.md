@@ -11,6 +11,30 @@ The provider of a rented machine calls it running only after an SSH check, so th
 ## 2026-12-22, the agent says how far an image pull is, and a rented machine pulls at start
 
 `GET /v1/engine/{id}` of the machine agent has a new last member, `pull`: the downloaded and total bytes of the engine image, the speed and the seconds since a layer of the image last changed, or null. With `AGENT_PULL_AT_START=1`, which the entry script of the `agent-rental` image sets, the agent pulls its one engine image as soon as it starts, beside the model download, and an engine start waits for that pull instead of making its own. A machine of one's own gets the figures with a new agent image; the backend does not read them yet. See [the image pull](operations/own-machine.md#the-image-pull).
+## 2026-12-22, personal tokens
+
+A signed-in person creates personal tokens with their password, lists them and revokes them: `POST` and `GET /auth/personal-tokens` and `DELETE /auth/personal-tokens/{id}`. A token is shown once and stored as its SHA-256, has a scope (`read`, `manage` or `spend`) and ends on its date, at most 365 days on. The gateway trades its hash for a JWT of 2 minutes. Logging out everywhere, a password reset and erasure delete the tokens, and the account export lists them. Pages: [auth](services/auth.md#personal-tokens), [account](services/account.md#export), [the API](api/reference-console.md#personal-tokens), [schemas](data/schemas.md), [topology](architecture/topology.md), [decisions](reference/decisions.md) and [the ceilings](reference/gaps-ceilings.md).
+## 2026-12-22, the gateway has a door for personal tokens
+
+`/mcp` takes a personal token (`cmn_pat_…`) and nothing else, exchanges its hash at auth-service for a JWT of 2 minutes on every call, with no cache, and passes the call to mcp-service with that JWT and without the token. Each route now says which scope (`read`, `manage` or `spend`) each method takes from such a JWT, and a route that says nothing answers 403 `not_for_personal_tokens`. `/mcp` refuses a foreign `Origin` and a body over 1 MB, each token has its own flood bucket (30 at once, 5 per second after that), and the access line names the token (`personal_token_id`). See [Personal tokens and `/mcp`](services/gateway.md#personal-tokens-and-mcp).
+## 2026-12-22, the gateway does not proxy WebSocket upgrades
+
+The gateway does not proxy WebSocket upgrades: they are handled as plain HTTP requests. No service behind it speaks WebSocket. Page: [Gateway](services/gateway.md).
+
+## 2026-12-22, the capacity refusal no longer names a tier
+
+The message of the 429 `model_busy` now reads "The model is at capacity; retry shortly." for every caller. One refusal answers a full model and a used-up tier share alike, and a model an organization registered for itself may have no tier limits at all, so "for this tier" was often wrong. The status, the code, the retry headers and the refusal of a `service_tier: flex` request are unchanged. Page: [the API](api/index.md).
+## 2026-12-22, a machine with several GPUs is judged by the cards its engine uses
+
+The fit counted the memory of every card for every engine, and the engine's own part once whatever the count, so a model could be called fitting and then fail to load. vLLM now counts all the cards of a machine and its 1.40 GiB on each of them, and llama.cpp and basalt count one card. A number of cards vLLM cannot split the model over (one that does not divide its attention heads, or above 8) is `does_not_fit` with `gpu_count_not_splittable`, and a launch answers 422 with the same word. Pages: [the fit rule](services/catalog.md#does-a-model-fit), [the API reference](api/reference-usage.md) and [recorded ceilings](reference/gaps-ceilings.md).
+
+## 2026-12-22, each offer of the catalog says how far the machine is
+
+A machine far from the platform's server starts every answer later, and nothing showed it before a choice. Each offer of the catalog now has `latencyMs`, the round trip from that server to the machine, with `latencyMeasured` saying whether it was measured (an own machine that answers) or estimated from where the machine is by a static table of round trips, rounded to 50 ms and wrong by about 25 %. It also has `downloadMbps`, the download speed a source states, as the source states it. Pages: [the catalog](services/catalog.md#latency) and [the product decisions](reference/decisions-product-and-billing.md).
+
+## 2026-12-22, the backend looks at its machines by itself
+
+A far machine could show as unavailable although it worked: each read of the offers asked every machine live and gave it one second for a whole new connection. deployment-service now looks at every machine by itself, at the start and every 10 seconds, with 5 seconds for each look, and the offers and presets answer from that memory without asking any machine. A machine is unavailable once it has given no good answer for 60 seconds, so one that goes off can still show as available for that long, and after a restart each shows as unavailable until its first look answers. The connect limit to an agent is now 3 seconds. Pages: [deployment](services/deployment.md#is-a-machine-there), [an own machine](operations/own-machine.md), [the catalog](services/catalog.md), [the API](api/reference-usage.md), [resilience](architecture/resilience.md), [hardening](architecture/hardening.md) and [the product decisions](reference/decisions-product-and-billing.md).
 
 ## 2026-12-17, an organization's own deployment runs without its tier's limits
 

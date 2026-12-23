@@ -141,7 +141,7 @@ Sign in as a member of an organization, take the access token (see [Console and 
 curl -s "$G/organizations/$ORG/offers" -H "Authorization: Bearer $TOKEN"
 ```
 
-The machine is in the list with `"available": true`. `false` means the agent did not answer within one second: check the agent's container, the address and the key. The first launch pulls the engine image and downloads the weights, which takes minutes. Later launches of the same model start from the cache volume.
+The machine is in the list with `"available": true`. `false` means a deployment holds it, or deployment-service has had no good answer from the agent in the last 60 seconds: check the agent's container, the address and the key. The service [asks every 10 seconds by itself](../services/deployment.md#is-a-machine-there), so a mended machine shows again within moments. The first launch pulls the engine image and downloads the weights, which takes minutes. Later launches of the same model start from the cache volume.
 
 ## Watch the cache volume
 
@@ -171,6 +171,7 @@ It frees the hold of a deployment that has already landed in `stopped`, `failed`
 
 ## If the machine goes off
 
+- The offer of the machine stays `"available": true` for up to 60 seconds after the last good answer.
 - A launch that races a machine going off fails after 2 minutes with the reason `machine_unreachable`.
 - A deployment that is `serving` stays `serving` while the engine answers `/health`, even if the agent does not. It becomes `failed` after ten misses in a row, five minutes.
 - A stop that cannot be confirmed lands after 12 minutes with the hold still set, and the platform keeps asking every minute. When the machine comes back, the hold is freed within a minute.

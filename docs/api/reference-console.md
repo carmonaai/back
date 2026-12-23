@@ -104,8 +104,8 @@ curl -s -X POST "$G/auth/logout" -H "Cookie: __Host-carmona-rt=$RT"
 
 ### POST /auth/logout-all
 
-Caller: token. Ends every session of the account, this one included, and expires the cookie. It needs no cookie:
-the account is the one in the token.
+Caller: token. Ends every session of the account, this one included, deletes its personal tokens and expires the
+cookie. It needs no cookie: the account is the one in the token.
 
 ```bash
 curl -s -X POST "$G/auth/logout-all" -H "Authorization: Bearer $TOKEN"
@@ -127,6 +127,53 @@ curl -s "$G/auth/whoami" -H "Authorization: Bearer $TOKEN"
 
 The five session routes also check the browser `Origin` header, as the [overview](index.md#who-is-calling-two-credentials)
 says. A request with no `Origin`, such as curl, passes.
+
+## Personal tokens
+
+A [personal token](../services/auth.md#personal-tokens) is the credential an account gives to an AI client. Its
+fields:
+
+| Token field | Meaning |
+|---|---|
+| `id` | The token's id, used to revoke it |
+| `name` | 1 to 64 characters, no control character |
+| `scope` | `read`, `manage` or `spend`, each including the one before |
+| `hint` | The last 4 characters of the token |
+| `token` | The secret. Only in the answer of create |
+| `createdAt`, `expiresAt`, `lastUsedAt` | ISO-8601 instants; `lastUsedAt` is null when the token was never used, moves at most once a minute, and is only in the list |
+
+### POST /auth/personal-tokens
+
+Caller: token. Body `name`, `scope`, `expiresInDays` (1 to 365, 30 when left out) and `password`, the account's.
+
+```bash
+curl -s -X POST "$G/auth/personal-tokens" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"laptop","scope":"read","expiresInDays":30,"password":"..."}'
+```
+
+201 with `id`, `name`, `scope`, `hint`, `token`, `createdAt` and `expiresAt`, a `Location` header and
+`Cache-Control: no-store`. 400 `invalid_name`, `invalid_scope` or `invalid_expires_in_days`; 403
+`wrong_password`; 409 `token_limit_reached` (10 tokens that have not expired); 429 `rate_limit_exceeded` after
+5 wrong passwords, until an hour after the fifth attempt.
+
+### GET /auth/personal-tokens
+
+Caller: token. 200 with the account's tokens, newest first, not paged, the expired ones too until they are deleted
+30 days after their date.
+
+```bash
+curl -s "$G/auth/personal-tokens" -H "Authorization: Bearer $TOKEN"
+```
+
+### DELETE /auth/personal-tokens/{id}
+
+Caller: token. Revokes the token: it is deleted.
+
+```bash
+curl -s -X DELETE "$G/auth/personal-tokens/$PAT_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+204, or 404 for an unknown id or another account's.
 
 ## Account recovery and the account itself
 
@@ -152,8 +199,8 @@ curl -s -X POST "$G/accounts/password-reset" -H "Content-Type: application/json"
 
 ### POST /accounts/password-reset/confirm
 
-Public. Sets a new password with the token of the email. It also verifies the email, and ends every session of the
-account.
+Public. Sets a new password with the token of the email. It also verifies the email, and ends every session and
+personal token of the account.
 
 ```bash
 curl -s -X POST "$G/accounts/password-reset/confirm" -H "Content-Type: application/json" \
@@ -204,6 +251,7 @@ curl -s "$G/accounts/$ACCOUNT/export" -H "Authorization: Bearer $TOKEN"
 | `account` | `id`, `name`, `email` |
 | `organizations[]` | `id`, `name`, `status`, `tier`, `role` of each membership |
 | `acceptances[]` | `document` (`terms` or `privacy`), `version`, `acceptedAt`, `channel` |
+| `personalTokens[]` | `name`, `scope`, `hint`, `createdAt`, `expiresAt`, `lastUsedAt` of each personal token; never the token |
 | `exportedAt` | When the export was made |
 
 Prompts and answers are not kept, so they are not in it.
@@ -418,8 +466,10 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 | 400 | `invalid_name`, `invalid_expires_at`, `invalid_page`, `invalid_request` | API keys |
 | 401 | `invalid_credentials` | Login |
 | 403 | `email_not_verified` | Login |
-| 403 | `wrong_password` | Change my email |
-| 429 | `rate_limit_exceeded` | Change my email (the account's 3 requests an hour are used) |
+| 403 | `wrong_password` | Change my email, create a personal token |
+| 429 | `rate_limit_exceeded` | Change my email (the account's 3 requests an hour are used), create a personal token (5 wrong passwords) |
+| 400 | `invalid_name`, `invalid_scope`, `invalid_expires_in_days` | Create a personal token |
+| 409 | `token_limit_reached` | Create a personal token |
 | 403 | `manager_required` | API keys, Members |
 | 403 | `owner_required` | Close or rename an organization, Members |
 | 409 | `organization_not_active`, `key_limit_reached` | API keys |

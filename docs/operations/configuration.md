@@ -45,7 +45,7 @@ The gateway has no database. It reads Valkey for the API-key cache, credit flags
 | `carmona.gateway.registration-open` | `CARMONA_GATEWAY_REGISTRATIONOPEN` | `false`; the local compose file sets `true` | While false, `POST /auth/register` is a 403 `registration_closed`, answered by the gateway itself. |
 | `carmona.gateway.batch-enabled` | `CARMONA_GATEWAY_BATCHENABLED` | `true`; prod `false` | While false, every method on `/v1/files` and `/v1/batches` is a 404 before the API key is read. batch-service keeps running. |
 | `carmona.gateway.trusted-proxies` | `CARMONA_GATEWAY_TRUSTED_PROXIES` | empty | CIDR networks the edge proxy connects from, comma-separated. Only a request from one of them has its last `X-Forwarded-For` entry believed. Empty means the client address is the TCP peer. A malformed entry stops the start. |
-| `carmona.console.origins` | `CONSOLE_ORIGINS` | `http://localhost:3000` | The `Origin` values allowed on login, register, refresh, logout and logout-all. |
+| `carmona.console.origins` | `CONSOLE_ORIGINS` | `http://localhost:3000` | The `Origin` values allowed on login, register, refresh, logout and logout-all, and on `/mcp`. |
 | `carmona.gateway.drain-delay` | | `10s` | At shutdown, readiness goes not-ready at once and the listener keeps answering 503 for this long. |
 | `spring.lifecycle.timeout-per-shutdown-phase` | | `660s` | How long the server waits for running requests after the listener closes. The container's grace period must exceed this plus `drain-delay`: compose sets 720 s. |
 | `carmona.gateway.request-body.max-size` | `CARMONA_GATEWAY_REQUESTBODY_MAXSIZE` | `4MB` | Largest body of any `/v1` request except a chat POST. A declared length over it is a 413 `request_too_large`. It is also the batch upload cap. |
@@ -55,6 +55,7 @@ The gateway has no database. It reads Valkey for the API-key cache, credit flags
 | `carmona.gateway.rate-limit.key` | `CARMONA_GATEWAY_RATELIMIT_KEY_BURST`, `CARMONA_GATEWAY_RATELIMIT_KEY_PERSECOND` | burst 6000, 100 per second | The flood brake for an API key. A token bucket in Valkey, shared by the replicas. |
 | `carmona.gateway.rate-limit.account` | `CARMONA_GATEWAY_RATELIMIT_ACCOUNT_BURST`, `CARMONA_GATEWAY_RATELIMIT_ACCOUNT_PERSECOND` | burst 20, 10 per second | The brake for a console user (JWT). |
 | `carmona.gateway.rate-limit.anonymous` | `CARMONA_GATEWAY_RATELIMIT_ANONYMOUS_BURST`, `CARMONA_GATEWAY_RATELIMIT_ANONYMOUS_PERSECOND` | burst 20, 1 per second | The brake for a client address, on login and register. |
+| `carmona.gateway.rate-limit.token` | `CARMONA_GATEWAY_RATELIMIT_TOKEN_BURST`, `CARMONA_GATEWAY_RATELIMIT_TOKEN_PERSECOND` | burst 30, 5 per second | The brake for one personal token on `/mcp`. |
 | `carmona.gateway.upstream.dns-cache-ttl` | | `5s` | How long a DNS answer for an upstream name is trusted, so a replica that joins or leaves is noticed. |
 | `carmona.access-log.dir` | | `/var/log/carmona` | Where the access log is written. One file a day, kept 184 days, then deleted. The retention is fixed in `logback-spring.xml`. |
 | `spring.cloud.gateway...httpclient` | | connect 1000 ms, response 15 s, pool disabled | The floor for a route that sets no timeout. The pool is off on purpose, so replicas are balanced per request: do not turn it back on. |
@@ -70,11 +71,12 @@ Each route carries its own timeouts in its `metadata`. All routes connect in 100
 | Route | Response timeout | Max concurrent | Upload share |
 |---|---|---|---|
 | `inference` | 660 s | 64 | 8 |
+| `mcp` | 60 s | 64 | none |
 | `batch` | 60 s | 16 | 4 |
 | `deployment-launch` | 25 s | none | none |
 | `catalog`, `catalog-offers`, `catalog-check`, `catalog-smaller`, `catalog-presets` | 20 s | none | none |
 | `usage-deployment`, `usage-deployment-requests` | 30 s | none | none |
-| `auth`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `account-rename`, `account-email-change`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-actions` | 15 s | none | none |
+| `auth`, `auth-logout-all`, `personal-tokens`, `personal-token`, `account-export`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `account-rename`, `account-email-change`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-actions` | 15 s | none | none |
 
 A call over `max-concurrent` is a 429 `gateway_busy` and never reaches the circuit breaker. `upload-share` is how many of those permits one organization may hold while its request body is still arriving.
 
@@ -218,7 +220,7 @@ Read [Deployment](../services/deployment.md).
 | `carmona.deployment.machines[n].agent-key-file` | `CARMONA_DEPLOYMENT_MACHINES_0_AGENT_KEY_FILE` | `/run/secrets/agent_key` | The secret file with the agent's key: one line of 32 or more printable characters without spaces, a trailing newline trimmed. Not empty. It is read at start, and only when a machine is configured. |
 | `carmona.deployment.machines[n].gpu-name` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_NAME` |  | The name shown in the offer. Not empty. |
 | `carmona.deployment.machines[n].gpu-memory-gb` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_MEMORY_GB` |  | The card's nominal memory in GB. At least 1. |
-| `carmona.deployment.machines[n].gpu-count` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_COUNT` |  | The number of cards. At least 1. |
+| `carmona.deployment.machines[n].gpu-count` | `CARMONA_DEPLOYMENT_MACHINES_0_GPU_COUNT` |  | The number of cards. At least 1. The fit counts all of them for vLLM, which splits a model over 8 at most, and one for llama.cpp and basalt ([the fit rule](../services/catalog.md#does-a-model-fit)). |
 | `carmona.deployment.machines[n].memory-fraction` | `CARMONA_DEPLOYMENT_MACHINES_0_MEMORY_FRACTION` |  | The share of the card's memory the engine may use. From 0.10 to 0.98. |
 | `carmona.deployment.machines[n].price-per-hour-micro-brl` | `CARMONA_DEPLOYMENT_MACHINES_0_PRICE_PER_HOUR_MICRO_BRL` |  | The hourly price in millionths of a real: 0 to 1,000,000,000 (R$1,000 an hour; above that the service does not start). It is debited in slices for the time the engine serves, priced to the millisecond (`MeterMath.slice`). A price of 0 is never debited, never refused and never stopped for credit. |
 | `carmona.deployment.machines[n].country` | `CARMONA_DEPLOYMENT_MACHINES_0_COUNTRY` |  | Shown in the offer. At most 128 characters. |
