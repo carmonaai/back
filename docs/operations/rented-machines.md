@@ -22,13 +22,15 @@ Each run of a deployment that rents a machine has one row in `deployments.rental
 
 A database restored from an older copy forgets what was spent, so after a restore only the budget of the provider's key binds.
 
+A deployment's [`rental`](../api/reference-usage.md#deployments) reads the same rows. `costSoFarMicroUsd` is what all its runs have cost, and `maxCostMicroUsd` what this total holds for them, so a run that ends at its time limit and is deleted seconds later stays under it.
+
 ## What the catalog shows
 
 To an organization in `rental.organizations`, the [catalog](../services/catalog.md#machines) does not show a Lium row of its public list as it is: it shows what the provider offers of that executor (`lium:<executor id>:<cards>`), so that a row says what a launch of it would do. Where the provider offers nothing, or cannot be read, the list's row stays, with `rental_requirements`. Every other organization reads the list's rows with `market_price_only`.
 
 - **Rows.** One for each number of cards on which the model fits. Where it fits on none, one row, of the largest number its engine takes, that says why. Only vLLM splits a model over the cards of a rented machine, so a GGUF is offered on one card, and on a machine that rents two or more only it is one row with `rental_requirements`. A model that is not named, or whose fit cannot be told, gets one row, of the fewest cards.
 - **The disk.** Each row is asked the launch's disk test with the model's weights (of a GGUF, the file the row judges). A row that fails it is not rentable: `rental_requirements`.
-- **Money.** `pricePerHourMicroUsd` is the price of the cards of the row together, and `maxCostMicroUsd` that price for the time limit `rental.limit` (`limitMinutes`). `idleMinutes` is `rental.idle`. The budget is not asked here, so a launch can still end as `rental_budget_short`.
+- **Money.** `pricePerHourMicroUsd` is the price of the cards of the row together, and `maxCostMicroUsd` that price for the time limit `rental.limit` and the grace after it, what the budget test of a launch holds (`limitMinutes` is the limit without the grace). `idleMinutes` is `rental.idle`. The budget is not asked here, so a launch can still end as `rental_budget_short`.
 - **Available** says that no deployment of ours holds the machine. Whether the pod answers is not asked: it does not exist yet.
 - **Presets** list a rented offer in `offerIds` when its card and number of cards are the preset's and no deployment of ours holds the machine. The disk and the money are asked by the launch.
 
@@ -118,7 +120,7 @@ An owner or an admin adds 1 to 4 hours to the time limit of a serving deployment
 
 Before anything is counted or asked, the organization must be active, as for a resume (`organization_not_active`): the platform pays for the machine.
 
-The money is counted before the provider is asked. The platform's total plus the added hours at the run's price must be at most the budget (`rental_budget_short`), and the run's row takes the later end that is about to be asked. Then the pod is told its new end (`schedule-removal`) and read back, and only then the limit moves and the deployment gets the event `extended`. A pod that does not show the new end (a minute of difference is allowed), or a provider that does not answer within 6 s a call, is 503 `provider_unavailable`: the limit stays where it was and the money stays counted as asked, so the total can be too high and never too low. The same body can be sent again. A stop pressed while the provider is asked wins: the call answers `wrong_state`, no limit moves, and what was counted stays counted until the machine is proven gone. What is left open is a [known gap](../reference/gaps-ceilings.md).
+The money is counted before the provider is asked. The platform's total plus the added hours at the run's price must be at most the budget (`rental_budget_short`), and the run's row takes the later end that is about to be asked, which `maxCostMicroUsd` follows. Then the pod is told its new end (`schedule-removal`) and read back, and only then the limit moves and the deployment gets the event `extended`. A pod that does not show the new end (a minute of difference is allowed), or a provider that does not answer within 6 s a call, is 503 `provider_unavailable`: the limit stays where it was and the money stays counted as asked, so the total can be too high and never too low. The same body can be sent again. A stop pressed while the provider is asked wins: the call answers `wrong_state`, no limit moves, and what was counted stays counted until the machine is proven gone. What is left open is a [known gap](../reference/gaps-ceilings.md).
 
 ## Releasing a machine
 

@@ -4,6 +4,14 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, the money of a rented deployment is its whole cost and a true ceiling
+
+In a deployment's [`rental`](api/reference-usage.md#deployments), `costSoFarMicroUsd` now adds all its runs, and `maxCostMicroUsd`, there and [in the catalog](services/catalog.md#machines), holds the [grace after the time limit](operations/rented-machines.md#the-platforms-own-total), so a run that ends at its limit no longer costs more than the maximum shown.
+
+## 2026-12-23, a rented offer lists only the smaller versions its launch would take
+
+For a [rented](operations/rented-machines.md) offer, [the smaller versions](services/catalog.md#smaller-versions) now leave out what a launch on it would refuse: a gated version, a GGUF version on more than one GPU and a version that the disk does not hold.
+
 ## 2026-12-23, a rented machine with no request, or taken away, ends its deployment
 
 A serving rented deployment whose engine has counted no new token and has had no request running for `rental.idle` (60 minutes by default) is now [stopped](operations/rented-machines.md#the-limits-of-a-run) with the reason `idle_timeout`, and `idleSince` of its `rental` says since when no request came. A pod that the provider takes away while the deployment serves, or while it is checked, now [fails the deployment at once](operations/rented-machines.md#the-agent-of-a-rented-machine) as `machine_taken`, and nothing is rented again by itself. [More time](operations/rented-machines.md#more-time) is now refused for an organization that is not active, and a stop pressed while it is asked wins.
