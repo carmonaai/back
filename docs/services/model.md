@@ -142,9 +142,10 @@ Retiring does not need the key, so the way out is to retire the entry and regist
 ## Who sees it, and what it costs
 
 A model with an owner is listed and callable by that organization's API keys only; every other caller gets the `404 model_not_found`
-of a model that is not there. A model with no owner is public. The gateway rule is unchanged: an organization with no credit cannot call
-its own model, nor list models. A model whose id starts with `org-` is metered and never charged per token, by a rule in `Price.at` and
-not by price rows ([Money](../data/money.md)).
+of a model that is not there. A model with no owner is public. An organization with no credit can still call its own model, and
+`GET /v1/models` still answers 200 with the list; a call to a public model is the 402 then
+([the credit gate](gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)). A model whose id starts with `org-` is metered and
+never charged per token, by a rule in `Price.at` and not by price rows ([Money](../data/money.md)).
 
 When an organization is closed, `ModelSweeper` retires every active model it owns, so no address or key outlives the customer. It asks
 organization-service once per owner every `carmona.model.sweep-every` (1 minute; 5 s in compose) and acts only on an explicit `closed`:

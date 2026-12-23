@@ -227,14 +227,16 @@ the batch lane, so `flex` is ignored for it rather than applied twice.
 
 ## The identity it reads
 
-`Caller.from(headers)` takes the caller from three headers, `id-organization`, `id-api-key` and `tier`, and reads a fourth that only a batch line has. The
+`Caller.from(headers)` takes the caller from three headers, `id-organization`, `id-api-key` and `tier`. The
 gateway sets them and strips any inbound copy, so a request that arrives without them did not come through the
 gateway and is answered 401 `invalid_api_key`. A `tier` outside `trial`, `standard`, `enterprise` fails the
 same way.
 
-That fourth is `batch-line`, of the form `{batchId} {line} {batchCreatedAt}`, which marks a request
-batch-service is running for a batch. The gateway strips that header too, or a client could buy answers at
-batch prices.
+It reads two more, and neither is required. `credit` says that the organization's prepaid balance is used up: the
+gateway sends `none`, the header present with any value counts as no credit, and
+[admission](../requests/admission.md) then serves the organization's own model alone. `batch-line`, of the form
+`{batchId} {line} {batchCreatedAt}`, marks a request batch-service is running for a batch. The gateway strips that
+header too, or a client could buy answers at batch prices.
 
 ## Why it is like this
 

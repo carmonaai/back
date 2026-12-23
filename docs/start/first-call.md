@@ -65,8 +65,8 @@ docker compose exec -T tools curl -s -H @/run/secrets/internal_token -H 'Content
   -d "{\"organizationId\":\"$ORG\",\"amountMicroBrl\":10000000,\"reason\":\"first call\",\"idempotencyKey\":\"first-call-$ORG\"}"
 ```
 
-The answer is the balance, with `amountMicroBrl` at 10000000. Without this step the first call
-below is a 402 `insufficient_balance`.
+The answer is the balance, with `amountMicroBrl` at 10000000. Without this step the chat call of
+step 4 is a 402 `insufficient_balance`.
 
 ## 3. Get an API key
 
