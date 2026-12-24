@@ -81,6 +81,7 @@ breaks 'the refusal codes differ' 's/"nesting_too_deep"/"nesting_too_deeper"/' "
 # 5b. A usage event's error codes and finish reasons: a word that leaves usage-service's list, and one that changes in inference-service.
 breaks "the usage event's error codes differ" 's/"engine_timeout", //' "api/usage-service/$J/usage/UsageEvent.java"
 breaks "the usage event's error codes differ" 's/"engine_timeout"/"engine_timed_out"/' "api/inference-service/$J/inference/ApiError.java"
+breaks "the usage event's error codes differ" 's/invalid("context_length_exceeded"/invalid("context_too_long"/' "api/inference-service/$J/inference/ApiError.java"
 breaks "the usage event's finish reasons differ" 's/"content_filter", "other"/"content_filter"/' "api/usage-service/$J/usage/UsageEvent.java"
 breaks "the usage event's finish reasons differ" 's/case "stop", "length"/case "stop", "max_length"/' "api/inference-service/$J/inference/Metrics.java"
 

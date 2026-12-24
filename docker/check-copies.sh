@@ -90,13 +90,13 @@ codes() { tr -d '
 sent=$(codes $INF/RefusalRecords.java CODES)
 kept=$(codes api/usage-service/$J/usage/RefusalRecord.java ERROR_CODES)
 [[ -n $sent && $sent == "$kept" ]] || fail "the refusal codes differ: $INF/RefusalRecords.java (CODES) and api/usage-service/$J/usage/RefusalRecord.java (ERROR_CODES) must hold the same words"
-# A usage event's two closed lists: usage-service stores NULL, without a word, for one its own copy lacks. inference-service has no Set for either. Its codes are the
-# ones ApiError.from and ApiError.engineError build (request_too_large is a call there and no literal: only the server's own read of a body raises it, before any
-# engine call); its finish reasons are the switch of Metrics.finishReason with its "other".
+# A usage event's two closed lists: usage-service stores NULL, without a word, for one its own copy lacks. inference-service has no Set for either. Its codes are every
+# literal one in ApiError.java, whichever method builds it, but the two that no engine call ends in (model_not_found and request_too_large refuse a request before
+# one); its finish reasons are the switch of Metrics.finishReason with its "other".
 body() { tr -d '\015' < "$1" | sed -n "/$2/,/^    }\$/p"; }   # one method, down to its closing brace
-sent=$({ body $INF/ApiError.java 'static ApiError from('; body $INF/ApiError.java 'static ApiError engineError('; } | grep -oE '_error", "[a-z_]+"' | grep -oE '"[a-z_]+"$' | sort -u || true)
+sent=$(grep -oE '(_error", |invalid\()"[a-z_]+"' $INF/ApiError.java | grep -oE '"[a-z_]+"$' | grep -vxE '"(model_not_found|request_too_large)"' | sort -u || true)
 kept=$(codes api/usage-service/$J/usage/UsageEvent.java ERROR_CODES)
-[[ -n $sent && $sent == "$kept" ]] || fail "the usage event's error codes differ: $INF/ApiError.java (from, engineError) and api/usage-service/$J/usage/UsageEvent.java (ERROR_CODES) must hold the same words"
+[[ -n $sent && $sent == "$kept" ]] || fail "the usage event's error codes differ: $INF/ApiError.java and api/usage-service/$J/usage/UsageEvent.java (ERROR_CODES) must hold the same words"
 sent=$(body $INF/Metrics.java 'static String finishReason(' | grep -oE '"[a-z_]+"' | sort -u || true)
 kept=$(codes api/usage-service/$J/usage/UsageEvent.java FINISH_REASONS)
 [[ -n $sent && $sent == "$kept" ]] || fail "the usage event's finish reasons differ: $INF/Metrics.java (finishReason) and api/usage-service/$J/usage/UsageEvent.java (FINISH_REASONS) must hold the same words"
