@@ -106,7 +106,7 @@ Exactly these fields are copied through: `messages`, `temperature`, `top_p`, `st
 `frequency_penalty`, `seed`, `tools`, `tool_choice`, `parallel_tool_calls`.
 
 A field that is not on the list is dropped, with exceptions that are refused instead with
-400 `unsupported_parameter`: a `response_format` whose `type` is not `text`, a `logprobs` that is not `false`,
+400 `unsupported_parameter`: a `response_format` the model cannot be given (below), a `logprobs` that is not `false`,
 `top_logprobs`, `logit_bias`, and the refused cases of `chat_template_kwargs` (a member other than `enable_thinking`, a value that is not a boolean, or thinking switched off on a model with no switch; see [Reasoning level](#reasoning-level)). `user`, `metadata`, `top_k` and `min_p` are ignored without an error. The service
 sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in one case, below), and, on every request to a vLLM engine, `priority` and
 `cache_salt` (an engine of another kind, basalt, gets neither). That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
@@ -114,6 +114,11 @@ completions, cannot claim a larger output budget than the model allows, and cann
 `chat_template_kwargs` of its own or a user id through to the engine. The engine settings a client does steer are the
 reasoning level, only among the levels the model's entry lists, and the one boolean `enable_thinking`
 ([Reasoning level](#reasoning-level)).
+
+`response_format` is rebuilt, not copied. A vLLM model is sent `json_object` alone, or `json_schema` with its `name`, `description`, `schema`
+and `strict`; `text` sends nothing. Any other type is refused, and so is a `json_schema` without a `name` string and a `schema` object. Only the shape is
+checked here: the schema itself is the engine's to judge, and its 400 goes back to the caller. A model of another engine keeps refusing JSON output,
+which has been tried on vLLM only.
 
 Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
 request's behalf. A model that also reads images is served as a text chat: its engine starts with
@@ -151,7 +156,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
 | 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes |
 | 400 | `unsupported_n` | `n` is present and not 1 |
-| 400 | `unsupported_parameter` | `response_format` other than text, `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a `chat_template_kwargs` that is not an object, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |
+| 400 | `unsupported_parameter` | a `response_format` that is not `text`, `json_object` or a `json_schema` with a name and a schema, or JSON output on an engine other than vLLM; `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a `chat_template_kwargs` that is not an object, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |
 | 400 | `invalid_messages` | `messages` missing, not an array, or empty |
 | 400 | `unsupported_content` | a content part that is not text |
 | 400 | `invalid_max_tokens` | `max_tokens` (or `max_completion_tokens`) outside 1 to the model's `max-output` |
