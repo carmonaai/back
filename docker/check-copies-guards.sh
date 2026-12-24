@@ -82,6 +82,9 @@ breaks 'the refusal codes differ' 's/"nesting_too_deep"/"nesting_too_deeper"/' "
 breaks "the usage event's error codes differ" 's/"engine_timeout", //' "api/usage-service/$J/usage/UsageEvent.java"
 breaks "the usage event's error codes differ" 's/"engine_timeout"/"engine_timed_out"/' "api/inference-service/$J/inference/ApiError.java"
 breaks "the usage event's error codes differ" 's/invalid("context_length_exceeded"/invalid("context_too_long"/' "api/inference-service/$J/inference/ApiError.java"
+# a new code in a type that does not end in _error, and one whose type and code stand on two lines
+breaks "the usage event's error codes differ" 's/static ApiError engineError() {/static ApiError spent() { return new ApiError(HttpStatus.PAYMENT_REQUIRED, "insufficient_quota", "quota_spent", "x"); }\n    &/' "api/inference-service/$J/inference/ApiError.java"
+breaks "the usage event's error codes differ" 's/static ApiError engineError() {/static ApiError split() { return new ApiError(HttpStatus.BAD_GATEWAY, "api_error",\n        "split_code", "x"); }\n    &/' "api/inference-service/$J/inference/ApiError.java"
 breaks "the usage event's finish reasons differ" 's/"content_filter", "other"/"content_filter"/' "api/usage-service/$J/usage/UsageEvent.java"
 breaks "the usage event's finish reasons differ" 's/case "stop", "length"/case "stop", "max_length"/' "api/inference-service/$J/inference/Metrics.java"
 

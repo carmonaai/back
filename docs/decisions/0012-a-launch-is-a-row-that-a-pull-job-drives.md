@@ -49,6 +49,8 @@ ADR 0006 said that deployment-service passes the engine's address and key on and
 
 > **Correction, 2026-12-10.** The second metric is `carmona_deployment_pipeline_orphans_stopped_total`; the name above lacks `pipeline_`.
 
+> **Update, 2026-12-24.** The alerts [`DeploymentFailed`](../operations/alerts.md#deploymentfailed) and [`OrphanEngineStopped`](../operations/alerts.md#orphanenginestopped) read the two counters.
+
 > **Correction, 2026-12-23.** A resume on a rented machine is not faster: the machine and its disk are deleted at the stop, so the weights are downloaded again ([limits of a run](../operations/rented-machines.md#the-limits-of-a-run)).
 
 ## More information

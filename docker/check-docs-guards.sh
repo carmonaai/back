@@ -54,11 +54,11 @@ breaks 'NoSuchAlert' 's/^| \[`ServiceDown`\]/| [`NoSuchAlert`](#nosuchalert) | `
 # c. The counts: a number on a page, and a number in the code.
 breaks 'defines 21 services' 's/defines twenty-one services/defines twenty services/' docs/architecture/topology.md
 breaks 'alerts.md does not say "11 groups"' 's/eleven groups/twelve groups/' docs/operations/alerts.md
-breaks '"24 alert rules"' 's/24 alert rules/23 alert rules/' docs/operations/alerts.md
+breaks '"30 alert rules"' 's/30 alert rules/29 alert rules/' docs/operations/alerts.md
 breaks '18 Maven modules' 's/18 Maven modules/17 Maven modules/' docs/operations/ci.md
 breaks '11 Spring Boot services' 's/eleven Spring Boot services/ten Spring Boot services/I' docs/index.md
 breaks '7 shared libraries' 's/seven shared libraries/eight shared libraries/' docs/index.md
-breaks '25 alert rules' 's/^\( *- alert: ServiceDown\)/      - alert: ExtraAlert\n        expr: up == 0\n\1/' docker/prometheus/rules.yml
+breaks '31 alert rules' 's/^\( *- alert: ServiceDown\)/      - alert: ExtraAlert\n        expr: up == 0\n\1/' docker/prometheus/rules.yml
 breaks '19 Maven modules' '$a [submodule "api/extra-service"]\n\tpath = api/extra-service\n\turl = https://github.com/carmonaai/extra-service.git' .gitmodules
 breaks '20 git submodules' '$a [submodule "extra"]\n\tpath = extra\n\turl = https://github.com/carmonaai/extra.git' .gitmodules
 breaks '22 services' 's/^  tools:/  extra-one:\n    image: x\n&/' docker/compose.yaml

@@ -188,7 +188,7 @@ docker compose -f compose.yaml -f compose.minio.yaml -f compose.ports.yaml up -d
 | Mailpit | `http://localhost:8025` | none |
 
 Grafana has three dashboards in the folder `Carmona`: "SLO & golden signals", "service RED (per service)" and "revenue
-integrity". They are files in `docker/grafana/dashboards/`, and the browser cannot change them. Prometheus evaluates 24
+integrity". They are files in `docker/grafana/dashboards/`, and the browser cannot change them. Prometheus evaluates 30
 alert rules; there is no Alertmanager, so none of them sends anything. [Observability](../operations/observability.md)
 explains the dashboards. The Mailpit address holds the verification and reset emails that account-service sends; port
 3001 is only a choice that leaves port 3000 free.
