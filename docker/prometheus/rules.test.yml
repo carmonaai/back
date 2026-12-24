@@ -910,8 +910,8 @@ tests:
                 An operator drained this engine replica (POST /actuator/drain) and its grace has passed, but requests are still
                 running on it. Carmona never cuts them: it takes no new request and waits. GET /actuator/drain on the inference
                 management port shows inFlight and drained for the replica. Either wait for the streams, or destroy the card and
-                accept that the rest end with an error event and are billed what they had produced. The engine is working; this
-                is not a failure of it.
+                accept that the rest end with an error event: they are recorded as failed and not billed. The engine is working;
+                this is not a failure of it.
       - {eval_time: 6m, alertname: ReplicaDrainOverdue, exp_alerts: []}
 
   - name: ReplicaDrainOverdue does not fire when the last stream ends before 2m

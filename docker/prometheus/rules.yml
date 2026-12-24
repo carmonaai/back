@@ -477,8 +477,8 @@ groups:
             An operator drained this engine replica (POST /actuator/drain) and its grace has passed, but requests are still
             running on it. Carmona never cuts them: it takes no new request and waits. GET /actuator/drain on the inference
             management port shows inFlight and drained for the replica. Either wait for the streams, or destroy the card and
-            accept that the rest end with an error event and are billed what they had produced. The engine is working; this
-            is not a failure of it.
+            accept that the rest end with an error event: they are recorded as failed and not billed. The engine is working;
+            this is not a failure of it.
 
       # carmona_engine_contract_ok (WP-03) is 1 or 0 per check, and ABSENT while the check cannot be made (engine not up yet), so a 0
       # is a real mismatch and the alert needs no guard against start-up. It is rechecked every 10m by default, so `for: 5m` only
