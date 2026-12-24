@@ -1,5 +1,5 @@
 name: Fetch the modules
-description: Clones the private module repositories (the git submodules), after checking that the token can read each one.
+description: Clones the private module repositories (the git submodules). When that fails, names the repository the token cannot read.
 inputs:
   token:
     description: CARMONAI_TOKEN, a fine-grained token with Contents read-only on the module repositories and on bench (not on back).
@@ -12,13 +12,23 @@ runs:
       env:
         TOKEN: ${{ inputs.token }}
       run: |
-        # Fail fast, naming the repo the token can't read (prints status codes only).
-        for repo in $(git config -f .gitmodules --get-regexp '\.url$' | sed -E 's#.*github\.com/(.*)\.git$#\1#'); do
-          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$repo")
-          echo "$repo: $code"
-          [ "$code" = 200 ] || { echo "::error::CARMONAI_TOKEN cannot read $repo (HTTP $code)"; exit 1; }
-        done
-        # Global config reaches the submodule clones (git -c settings may not); removed right after.
+        # Clone first: it asks the REST API nothing. The API's hourly limit is shared by everything the token's account does.
+        # Global config reaches the submodule clones (git -c settings may not); the trap removes it on every way out.
+        trap 'git config --global --remove-section url."https://x-access-token:${TOKEN}@github.com/carmonaai/" 2>/dev/null' EXIT
         git config --global url."https://x-access-token:${TOKEN}@github.com/carmonaai/".insteadOf "https://github.com/carmonaai/"
-        git submodule update --init --recursive
-        git config --global --remove-section url."https://x-access-token:${TOKEN}@github.com/carmonaai/"
+        if git submodule update --init --recursive; then exit 0; fi
+        # The clone failed: name the repository the token cannot read (prints status codes only, never the answer).
+        for repo in $(git config -f .gitmodules --get-regexp '\.url$' | sed -E 's#.*github\.com/(.*)\.git$#\1#'); do
+          answer=$(curl -s -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$repo")
+          code=${answer##*$'\n'}
+          echo "$repo: $code"
+          [ "$code" = 200 ] && continue
+          if [[ $code = 403 || $code = 429 ]] && grep -q -i 'rate limit' <<< "$answer"; then
+            echo "::error::the API limit of the token's account is used up (HTTP $code): the token is not broken, run the job again later"
+          else
+            echo "::error::CARMONAI_TOKEN cannot read $repo (HTTP $code)"
+          fi
+          exit 1
+        done
+        echo "::error::the clone of the modules failed, yet the token can read every repository in .gitmodules: see git's message above"
+        exit 1

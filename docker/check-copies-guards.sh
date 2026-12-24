@@ -78,6 +78,13 @@ breaks "'org-' is in" "s/'org-'/'org_'/g" "api/model-service/src/main/resources/
 breaks 'the refusal codes differ' 's/"model_busy", //' "api/usage-service/$J/usage/RefusalRecord.java"
 breaks 'the refusal codes differ' 's/"nesting_too_deep"/"nesting_too_deeper"/' "api/inference-service/$J/inference/RefusalRecords.java"
 
+# 5b. A usage event's error codes and finish reasons: a word that leaves usage-service's list, and one that changes in inference-service.
+breaks "the usage event's error codes differ" 's/"engine_timeout", //' "api/usage-service/$J/usage/UsageEvent.java"
+breaks "the usage event's error codes differ" 's/"engine_timeout"/"engine_timed_out"/' "api/inference-service/$J/inference/ApiError.java"
+breaks "the usage event's error codes differ" 's/invalid("context_length_exceeded"/invalid("context_too_long"/' "api/inference-service/$J/inference/ApiError.java"
+breaks "the usage event's finish reasons differ" 's/"content_filter", "other"/"content_filter"/' "api/usage-service/$J/usage/UsageEvent.java"
+breaks "the usage event's finish reasons differ" 's/case "stop", "length"/case "stop", "max_length"/' "api/inference-service/$J/inference/Metrics.java"
+
 # 6. The golden file of the machine agent: the Go tests read the first file, the Java tests the second, and the two must be equal.
 breaks 'agent-contract.json: ' 's/golden-file-placeholder/golden-file-placeholdex/' "api/deployment-service/src/test/resources/agent-contract.json"
 breaks 'agent-contract.json: ' 's/golden-file-placeholder/golden-file-placeholdex/' "machine-agent/testdata/agent-contract.json"

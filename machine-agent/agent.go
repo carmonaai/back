@@ -186,7 +186,7 @@ const (
 )
 
 // Spec is what the agent asks Docker to create. The Docker settings of PLAN 3.6 (all GPUs, shm 2 GiB, the cache volume,
-// the engine port published only on AGENT_ENGINE_BIND, stop timeout 660, no restart, no-new-privileges) belong to the
+// the engine port published on one host address only (config.bind), stop timeout 660, no restart, no-new-privileges) belong to the
 // Docker client, never to the request.
 type Spec struct {
 	ID    string // the label carmona.engine

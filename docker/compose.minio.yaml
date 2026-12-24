@@ -84,7 +84,7 @@ services:
         POLICY
         mc admin policy create local batch-files /tmp/policy.json
         mc admin user add local "$$STORAGE_ACCESS_KEY" "$$STORAGE_SECRET_KEY"
-        mc admin policy attach local batch-files --user "$$STORAGE_ACCESS_KEY" || mc admin user info local "$$STORAGE_ACCESS_KEY" | grep -q batch-files
+        mc admin policy attach local batch-files --user "$$STORAGE_ACCESS_KEY" || case "$$(mc admin user info local "$$STORAGE_ACCESS_KEY")" in *batch-files*) ;; *) exit 1 ;; esac
     networks: [internal]
 
   batch:

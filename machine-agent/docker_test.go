@@ -627,7 +627,7 @@ func cfgEnv(t *testing.T, over map[string]string) func(string) string {
 	if err := os.WriteFile(keyFile, []byte(strings.Repeat("k", 43)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"AGENT_LISTEN": "0.0.0.0:7870", "AGENT_KEY_FILE": keyFile, "AGENT_ALLOWED_IMAGES": testImage,
+	env := map[string]string{"AGENT_LISTEN": "192.0.2.10:7870", "AGENT_KEY_FILE": keyFile, "AGENT_ALLOWED_IMAGES": testImage,
 		"AGENT_ENGINE_BIND": "192.0.2.10"}
 	for k, v := range over {
 		if v == unset {
@@ -675,13 +675,13 @@ func TestConfigAcceptsGoodValuesAndHasNoEnginePort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.listen != "0.0.0.0:7870" || c.bind != "192.0.2.10" || c.key != strings.Repeat("k", 43) || !slices.Equal(c.entries, []string{testImage}) {
+	if c.listen != "192.0.2.10:7870" || c.bind != "127.0.0.1" || c.door != "192.0.2.10:8000" || c.key != strings.Repeat("k", 43) || !slices.Equal(c.entries, []string{testImage}) {
 		t.Errorf("config: %+v", c)
 	}
 	if c.volume != "carmona-hf-cache" || c.socket != "/var/run/docker.sock" {
 		t.Errorf("defaults: volume %q socket %q", c.volume, c.socket)
 	}
-	for _, listen := range []string{"0.0.0.0:7870", "192.0.2.10:7870", "[2001:db8::1]:7870"} {
+	for _, listen := range []string{"192.0.2.10:7870", "[2001:db8::1]:7870"} {
 		if _, err := loadConfig(cfgEnv(t, map[string]string{"AGENT_LISTEN": listen})); err != nil {
 			t.Errorf("AGENT_LISTEN %q refused: %v", listen, err)
 		}

@@ -454,24 +454,20 @@ func TestProxyStreamCutMidBodyLogsNothing(t *testing.T) {
 	var std syncBuf // after the first byte the ErrorHandler is not called: Go's proxy writes "read error during body copy" to the ErrorLog
 	log.SetOutput(&std)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	// 4 of 100 bytes: Go's server reads the request, answers, and closes the connection because the handler returned short.
+	// Not a reset from a hijacked connection: the proxy writes the request body after its headers, and a reset that lands
+	// first fails that write, so the proxy answers 502 and nothing is cut.
 	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-		c, buf, err := w.(http.Hijacker).Hijack()
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		io.WriteString(buf, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabcd") // 4 of 100 bytes, then a reset
-		buf.Flush()
-		c.(*net.TCPConn).SetLinger(0)
-		c.Close()
+		w.Header().Set("Content-Length", "100")
+		io.WriteString(w, "abcd")
 	})
 	res, err := http.Post(u.proxy(t).URL+"/v1/chat/completions", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	if _, err := io.ReadAll(res.Body); err == nil {
-		t.Fatal("the cut stream ended cleanly: the test did not cut anything")
+	if b, err := io.ReadAll(res.Body); res.StatusCode != 200 || string(b) != "abcd" || err == nil {
+		t.Fatalf("the stream was not cut mid body: %d %q %v", res.StatusCode, b, err)
 	}
 	if std.String() != "" {
 		t.Errorf("the proxy logged %q", std.String())
