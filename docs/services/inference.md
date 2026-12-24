@@ -177,7 +177,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 503 | `engine_unavailable` | no replica may take new work, or the engine could not be reached |
 | 503 | `engine_timeout` | the engine did not answer within the first-event, idle or response timeout |
 | 502 | `engine_error` | the engine answered 5xx, or a 4xx that is not a JSON error, or 401 or 403, or answered 200 with no usable body |
-| 400 | `context_length_exceeded` | the engine refused the prompt and the answer as over its context window; the message is ours |
+| 400 | `context_length_exceeded` | the engine refused the prompt, or the prompt with the answer, as over its context window; the message is ours |
 | 4xx | `engine_rejected` | the engine refused the request with any other 4xx and a JSON error body (also as the first event of a stream), passed on as it was |
 | 500 | `internal_error` | anything else |
 
@@ -190,7 +190,9 @@ wait is only in `retry-after-ms`. `engine_error` and `engine_rejected` carry non
 `input_text`), by llama.cpp's `error.type` (`exceed_context_size_error`) and, for basalt, which has no such mark, by
 how its message begins (`request exceeds the context window: `). Only numbers are taken from the engine's answer: the
 window and the input tokens, each when it told it, from llama.cpp's fields `n_ctx` and `n_prompt_tokens` and from the
-text of the other two (`ApiError.overContext`).
+text of the other two (`ApiError.overContext`). vLLM refuses only a prompt that is too long by itself (an answer that does
+not fit beside it is cut), so its message says to shorten the messages; for the other two it also says to lower
+`max_tokens`.
 
 **A request the engine refused with a 4xx** ran nothing. Its usage event is an `error` one with no input tokens, so
 nothing is billed, and the settlement gives the input estimate back to the organization's input bucket; the request

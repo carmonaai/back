@@ -29,8 +29,8 @@ import (
 
 const (
 	daemonText  = "CANARY-DAEMON-TEXT"
-	imageDigest = "sha256:8a69ffad015f138d7170c4ddc429e230a3bc1c1719f67e14324749df200a4b90"
-	pullOK      = `{"status":"Pulling from vllm/vllm-openai","id":"v0.30.0"}` + "\n" + `{"status":"Status: Downloaded newer image"}` + "\n"
+	imageDigest = "sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56"
+	pullOK      = `{"status":"Pulling from vllm/vllm-openai","id":"v0.35.0"}` + "\n" + `{"status":"Status: Downloaded newer image"}` + "\n"
 	engineName  = "carmona-engine-e1"
 )
 
@@ -924,7 +924,7 @@ func TestPullReportsTheDownloadedBytesOfAllLayers(t *testing.T) {
 		steps  []step
 	}{
 		{"classic store", 3, []step{
-			{`{"status":"Pulling from vllm/vllm-openai","id":"v0.30.0"}`, 0, 0}, // the tag is not a layer
+			{`{"status":"Pulling from vllm/vllm-openai","id":"v0.35.0"}`, 0, 0}, // the tag is not a layer
 			{`{"status":"Already exists","progressDetail":{},"id":"aaa"}`, 0, 0},
 			{`{"status":"Pulling fs layer","progressDetail":{},"id":"bbb"}`, 0, 0},
 			{`{"status":"Pulling fs layer","progressDetail":{},"id":"ccc"}`, 0, 0},
@@ -1118,7 +1118,7 @@ func TestEngineAnswerSaysHowFarItsPullIs(t *testing.T) {
 		return
 	}
 	putEngine(a, "e1", goodArgs())
-	send(t, feed, `{"status":"Pulling from vllm/vllm-openai","id":"v0.30.0"}`, layerAt("Downloading", "bbb", 1000, 3000), layerAt("Downloading", "ccc", 0, 1000))
+	send(t, feed, `{"status":"Pulling from vllm/vllm-openai","id":"v0.35.0"}`, layerAt("Downloading", "bbb", 1000, 3000), layerAt("Downloading", "ccc", 0, 1000))
 	eventually(t, "the first bytes", func() bool { p := figures(); return p.DoneBytes == 1000 && p.TotalBytes == 4000 })
 	time.Sleep(50 * time.Millisecond) // a few samples of the first figure
 	send(t, feed, layerAt("Downloading", "bbb", 2000, 3000))

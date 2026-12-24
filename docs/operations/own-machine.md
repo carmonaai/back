@@ -21,6 +21,10 @@ bash init-secrets.sh
 
 The script makes `secrets/agent_key` and `secrets/engine_key_seed` next to the two older files, and never overwrites a file that exists. Only `agent_key` goes to the machine. Copy it through a channel you trust; the next section says where it goes and who owns it. `engine_key_seed` stays where it is: the backend derives the key of each engine from it.
 
+## The driver the engine needs
+
+The machine's NVIDIA driver has to run the pinned engine image, `vllm/vllm-openai:v0.35.0`, which is built on CUDA 13.2. A GeForce or Titan card needs a driver that reports CUDA 13.2: 595.45.04 or newer ([NVIDIA's release notes](https://docs.nvidia.com/cuda/archive/13.2.0/cuda-toolkit-release-notes/index.html)). The image's own start check also lets data-center and workstation cards through on the 535, 570, 580 and 590 driver branches; none of those is proven with this engine.
+
 ## Install the agent on the machine
 
 The machine needs Docker and nothing of this repository: no checkout, no clone and no copy of the code goes there. The agent is one small public image that the workflow [`agent-image`](ci.md#the-agent-image-workflow) tests, builds and attests, and that GitHub's container registry (`ghcr.io`) holds. The machine pulls it by its digest.
@@ -115,6 +119,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.0.2.10:8000/version
 Run them from `docker/secrets/` on the computer that runs the stack, where `agent_key` is. The first answers `{"version":"2","images":[...],"engine":null,"download":true}`: the allowed image, no engine, and the member `download`, which an agent from before the download routes does not have. The second answers `401` with no body. The third answers `404`: [the agent's door](#the-engines-port) on the engine's port passes no such path, with or without an engine. The exception is an engine that an older agent started and that still runs: it holds the port and answers by itself (**Update**, below).
 
 **Update.** When a new digest is published, verify it as in step 2 and pull it on the machine. Then replace the container: `docker rm -f carmona-machine-agent`, and run step 5 again with the new `AGENT_IMAGE`. An engine that is running keeps running, because it is a container of its own that the new agent finds by its label. Its port is served by the agent, though: the requests in flight are cut, and port 8000 answers nothing until the new agent listens (an engine of an older agent is the exception, below). An image pull or a download that is still running is lost; the next `PUT` of the same download continues from the files on disk.
+
+**A new engine image.** When the stack's engine image changes, run step 5 again with the new reference in `ENGINE_IMAGE`: until then a new launch on the machine fails, because the agent does not allow the image. A deployment keeps the image it was launched with, so for one launched before the change the list must also hold the old reference, until the deployment is ended. `AGENT_PULL_AT_START=1` takes one entry only.
 
 An agent that was started with `-p` (from before the door on the engine's port) does not start with that command any more: run step 5 as it is written now. An engine that such an agent started is published on `AGENT_ENGINE_BIND` itself and keeps serving there, every route open, until it is started again (stop the deployment and resume it). Until then the agent logs that the port is taken, and it opens its door as soon as the port is free.
 

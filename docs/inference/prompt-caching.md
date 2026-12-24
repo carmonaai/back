@@ -139,9 +139,10 @@ tokens were read back.</figcaption>
    and the first request after an engine start is cold (the
    [runbook](../operations/running.md) warms it with the customer's own prefix).
 6. **A change anywhere in the prompt invalidates the cache at least from the first changed block to the end.** Only full
-   blocks are cached, so the last partial block of a prompt is always computed ([vLLM design page][vllm]). Our
-   block size is **not yet measured** `[UNVERIFIED]`: about 1,056 tokens is expected for Qwen3.6 from reading
-   vLLM's source, and a probe of the first measured run reads the real figure.
+   blocks are cached, so the last partial block of a prompt is always computed ([vLLM design page][vllm]). The pinned
+   engine's default block is 64 tokens (16 before vLLM 0.34). The step for our model is **not yet measured**
+   `[UNVERIFIED]`: an estimate of about 1,056 tokens for Qwen3.6 was read from an older engine's source, and a
+   probe of the first measured run reads the real figure.
 
 [vllm]: https://docs.vllm.ai/en/latest/design/prefix_caching/
 [recipe]: https://recipes.vllm.ai/Qwen/Qwen3.6-35B-A3B

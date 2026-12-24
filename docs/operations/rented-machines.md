@@ -55,7 +55,7 @@ The list of machines is read from the provider and kept for 30 seconds. When a r
 
 - that many cards are free, and the machine rents as few as that;
 - the card is in the platform's table of GPUs and has at least 16 GB;
-- the driver is at least `rental.min-driver`, and a driver of the 615 series is 615.71.09 or newer;
+- the driver is at least `rental.min-driver` (595 as shipped, for [the engine image](own-machine.md#the-driver-the-engine-needs)), and a driver of the 615 series is 615.71.09 or newer;
 - the share of the machine's RAM and free disk that goes with those cards is at least `rental.min-ram-gb` and `rental.min-disk-gb`;
 - the price of those cards together is above zero and at most `rental.max-price-per-hour-micro-usd`;
 - the machine's tier is `secure` or `spot`, it is not offered as spot only and no notice is scheduled on it;

@@ -2,14 +2,14 @@
 #   docker compose -f compose.yaml -f compose.gpu.yaml up -d --build --wait
 #   ENGINE=vllm bash smoke.sh      # runs the assertions the simulator cannot (engine idle after a hang-up)
 # vLLM serves Qwen3-4B-Instruct-2507 (4-bit AWQ) as the only model, in place of the simulator (profiled out below).
-# CI keeps the simulator: GitHub's runners have no GPU.
+# CI keeps the simulator: GitHub's runners have no GPU. A GeForce card needs a driver that reports CUDA 13.2 (595.45.04 or newer).
 services:
   # The simulator is the default engine; with the real one it is not started, and nothing may wait for it.
   engine:
     profiles: ["simulator-off"]
 
   vllm:
-    image: vllm/vllm-openai:v0.30.0@sha256:8a69ffad015f138d7170c4ddc429e230a3bc1c1719f67e14324749df200a4b90
+    image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
     # Sized for 6 GB, of which Windows keeps ~1 GB for the desktop (vLLM refused 0.85: 5.03 GiB free):
     # 0.78 = ~4.7 GiB: 3.29 GiB weights, ~0.9 GiB CUDA/WSL overhead, 0.44 GiB KV cache. An FP8 KV cache
     # halves the bytes per token, so a full 4096-token request fits (bf16 needed 0.56 GiB).

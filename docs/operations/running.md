@@ -25,6 +25,8 @@ registered again. `bash check-init-secrets.sh` runs the script in a scratch fold
 
 ## The GPU overlay
 
+The card's driver has to run the engine image: see [the driver the engine needs](own-machine.md#the-driver-the-engine-needs).
+
 ```bash
 cd docker
 docker compose -f compose.yaml -f compose.minio.yaml -f compose.gpu.yaml up -d --build --wait
