@@ -18,7 +18,7 @@ part of the ranking — a one-line fix that blocks launch outranks a week of wor
   <desc id="gap-desc">Three lanes. The top lane is built and a packet runs along its rail: the gateway,
   admission, the relay to the engine, and the path from usage to ledger. The middle lane is deferred with a
   named trigger — the 4 MB batch file cap, Kafka, rolling deploys, console invitations. The bottom lane is unbuilt:
-  the payment rail, the customer console, embeddings and an alerting destination. Neither lower lane has a
+  the payment rail, embeddings and an alerting destination. Neither lower lane has a
   rail or a packet, because nothing runs there.</desc>
 
   <defs>
@@ -102,20 +102,15 @@ part of the ranking — a one-line fix that blocks launch outranks a week of wor
     <text id="gap-payments-label" x="206" y="196">Payment rail</text>
     <text class="cmn-sub" x="206" y="212">credit is a grant</text>
   </g>
-  <g class="cmn-node cmn-node--danger" id="gap-console" aria-labelledby="gap-console-label">
-    <rect x="288" y="178" width="140" height="48" rx="10"/>
-    <text id="gap-console-label" x="358" y="196">Customer console</text>
-    <text class="cmn-sub" x="358" y="212">there is no UI</text>
-  </g>
   <g class="cmn-node cmn-node--danger" id="gap-embeddings" aria-labelledby="gap-embeddings-label">
-    <rect x="440" y="178" width="140" height="48" rx="10"/>
-    <text id="gap-embeddings-label" x="510" y="196">/v1/embeddings</text>
-    <text class="cmn-sub" x="510" y="212">chat and models only</text>
+    <rect x="288" y="178" width="140" height="48" rx="10"/>
+    <text id="gap-embeddings-label" x="358" y="196">/v1/embeddings</text>
+    <text class="cmn-sub" x="358" y="212">chat and models only</text>
   </g>
   <g class="cmn-node cmn-node--danger" id="gap-alerting" aria-labelledby="gap-alerting-label">
-    <rect x="592" y="178" width="140" height="48" rx="10"/>
-    <text id="gap-alerting-label" x="662" y="196">Alerting</text>
-    <text class="cmn-sub" x="662" y="212">no destination chosen</text>
+    <rect x="440" y="178" width="140" height="48" rx="10"/>
+    <text id="gap-alerting-label" x="510" y="196">Alerting</text>
+    <text class="cmn-sub" x="510" y="212">no destination chosen</text>
   </g>
 </svg>
 </div>
@@ -149,7 +144,6 @@ One caveat about the sources. The ranked list the first draft started from is a 
 | # | The gap | Kind | The concrete fix |
 |---|---|---|---|
 | 1 | **No payment rail.** Credit enters the system only through `POST /billing/grants`, an internal, idempotent staff call; there is no way for a stranger to pay | unbuilt scope, and an open decision | Choose a PSP and an NFS-e provider, then treat the webhook as a hint and re-fetch the charge before crediting the balance — [Billing](../services/billing.md) has the current grant path |
-| 2 | **No customer console.** The only UI in the repository is `demo/`, a one-page console used to record the walkthrough videos; nothing lets a customer mint a key, rotate it, read usage or see a balance | unbuilt scope | A console single-page app on the same origin as the console API — the endpoints behind it exist and are already routed, and [Money](../data/money.md) describes what they return |
 | 3 | **No DPA, acceptable-use policy, ROPA or named data-protection contact, and no decided retention periods** | unbuilt scope, waiting on counsel and on an operator decision | The plan's "before real customer data reaches any GPU" checklist, plus a retention decision per data class |
 | 4 | **No Alertmanager, so nothing pages anybody.** Prometheus evaluates the rules and Grafana shows their firing state; no destination has been chosen | deliberate deferral | Pick a destination. The rules, the metrics and the on-demand `GET /actuator/reconcile` already exist — [Observability](../operations/observability.md) explains them and [Alerts](../operations/alerts.md) lists each rule |
 | 7 | **No Kubernetes, so no rolling deploy and no availability target that means anything.** The stack runs one replica of each service by default; `INFERENCE_REPLICAS` and `GATEWAY_REPLICAS` start several in compose, which is what the fleet drills use | unbuilt scope, platform decision deferred | The phase-7 decision: Kubernetes with KEDA autoscaling and nginx at the edge. The observability half is already provisioned from files in `docker/` |
@@ -165,7 +159,6 @@ One caveat about the sources. The ranked list the first draft started from is a 
 | 13 | **`last_used_at` on API keys**, so a customer can tell which key is safe to revoke | closed by the lookup stamp | auth-service stamps the key at its lookup, at most once a minute; the gateway's 60 s cache of the lookup already bounds the writes, so no usage event and no write on the request path is needed |
 | 14 | **Per-service p95/p99 is not computable**: Micrometer publishes `http_server_requests_seconds` with `_count`, `_sum` and `_max` and no `_bucket` | deliberate deferral, recorded with the exact property | `management.metrics.distribution.percentiles-histogram.http.server.requests: true` in each `api/*/application.yaml`. The inference SLOs are unaffected; those timers publish their own buckets |
 | 16 | **The gateway's `uri` tag is `UNKNOWN` for every public request**, so `http_server_requests_seconds` cannot break public traffic down by route | deliberate deferral | Set the route pattern on the exchange in gateway-service; the gateway's own `spring_cloud_gateway_requests_seconds_count{routeId,…}` covers route-level RED meanwhile |
-| 17 | **The two pinned-version advisories were never independently verified.** The review names a vLLM error-message path leak and a Netty request-smuggling family, and says itself that it did not verify them | defect in the record, not in the code | Open both advisories against the pinned image and the resolved Netty version, then either bump or record that the pin is already past them |
 | 18 | **vLLM's own key protects only `/v1`, `/v2`, `/inference` and `/cohere`**; `/invocations`, `/pause`, `/abort_requests` and `/update_weights` stay open to anything that can reach the port | deliberate deferral, safe only on a private network | A path allowlist (`/v1/*`, `/health`, `/metrics`) at the edge of any host where the engine is not on an internal network |
 | 19 | **The bench's workers ignore `retry-after-ms`.** The service side is fixed — a paying tier now waits up to 1.5 s for a slot — but `docker/bench.sh`'s curl workers retry immediately, so a start race can still show a goodput number the service did not cause | deliberate deferral, offered as the next fix | Make the bench workers honour the header, as an SDK does, and re-run the three-tier check |
 
@@ -179,10 +172,12 @@ The numbers above are ids: a row that closed keeps its number and leaves the lis
 
 | # | What the row said | What the code does now |
 |---|---|---|
+| 2 | No customer console: the only UI here was `demo/`, and nothing let a customer mint a key, rotate it, read usage or see a balance | The website, in a private repository of its own, is the customer console: it creates, rotates and revokes API keys, and shows usage and the balance, over the console routes of this repository. `demo/` is still the only UI in this one |
 | 5 | One engine endpoint per model, no replica routing | A model can list `replicas` (`InferenceProperties.Model`); `lease-take.lua` takes a slot on the replica with room, picked from two random candidates, and a replica that fails its health checks is taken out ([Inference](../services/inference.md)) |
 | 6 | In-flight caps live in one JVM's memory | They are slot leases in Valkey, sorted sets `lease:{model}:…` taken, renewed and released by four Lua scripts, with a `lease-ttl` of 30 s; what stays in each JVM's memory is a working copy (the virtual in-flight token counters and the leases that JVM holds), not the cap itself ([ADR 0001](../decisions/0001-slot-leases-in-shared-store.md)) |
 | 11 | Password-reset mail has no per-email throttle | At most 3 unspent reset links per account in one hour; the next request mails nothing and answers the same (`AccountService`, `MAX_RESETS`) |
 | 15 | Three revenue panels have no metric behind them | `UsageGauges` publishes `carmona_usage_seal_lag_seconds`; `BillingGauges` publishes `carmona_billing_debit_lag_seconds` and `carmona_billing_no_credit_organizations` |
+| 17 | Two advisories against pinned versions were never checked: a vLLM error-message path leak and a Netty request-smuggling family | Checked in the GitHub Advisory Database on 2026-12-24: neither applies. The path leak is `GHSA-hwrm-c4cx-rf4j`, fixed in vLLM 0.26.0, and the pinned image is 0.30.0. The request-smuggling advisories (`GHSA-pwqr-wmgm-9rr8`, `GHSA-fghv-69vj-qj49`, `GHSA-38f8-5428-x5cv`, `GHSA-xxqh-mfjm-7mv9`, `GHSA-m4cv-j2px-7723`, `GHSA-v8h7-rr48-vmmv`) are all fixed by Netty 4.2.13.Final; gateway-service and inference-service run 4.2.19.Final, and of the other services only auth-service and billing-service carry Netty at all, 4.2.15.Final from Spring Boot and without its HTTP codec. The check was of these two only |
 | 20 | The engine gauges refresh once an hour | inference-service scrapes its replicas' `/metrics` every 5 s (`scrape-every`) |
 | 21 | A new organization can call `/v1` until its first debit | A new organization starts with a zero balance, which is out of credit: its first call to a public model gets a 402 until a grant lifts it (`BillingService.open`) |
 | 29 | A cancelled stream on the CPU engine is estimated | There is no CPU engine in the code; the engine is vLLM, or the simulator that stands in for it ([ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)) |
@@ -207,7 +202,7 @@ What else is not built, and what the observability work chose to leave out, is o
 
 ## What would change it
 
-A gap leaves this page when the code changes, and the rows name their own triggers: a hosting decision closes rows 12 and 28 and unblocks row 18; a payment provider closes row 1; a console closes row 2 and with it row 13; an alerting destination closes rows 4 and 26 at once; and the legal checklist closes row 3, the only row here that no amount of engineering can close.
+A gap leaves this page when the code changes, and the rows name their own triggers: a hosting decision closes rows 12 and 28 and unblocks row 18; a payment provider closes row 1; an alerting destination closes rows 4 and 26 at once; and the legal checklist closes row 3, the only row here that no amount of engineering can close.
 
 ## Where to look
 
