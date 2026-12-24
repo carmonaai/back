@@ -301,10 +301,13 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | `machine_outdated` | the agent on the machine is too old for this launch |
 | `time_limit` | the time limit of the rented machine ended and it was deleted |
 | `idle_timeout` | the deployment had no request for the time allowed and the rented machine was deleted |
-| `price_changed` | the machine costs more than the price it was launched at, or than the `maxPricePerHourMicroUsd` of the launch or resume, so it was not kept; if it had already started, the minutes until its deletion were charged |
+| `price_changed` | the machine costs more than the price it was launched at, so it was not kept; if it had already started, the minutes until its deletion were charged |
 | `budget_short` | the spending limit for rented machines is used up |
 | `machine_taken` | the provider took the rented machine out of service |
 | `machine_too_slow` | the rented machine downloaded the model too slowly and was deleted |
+
+A price above the `maxPricePerHourMicroUsd` of the [launch](#post-organizationsorgdeploymentslaunch) or the last resume is
+`price_changed` too, with the same text.
 
 ## Requests of a deployment
 
