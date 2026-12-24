@@ -73,6 +73,11 @@ check "a renamed page that a test names: the same" "billing;billing-service" "$(
 paged; echo y > docs/ops/b.md; git add docs; out=$(pick)
 check "a page that no test names: no module" "" "$(names "$out")"
 
+# a test that opens a page spells it from its module, "../../<path>"; the bare name in a message or a link is not a read of it
+paged; mkdir -p api/account/src/test/java; echo 'String help = "see docs/ops/b.md";' > api/account/src/test/java/HelpTest.java
+echo y > docs/ops/b.md; git add docs; out=$(pick)
+check "a page whose name a test only mentions: no module" "" "$(names "$out")"
+
 fixture; put machine-agent/x.go; out=$(pick)
 check "agent only: no module" "" "$(names "$out")"
 check "agent only: the agent job" true "$(agent "$out")"
