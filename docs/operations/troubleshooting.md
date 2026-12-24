@@ -11,10 +11,13 @@ For a red CI run, find the failing step in [the table of steps](ci.md#the-ci-wor
 
 ### `CARMONAI_TOKEN cannot read <repository> (HTTP <code>)`
 
-The fetch step asked the GitHub API about every repository in `.gitmodules` and one did not answer 200. The token is not
+The clone of the modules failed, so the fetch step asked the GitHub API about every repository in `.gitmodules`, and one did not answer 200. The token is not
 allowed to read that repository. This happens when a module was added after the token was made. The code printed is the one GitHub answered. Add the repository to the
 token's list in the token's settings on GitHub, with `Contents: read-only`. The token must not be given `back` itself. See
 [the token for the modules](ci.md#the-token-for-the-modules).
+
+If the step says instead that the API limit of the token's account is used up, the token is not broken: run the job again
+later.
 
 ### `check-copies.sh`: "found N file, expected at least two (are the submodules checked out?)"
 
