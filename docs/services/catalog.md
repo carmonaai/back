@@ -144,9 +144,20 @@ Every preset has `id`, `tier`, `state` (`available` or `soon`), `startable`, `st
 
 - **Startable.** `offerIds` are the organization's own machines and, when it may rent, the [rented offers](../operations/rented-machines.md#what-the-catalog-shows) that are available now and have the preset's card and as many of them (a 2-card machine is not listed for a 1-card preset, and a market row never is). `startable` is true when the preset is `available` and the list is not empty; else `startableReason` is `soon` for a `soon` preset and `no_machine_with_this_gpu` for the others. A preset is never started on another card: a launch on one is refused (below).
 - **Test engine.** With `carmona.deployment.engine.basalt-mock` on (the service refuses it outside the profiles `test` and `walk`), the card does not matter: every available machine, own or rented, is listed for the `available` preset and `startable` is true.
-- **Numbers.** Each one is what its source measured, never ours: `label` (`per_user_one_request` or `throughput_16_requests`), `value` (a text: a range is "410 a 500"), `unit` (`tok/s`), `source` (`name`, `url`, `date` or null) and `note`, a code word for how it was measured: `other_pack` (with another pack of the model and another build of the engine), `idle_test_lower` (the same source measured lower in an idle test) or `engine_author` (measured by the author of the engine). A client has the words for them. No preset carries a `tested` label: the context of 16384 tokens and the 16 slots of the available one are constants until our own measurement.
+- **Numbers.** Each one carries its own source: `label` (`per_user_one_request` or `throughput_16_requests`), `value` (a text), `unit` (`tok/s`), `source` (`name`, `url`, `date` or null) and `note`, a code word for how it was measured: `own_measurement` (the platform's own run of this preset, source `Carmona`, [below](#our-measurement)), `idle_test_lower` (another source, which measured lower in an idle test) or `engine_author` (measured by the author of the engine). A client has the words for them. Only the `available` preset has `own_measurement` numbers; the numbers of the two `soon` presets are other people's. No preset carries a `tested` label.
 
 A launch with `preset` ([Deployment](deployment.md#a-launch)) reads the pack from this file and nothing from the hub.
+
+### Our measurement
+
+The numbers of `qwen4-35b-a3b-rtx5090` were measured on 2026-12-24 through the platform's API, on one RTX 5090 with the preset's own pack and settings: a context of 16384 tokens and 16 slots.
+
+| `label` | Requests at once | Tokens per second |
+|---|---|---|
+| `per_user_one_request` | 1, which writes a story | 424 |
+| `throughput_16_requests` | 16 | 1630 in all |
+
+It is one run on one machine: the speed also depends on the text asked for. No other preset was run.
 
 ## Freshness and limits
 
