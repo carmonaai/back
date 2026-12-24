@@ -375,7 +375,8 @@ groups:
       # carmona_deployment_meter_unbilled_seconds (MeterMetrics) is the served time with no debit that the last pass found due, summed over its lines before it
       # posts. A healthy line comes due once a slice, reads at most one slice and one pass (330 s at the defaults, 5m and 30s) in the pass that bills it, and
       # nothing in the next one. 900 is nearly three of those, and no single pass lasts the 10m of `for`. A line that the meter skips for an error it does not
-      # count grows by 30 s a pass, so this fires about 20 minutes after it got stuck.
+      # count grows only while its deployment still serves, by 30 s a pass, so this fires about 20 minutes after it got stuck. The line of a stopped deployment is
+      # closed and stays at its value at the stop (at most those 330 s, unless it was already behind): this fires for it only if the sum is over 900.
       # ponytail: a sum over the lines, so from about 30 priced deployments a healthy meter can stay above 900; upgrade path: export the age of the oldest
       # due line and compare that.
       - alert: MeterLagHigh

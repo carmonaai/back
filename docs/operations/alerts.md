@@ -180,7 +180,7 @@ The thirteen recording rules and 28 alerts are 41 rules, and `docker/prometheus/
 
 ### MeterLagHigh
 
-**Means:** `carmona_deployment_meter_unbilled_seconds`, the served time without a debit that the meter's last pass found due, has been over 900 seconds for 10 minutes. A healthy line comes due once a slice, reads at most one slice and one pass (330 seconds at the defaults) in the pass that bills it, and nothing in the next. A line that stays stuck grows by 30 seconds a pass, so the alert fires about 20 minutes after.
+**Means:** `carmona_deployment_meter_unbilled_seconds`, the served time without a debit that the meter's last pass found due, has been over 900 seconds for 10 minutes. A healthy line comes due once a slice, reads at most one slice and one pass (330 seconds at the defaults) in the pass that bills it, and nothing in the next. A stuck line grows only while its deployment still serves: by 30 seconds a pass, so the alert fires about 20 minutes after it got stuck. The line of a stopped deployment is closed and stays at its value at the stop (at most those 330 seconds, unless it was already behind): the alert fires for it only if the sum is over 900.
 **First look:** `MeterFailing`, then the lines of the `deployment` container's log that start with `meter:`.
 **Usual cause:** a line that the meter skips for an error it does not count, or a fault that `MeterFailing` names. The gauge is a sum over all due lines, so from about 30 priced deployments a healthy meter can stay above 900.
 **Fix:** repair the cause. The time stays on its lines and is debited when the meter gets through.
