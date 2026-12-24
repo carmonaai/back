@@ -50,6 +50,7 @@ These are not the gateway's: deployment-service writes them in its own problem b
 
 | Status | `code` | Message | When |
 |---|---|---|---|
+| 409 | `price_changed` | the machine costs more per hour than the price that was sent, nothing was rented | a launch or a resume whose `maxPricePerHourMicroUsd` is below the price of the rented machine; the body also has that price, `pricePerHourMicroUsd` |
 | 422 | `rental_token_refused` | a rented machine takes no Hugging Face token | a launch on a rented machine with a Hugging Face token, or of a gated model |
 | 422 | `rental_requirements` | the machine does not meet the requirements for renting (memory, disk, driver, number of cards or price) | more than one card for `basalt` or `llamacpp` on a rented machine, or a disk too small for the model |
 | 422 | `rental_budget_short` | the spending limit for rented machines is used up, nothing was rented | the budget for rented machines does not hold this price for the time limit and the grace |

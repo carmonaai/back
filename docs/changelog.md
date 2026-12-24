@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-24, a launch can say the most it pays per hour
+
+A launch and a resume of a rented machine take an optional [`maxPricePerHourMicroUsd`](api/reference-usage.md#post-organizationsorgdeploymentslaunch). A machine that costs more an hour by then is refused with 409 `price_changed` and its price, before anything is written. Row 80 of [Known gaps](reference/gaps.md#4-closed-rows) is closed.
+
 ## 2026-12-23, a branch is tested with the whole stack when that matters
 
 [The check of a branch](operations/ci.md#the-check-workflow) now also starts the stack and runs the smoke test when a change touches `docker/`, a `pom.xml`, a `src/main/resources` file or a library. A change of the `docker/check-*.sh` scripts alone no longer tests every module, a run with new Maven dependencies starts from the cache of `main`, and the two tests of deployment-service that need Docker now run with the integration tests.

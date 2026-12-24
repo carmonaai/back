@@ -40,7 +40,7 @@ To an organization in `rental.organizations`, the [catalog](../services/catalog.
 A rented machine is offered as `lium:<executor id>:<cards>`, with 1, 2, 4 or 8 cards, when the provider's list shows a machine that passes [the rules](#what-can-be-offered). These are the gates a launch on it has to pass, in this order, each before anything is written:
 
 1. **Who may rent.** The organization is in `rental.organizations` and the id names a number of cards. Otherwise `offer_unknown`, and the provider is not asked.
-2. **The offer.** `offer_unknown` when the provider has none or its list cannot be read, `offer_unavailable` when a deployment of ours already holds that machine.
+2. **The offer.** `offer_unknown` when the provider has none or its list cannot be read, `offer_unavailable` when a deployment of ours already holds that machine. A launch that says `maxPricePerHourMicroUsd` is also refused here, `price_changed` with the price of the offer, when the offer costs more an hour.
 3. **No token.** No Hugging Face token and no gated model, because the host of a rented machine can read what is on it: `rental_token_refused`.
 4. **The model on the machine.** More than one card takes vLLM (`basalt` and `llamacpp` take one), and the disk has to hold the model's weights: `rental_requirements`.
 5. **The money.** The platform's total, plus this price for the time limit and the grace, is at most the budget (exactly the budget passes): `rental_budget_short`.
@@ -119,6 +119,7 @@ The platform ends a run of its own accord in three cases. Each time the deployme
 
 - `wrong_state` after `machine_too_slow`, because it would rent the same machine: launch on another one;
 - `offer_unknown` when the organization is no longer in `rental.organizations`;
+- `price_changed`, with the price of the new run, when that is above the `maxPricePerHourMicroUsd` the call sent;
 - `rental_budget_short` when the total, plus this price for the time limit and the grace, is above the budget, the test a launch makes.
 
 ## More time
