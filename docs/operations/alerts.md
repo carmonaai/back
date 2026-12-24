@@ -212,14 +212,14 @@ The thirteen recording rules and 24 alerts are 37 rules, and `docker/prometheus/
 
 ### ControlTokensInContent
 
-**Means:** a message or tool definition held a string that looks like a chat template's role marker (the hard class). By default the guard neutralizes it and the request is served, so this is a signal. No organization is on the metric.
+**Means:** a message, tool definition or `response_format` schema held a string that looks like a chat template's role marker (the hard class). By default the guard neutralizes it and the request is served (one in a schema is refused), so this is a signal. No organization is on the metric.
 **First look:** the access log by time, or ask the customer.
 **Usual cause:** a document that quotes a template, or an injection attempt.
 **Fix:** none needed. Whether a model should reject instead is a separate decision. The soft class never alerts.
 
 ### GuardRejections
 
-**Means:** a client keeps sending requests the guard refuses with a 400: `invalid_role`, `nesting_too_deep`, or `control_token_in_content` (only for a model whose mode is `reject`).
+**Means:** a client keeps sending requests the guard refuses with a 400: `invalid_role`, `nesting_too_deep`, or `control_token_in_content` (for a model whose mode is `reject`, or for a control string in a `response_format` schema).
 **First look:** the `code` label, then the customer's side or the access log by time.
 **Usual cause:** a new SDK or a changed template.
 **Fix:** tell the customer. The 400 text names the problem and never repeats the content.

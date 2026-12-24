@@ -124,6 +124,10 @@ answered 200, in an `error` event: while nothing of the answer has gone out, suc
 refusal, anything else 502 `engine_error`), so the caller gets the error status and nobody is billed (`Tracker.relay`). A model of another engine keeps refusing JSON output,
 which has been tried on vLLM only.
 
+The control-token guard reads `response_format` as it reads `messages` and `tools`, keys and values, to the same depth, because some engines'
+renderers write the schema into the prompt. It never rewrites it: a changed property name or enum value would change the JSON the caller gets back, so
+a hit is 400 `control_token_in_content` in both modes.
+
 Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
 request's behalf. A model that also reads images is served as a text chat: its engine starts with
 `--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed. `max_completion_tokens` wins over the older `max_tokens`. With neither, a model whose output cap is its
@@ -167,7 +171,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
 | 400 | `invalid_reasoning_effort` | `reasoning_effort` is not one of the levels the model lists, except the word `none` (only a model that lists some) |
 | 400 | `invalid_role`, `nesting_too_deep` | a message role outside the allowed set, or a body nested deeper than 128 levels (the control-token guard) |
-| 400 | `control_token_in_content` | only when the guard is set to `reject` instead of the default `neutralize` |
+| 400 | `control_token_in_content` | a chat-template control string under `response_format`, whatever the guard's modes; under `messages` or `tools` only when the guard is set to `reject` instead of the default `neutralize` |
 | 402 | `insufficient_balance` | [admission](../requests/admission.md): the organization has no credit and the model is a public one |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | [admission](../requests/admission.md): a bucket, a cap, or no spare capacity for flex |
 | 503 | `engine_unavailable` | no replica may take new work, or the engine could not be reached |
