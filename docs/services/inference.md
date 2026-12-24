@@ -44,8 +44,9 @@ trusted with, relays the answer, and reports what was consumed.
   <rect class="cmn-label-plate" x="451" y="172" width="82" height="16" rx="4"/><text class="cmn-label" x="492" y="184">when it ends</text>
 </svg>
 </div>
-<figcaption>The client's body is not trusted: step 1 carries it to the allowlist, and step 2 forwards only the
-ten fields that survived, with the service's own values for everything that decides cost or engine behaviour.
+<figcaption>The client's body is not trusted: step 1 carries it to the allowlist, and step 2 forwards the
+ten fields that survived, with the service's own values for everything that decides cost or engine behaviour
+(a vLLM model is also sent the client's `response_format`, rebuilt).
 Step 3 asks the engine, step 4 streams the tokens back along a path of their own, and step 5 reports counts
 once the request has ended.</figcaption>
 </figure>
@@ -58,8 +59,9 @@ once the request has ended.</figcaption>
 
 1. **The client posts an OpenAI-shaped body** to `POST /v1/chat/completions`, with the API key the gateway has
    already resolved.
-2. **`ChatRequest.parse` narrows it to an allowlist** and rejects anything else, so ten client fields reach the
-   engine and no more.
+2. **`ChatRequest.parse` narrows it to an allowlist** of ten client fields that are copied. Besides them only the
+   reasoning settings and, for a vLLM model, `response_format` reach the engine, each written by the service
+   ([the allowlist](#the-allowlist)).
 3. **The service fills in what it decides**: the model, `n = 1`, `max_tokens` (in most cases, see [the allowlist](#the-allowlist)), the stream options, the
    scheduling `priority` and the cache salt (sent to a vLLM engine only; a basalt engine gets neither).
 4. **The engine's tokens travel back as they are generated**, on a path of their own, because a streaming
@@ -112,12 +114,14 @@ sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (
 `cache_salt` (an engine of another kind, basalt, gets neither). That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
 completions, cannot claim a larger output budget than the model allows, and cannot pass a vLLM extension, a
 `chat_template_kwargs` of its own or a user id through to the engine. The engine settings a client does steer are the
-reasoning level, only among the levels the model's entry lists, and the one boolean `enable_thinking`
-([Reasoning level](#reasoning-level)).
+reasoning level, only among the levels the model's entry lists, the one boolean `enable_thinking`
+([Reasoning level](#reasoning-level)) and, on a vLLM model, `response_format`.
 
 `response_format` is rebuilt, not copied. A vLLM model is sent `json_object` alone, or `json_schema` with its `name`, `description`, `schema`
 and `strict`; `text` sends nothing. Any other type is refused, and so is a `json_schema` without a `name` string and a `schema` object. Only the shape is
-checked here: the schema itself is the engine's to judge, and its 400 goes back to the caller. A model of another engine keeps refusing JSON output,
+checked here: the schema itself is the engine's to judge, and its 400 goes back to the caller. On a streamed request vLLM can refuse only after it has
+answered 200, in an `error` event: while nothing of the answer has gone out, such an event is treated as the HTTP answer of its code (a 4xx is that
+refusal, anything else 502 `engine_error`), so the caller gets the error status and nobody is billed (`Tracker.relay`). A model of another engine keeps refusing JSON output,
 which has been tried on vLLM only.
 
 Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
@@ -170,7 +174,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 503 | `engine_timeout` | the engine did not answer within the first-event, idle or response timeout |
 | 502 | `engine_error` | the engine answered 5xx, or a 4xx that is not a JSON error, or 401 or 403, or answered 200 with no usable body |
 | 400 | `context_length_exceeded` | the engine refused the prompt and the answer as over its context window; the message is ours |
-| 4xx | `engine_rejected` | the engine refused the request with any other 4xx and a JSON error body, passed on as it was |
+| 4xx | `engine_rejected` | the engine refused the request with any other 4xx and a JSON error body (also as the first event of a stream), passed on as it was |
 | 500 | `internal_error` | anything else |
 
 The **`Retry-After`** values are these. A 429 from admission carries `retry-after` in whole seconds, at least 1, and
