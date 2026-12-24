@@ -190,7 +190,7 @@ engine is called; nothing was generated.
 | 502 | `engine_error` | The engine failed or sent no answer. An engine that died while the agent in front of it is up is this too, on a machine of your own and on a rented one: the agent's door answers 502 for it |
 | 503 | `engine_unavailable` | No engine replica may take work, or the engine is unreachable |
 | 503 | `engine_timeout` | The engine did not answer in time |
-| 503 | `server_busy` | The service is holding too many request bodies; `Retry-After: 5` |
+| 503 | `server_busy` | The service is holding too many request bodies, or it has not read the list of registered models since it started, so it cannot say that a model it does not know does not exist; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 
 When the engine itself refuses a request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and

@@ -700,6 +700,15 @@ tests:
     alert_rule_test:
       - {eval_time: 20m, alertname: UsageIngestionStalled, exp_alerts: []}
 
+  # Every request is refused with a 503 that the client sends again: nothing is served, so there is no usage to miss.
+  - name: UsageIngestionStalled stays quiet while every request is a 503
+    interval: 15s
+    input_series:
+      - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="503"}', values: '0+10x100'}
+      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="200"}', values: '80x100'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: UsageIngestionStalled, exp_alerts: []}
+
   # 6% of the requests fail (6 of 100 per scrape) for the first 10 minutes, then none. Pending from the first scrape that
   # has a rate (15 s), so it fires at 5m15s and not at 5m; the 5 m window forgets the failures by 12m.
   - name: ErrorShareHigh fires after 5m above 5 percent and resolves when the failures stop

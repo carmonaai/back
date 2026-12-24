@@ -172,10 +172,11 @@ groups:
             and check usage-service's ingestion errors and the usage:events stream in Valkey.
 
       # The revenue-leak signature: inference-service is answering requests and usage-service is receiving
-      # nothing. Both series are real HTTP metrics, so this one works with today's stack.
+      # nothing. Both series are real HTTP metrics, so this one works with today's stack. A 503 served nothing and is left out: clients send such a request
+      # again and again (the registered models before the first read of their list, no replica), and none of it is usage.
       - alert: UsageIngestionStalled
         expr: |
-          sum(rate(http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions"}[5m])) > 0
+          sum(rate(http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status!="503"}[5m])) > 0
             and
           sum(rate(http_server_requests_seconds_count{job="usage", uri="/usage/events"}[5m])) == 0
         for: 5m

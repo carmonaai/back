@@ -216,7 +216,7 @@ Two scripts in `docker/` prove the files without a running stack. CI runs both i
 dashboards", after "Check the copies agree" and after the modules are fetched (the second script needs the Java source):
 
 - `docker/check-prometheus.sh` checks the config and the rules with `promtool` in the pinned Prometheus image, runs `promtool test rules`
-  on `rules.test.yml` (134 test cases) and checks that `inference`, `gateway`, `engine` and `vllm` are scraped through DNS discovery.
+  on `rules.test.yml` (135 test cases) and checks that `inference`, `gateway`, `engine` and `vllm` are scraped through DNS discovery.
   It needs Docker and nothing else.
 - `docker/check-dashboards.sh` checks each file in `grafana/dashboards`: valid JSON, a uid, unique panel ids, every panel on the
   `prometheus` datasource with an expression, every expression parsed by `promtool`, and every `carmona_` name a panel or `rules.yml`

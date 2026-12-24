@@ -96,6 +96,13 @@ A Java service is unhealthy after 30 failed readiness checks, 5 seconds apart, f
 With a range in `GATEWAY_PORTS`, as `fleet.env` sets, Docker picks any free port of the range, not the lowest, and a script that
 talks to 8080 then reaches whatever else listens there. Run `docker compose ps` to see the port, or leave `GATEWAY_PORTS` unset.
 
+### A call answers 503 `server_busy`: "The model list is not available yet"
+
+inference-service has not read the list of registered models since it started, so it cannot say whether a name it does not know exists.
+It ends with the first read that succeeds. While reads fail their pause doubles up to a minute, so it can last about that long after
+model-service is back. If it stays, run `docker compose ps model` and look in the log of `inference` for `model list unavailable`, or
+for `model list refused` (the internal token is not the one model-service has). The alert is [`ModelListStale`](alerts.md#modelliststale).
+
 ### The models overlay starts and inference-service stops on a missing url
 
 `models.yaml` did not exist when you started, and Docker Desktop made an empty folder of that name. Remove the folder, copy
