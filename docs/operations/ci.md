@@ -47,7 +47,7 @@ runs too; in the Actions log they are inside its one step. The step column is th
 | # | Job | Step | What it runs | If it fails |
 |---|---|---|---|---|
 | 1 | every job | checkout | `actions/checkout@v7`, with `persist-credentials: false`, clones `back` with the default token | |
-| 2 | checks, test-a, test-b, test-c, stack | Fetch the modules | asks the GitHub API about every repository in `.gitmodules`, then `git submodule update --init --recursive` | [the token](#the-token-for-the-modules) cannot read a repository |
+| 2 | checks, test-a, test-b, test-c, stack | Fetch the modules | `git submodule update --init --recursive`; only when that fails, asks the GitHub API which repository the token cannot read | [the token](#the-token-for-the-modules) cannot read a repository |
 | 3 | checks | Check the copies agree | `bash docker/check-copies.sh`, `check-copies-guards.sh`, `check-mcp.sh`, `check-mcp-guards.sh`, `pick-modules-test.sh` | a copy of the internal-secret guard or a shared spelling drifted, the tools of mcp-service and the gateway's routes disagree, or a rule that picks the jobs of `check` broke |
 | 4 | checks | Check the docs agree with the code | `bash docker/check-docs.sh`, then `bash docker/check-docs-guards.sh` | a number, a name or a link on a page no longer matches the code: [the docs check](#the-docs-check) |
 | 5 | checks | Check the rules, their tests and the dashboards | `bash docker/check-prometheus.sh`, then `bash docker/check-dashboards.sh` | an alert rule, its test or a dashboard is wrong |
@@ -74,25 +74,22 @@ repositories, and `GITHUB_TOKEN`, the token Actions issues, is scoped to the rep
 read a sibling. `CARMONAI_TOKEN` is a fine-grained token with `Contents: read-only` on the module repositories and on
 `bench`, and not on `back`. CI does not build or run `bench`, but `git submodule update` visits it like the others.
 
-Step 2 does the access check before it clones. It walks every `url` in `.gitmodules`, asks the API for each repository, prints
-the status code, and stops with `CARMONAI_TOKEN cannot read <repository> (HTTP <code>)` for the first one that does not
-answer 200:
-
-```bash
-for repo in $(git config -f .gitmodules --get-regexp '\.url$' | sed -E 's#.*github\.com/(.*)\.git$#\1#'); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$repo")
-  echo "$repo: $code"
-  [ "$code" = 200 ] || { echo "::error::CARMONAI_TOKEN cannot read $repo (HTTP $code)"; exit 1; }
-done
-```
-
-A module added to `back` but not to the token's list fails here, in about a second, instead of minutes later inside a Maven
-error that says nothing about permissions. Adding a repository to the token's list is done in the token's settings on GitHub,
-not in this repository ([Add a service](add-a-service.md#1-the-two-repositories) says when a new module needs this). The clone then rewrites the URL globally,
+Step 2 clones first, and a clone asks the GitHub API nothing. That matters because the token belongs to one account, and
+the hourly API limit of that account is shared by every job of every run and by everything else the account does. The clone
+rewrites the URL globally,
 `git config --global url."https://x-access-token:${TOKEN}@github.com/carmonaai/".insteadOf "https://github.com/carmonaai/"`,
-runs `git submodule update --init --recursive`, and removes the rewrite with `git config --global --remove-section` on the same key.
-A global setting is used because `git -c` settings may not reach the submodule child processes; removing it at once keeps
-the token out of any later `git config --list`.
+and runs `git submodule update --init --recursive`. A global setting is used because `git -c` settings may not reach the
+submodule child processes. An `EXIT` trap removes the rewrite with `git config --global --remove-section` on the same key,
+also after a failed clone, which keeps the token out of any later `git config --list`.
+
+Only when the clone fails does the step walk every `url` in `.gitmodules`, ask the API for each repository, print the status
+code, and stop with `CARMONAI_TOKEN cannot read <repository> (HTTP <code>)` for the first one that does not answer 200. A 403
+or 429 whose answer names a rate limit is reported as the API limit of the account being used up, because the token is not
+broken then.
+
+A module added to `back` but not to the token's list fails here, at the clone, instead of minutes later inside a Maven
+error that says nothing about permissions. Adding a repository to the token's list is done in the token's settings on GitHub,
+not in this repository ([Add a service](add-a-service.md#1-the-two-repositories) says when a new module needs this).
 
 ### The copies check
 
