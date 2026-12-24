@@ -39,7 +39,9 @@ costs seconds. A slice that fails by chance is run again alone with `gh run reru
 The checks have a job of their own so that a drift is reported in about two minutes and not at the end of the Maven run. The job `stack`
 sets `COMPOSE_FILE: compose.yaml:compose.minio.yaml`, so every compose command in it uses both files.
 
-There are 17 steps. The first column is the number this page and [Scripts](scripts.md#scripts) call a step by, and the second is the job it is in; the
+The table has 17 steps. Two more run only when the Maven cache has no exact match, and have no number: a second restore in the test jobs and `stack`, and a
+`mvn -B package -DskipTests` at the end of `test-c` ([the cache](#the-check-workflow)). The first column is the number this page and
+[Scripts](scripts.md#scripts) call a step by, and the second is the job it is in; the
 checkout, the fetch of the modules, Java and the Maven build are in more than one job. The fetch is a local action, `.github/actions/fetch-modules`, so the
 five jobs that need the modules run the same code. Steps 8 to 16 are another local action, `.github/actions/stack`, which the [`check` workflow](#the-check-workflow)
 runs too; in the Actions log they are inside its one step. The step column is the step's name in the workflow or in its action.
@@ -84,8 +86,9 @@ also after a failed clone, which keeps the token out of any later `git config --
 
 Only when the clone fails does the step walk every `url` in `.gitmodules`, ask the API for each repository, print the status
 code, and stop with `CARMONAI_TOKEN cannot read <repository> (HTTP <code>)` for the first one that does not answer 200. A 403
-or 429 whose answer names a rate limit is reported as the API limit of the account being used up, because the token is not
-broken then.
+or 429 whose answer names a rate limit is reported so: the clone failed and the API limit of the account is used up, so the
+token's access could not be checked: run the job again later. When every repository answers 200 the step says
+`the clone of the modules failed, yet the token can read every repository in .gitmodules`, and git's message above it names the cause.
 
 A module added to `back` but not to the token's list fails here, at the clone, instead of minutes later inside a Maven
 error that says nothing about permissions. Adding a repository to the token's list is done in the token's settings on GitHub,

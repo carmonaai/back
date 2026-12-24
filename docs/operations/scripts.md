@@ -165,8 +165,8 @@ The gateway is the only published port. Everything else is on the internal compo
 | `minio` | 9000 | no; its console is not exposed |
 
 [Run it on your machine](../start/run-locally.md#8-open-grafana-prometheus-and-mailpit) shows how to open the three tools from a
-browser. `CONSOLE_URL` and `CONSOLE_ORIGINS` point at `http://localhost:3000`, where a console would run; there is none yet, so
-that port is free.
+browser. `CONSOLE_URL` and `CONSOLE_ORIGINS` point at `http://localhost:3000`, where the console would run: it is a website in a
+private repository of its own, which this stack does not start, so that port is free.
 
 ## Volumes
 

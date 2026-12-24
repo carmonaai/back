@@ -11,8 +11,8 @@ Each step ends on a check you can run. Commands run from the root of the superpr
 
 1. Create `<name>` and `<name>-service` in the GitHub organization and add them as submodules at `api/<name>` and
    `api/<name>-service` (the URLs in `.gitmodules` have the form `https://github.com/carmonaai/<name>.git`).
-2. Let the CI token read both. CI loops over every URL in `.gitmodules` and stops naming the first repository the
-   token cannot read, so the list is not edited in the repository. The change is on the token's own settings, and it
+2. Let the CI token read both. When the clone fails, CI loops over every URL in `.gitmodules` and stops naming the first
+   repository the token cannot read, so the list is not edited in the repository. The change is on the token's own settings, and it
    needs read access to Contents ([the token for the modules](ci.md#the-token-for-the-modules)).
 3. Add both modules to the root `pom.xml`. The file builds in dependency order, so the library goes before its
    service, and a service goes after every library it calls (`deployment-service` is listed after `model` and
