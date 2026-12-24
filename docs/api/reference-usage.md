@@ -244,7 +244,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 409 | `deployment_managed` | the platform runs the engine of this deployment, so no engine can be connected to it |
 | 409 | `deployment_not_managed` | this deployment was made by the operator, so this can be done only by the operator |
 | 409 | `deployment_ended` | the deployment has ended for good |
-| 409 | `price_changed` | the machine costs more per hour than the price that was sent, nothing was rented (the body also has `pricePerHourMicroUsd`, what it costs now) |
+| 409 | `price_changed` | the machine costs more per hour than the price that was sent, nothing was rented |
 | 422 | `offer_unknown` | no machine is offered under this id |
 | 422 | `idempotency_conflict` | this idempotency key was used with another request |
 | 422 | `model_not_found` | the model repository was not found or is private |
@@ -255,7 +255,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `context_too_large` | the context is larger than the model supports |
 | 422 | `model_does_not_fit` | the model does not fit the machine at this context |
 | 422 | `gpu_count_not_splittable` | the model cannot be split over this number of GPUs |
-| 422 | `model_not_runnable` | the model is not one the engine can run, for example a format made for another runtime, a draft model, a task that is not chat, or a model that reads images and has no chat template |
+| 422 | `model_not_runnable` | the model is not one the engine can run, for example a format made for another runtime or a draft model |
 | 422 | `model_architecture_unsupported` | the architecture of the model is not supported by the engine versions the platform runs |
 | 422 | `model_access_denied` | the model needs access that the token does not give |
 | 422 | `preset_unknown` | the preset does not exist |
@@ -266,6 +266,8 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 503 | `model_facts_unavailable` | the model information could not be read now, try again later |
 | 503 | `billing_unavailable` | the balance could not be read |
 | 503 | `provider_unavailable` | the provider did not confirm the new end, try again later |
+
+The body of `price_changed` also has `pricePerHourMicroUsd`, what the machine costs now. `model_not_runnable` is also the answer for a task that is not chat and for a model that reads images and has no chat template.
 
 ### Reasons
 

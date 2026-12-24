@@ -7,7 +7,7 @@ This page is for the person who runs the stack and wants it to rent GPU machines
 In the order they are trusted:
 
 1. **The budget of the key itself**, which you set at the provider and no program here can raise (next section).
-2. **A deletion asked of the provider**: the provider is told to delete the machine by itself at the time limit plus the grace (15 minutes by default), and [more time](#more-time) moves that planned removal later. The rent also names an outer end in whole hours, which the provider drops once the removal is planned: there is no second end behind it. The record of each run keeps both times.
+2. **A deletion asked of the provider**: the provider is told to delete the machine by itself at the time limit plus the grace (15 minutes by default), and [more time](#more-time) moves that planned removal later. The rent also names an outer end in whole hours, which the provider drops only when the removal is planned before the pod starts (the rent step asks for it at once, and this has never been seen to fail): there is no second end behind it. The record of each run keeps both times.
 3. **The platform's own total**, in millionths of a US dollar, written before the provider is called (below).
 4. **The sweep**, which deletes a pod of this installation that nothing owns ([below](#the-sweep)).
 

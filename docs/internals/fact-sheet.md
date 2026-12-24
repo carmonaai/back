@@ -243,7 +243,7 @@ once (`Price.java` 15).
 ## Honest gaps
 
 `GET /v1/embeddings` does not exist (no such route in any service). There is no payment rail (credit comes from
-a staff grant) and no customer console. Password reset is throttled per account (3 unspent links an hour), not
+a staff grant). The customer console is a website in a private repository of its own. Password reset is throttled per account (3 unspent links an hour), not
 per email address. **The flood brake is Valkey-backed** (one Lua token bucket, shared by replicas) and answers an
 OpenAI-shaped 429 with `retry-after` and `retry-after-ms`; only its fail-open path keeps an in-memory bucket, for
 the case where Valkey itself is unreachable. **Observability exists**: `docker/prometheus/rules.yml` holds the

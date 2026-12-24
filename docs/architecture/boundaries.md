@@ -50,7 +50,7 @@ at a stub instead of a container.
 
 Apart from that one library-to-library edge, every library's dependency list is the same two entries:
 `spring-cloud-starter-openfeign` and `lombok` (and, for tests only, `spring-boot-starter-test` in `billing`,
-`deployment` and `model`).
+`deployment` and `model`, and `jackson-databind` in `deployment`).
 A library that needed a database driver would be a sign that a service had leaked into it.
 
 ## What an aggregate is here
