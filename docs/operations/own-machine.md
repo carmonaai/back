@@ -179,13 +179,13 @@ It frees the hold of a deployment that has already landed in `stopped`, `failed`
 
 ## The agent's routes
 
-The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every route needs the header `Authorization: Bearer <agent key>`; without it, or with another key, the answer is 401 with no body. An engine id is the whole rest of the path and is 1 to 63 characters of `a-z`, `0-9` and `-`; any other path under `/v1/engine/` is 400 `invalid_request`. A Docker error is 503 `docker_unavailable`, with the daemon's own text in the agent's log (keys replaced) and never in the answer. The backend reads at most 2 MiB of an answer of an agent, of your own machine or a rented one: a larger answer is read as an agent that is unreachable.
+The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every route needs the header `Authorization: Bearer <agent key>`; without it, or with another key, the answer is 401 with no body. An engine id is the whole rest of the path and is 1 to 63 characters of `a-z`, `0-9` and `-`; any other path under `/v1/engine/` is 400 `invalid_request`. A Docker error is 503 `docker_unavailable`, with the daemon's own text in the agent's log (keys replaced) and never in the answer. One answer does carry that text: when the pull, the create or the start of an engine fails, the engine is `FAILED` and `GET /v1/engine/{id}` gives what was said in `log`, one line for each part between `: ` or line breaks, with the keys and anything shaped like a Hugging Face token replaced by `***`. Of a long text the agent keeps the end, 1000 bytes, where the cause is. The backend reads at most 2 MiB of an answer of an agent, of your own machine or a rented one: a larger answer is read as an agent that is unreachable.
 
 | Route | Answers |
 |---|---|
 | `GET /v1/status` | 200 with the allowed images and the engine, if any, with its phase |
 | `PUT /v1/engine/{id}` | 202 for a new engine, 200 for the same request again; 409 `machine_busy` or `engine_conflict`; 400 or 422 for a body that is not on the allow list |
-| `GET /v1/engine/{id}` | 200 with the phase, the exit code, the error code, the last 200 log lines and [`pull`](#the-image-pull); 404 `unknown_engine` |
+| `GET /v1/engine/{id}` | 200 with the phase, the exit code, the error code, the last 200 log lines (of an engine that could not be pulled, created or started: what was said) and [`pull`](#the-image-pull); 404 `unknown_engine` |
 | `DELETE /v1/engine/{id}` | 202 while it stops, 200 when there is nothing to stop; it also cancels a download of the same id |
 | `PUT /v1/download/{id}` | 202 for a new download, 200 for the same request again; 409 `machine_busy` or `download_conflict`; 400 or 422 for a body that is not allowed |
 | `GET /v1/download/{id}` | 200 with the phase and the counters; 404 `unknown_download` |

@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -47,13 +49,31 @@ func newDocker(socket, bind, volume string) *dockerClient {
 	return &dockerClient{http: &http.Client{Transport: &http.Transport{DialContext: dial, DisableKeepAlives: true}}, bind: bind, volume: volume}
 }
 
-// apiError is an answer of 400 or more. The daemon's text is for the log only: the agent never sends it to a caller.
+// apiError is an answer of 400 or more. The daemon's text goes to the agent's log and, for a pull, create or start that failed, into the log of the
+// FAILED engine that GET /v1/engine/{id} answers to the authenticated service (run, agent.go), both times with the secrets taken out (redact). No other
+// answer holds it.
 type apiError struct {
 	status int
 	msg    string
 }
 
 func (e *apiError) Error() string { return fmt.Sprintf("docker: %d %s", e.status, e.msg) }
+
+// maxText is the most of one error text that the agent keeps, in bytes.
+const maxText = 1000
+
+// endOf keeps the end of s, at most maxText bytes with the "..." that says something is left out, and cuts no character in two. The end, because the
+// runtime puts its own words first and the cause last. Only for a text the secrets are out of already: a cut could leave a part of one.
+func endOf(s string) string {
+	if len(s) <= maxText {
+		return s
+	}
+	i := len(s) - maxText + len("...")
+	for i < len(s) && !utf8.RuneStart(s[i]) {
+		i++
+	}
+	return "..." + s[i:]
+}
 
 // absent is true for a 404: the thing the call is about is not there.
 func absent(err error) bool {
@@ -86,8 +106,8 @@ func (d *dockerClient) do(ctx context.Context, method, path string, q url.Values
 	if resp.StatusCode >= 400 {
 		defer resp.Body.Close()
 		var m struct{ Message string }
-		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&m)
-		return nil, &apiError{resp.StatusCode, m.Message[:min(len(m.Message), 200)]}
+		json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&m)
+		return nil, &apiError{resp.StatusCode, m.Message}
 	}
 	return resp, nil // 304 (already started, already stopped) is an answer too
 }
@@ -182,7 +202,7 @@ func (d *dockerClient) EnsureImage(ctx context.Context, image string, report fun
 			return err
 		}
 		if m.Error != "" || m.ErrorDetail.Message != "" {
-			return errors.New("docker: pull failed: " + m.ErrorDetail.Message + m.Error)
+			return errors.New("docker: pull failed: " + cmp.Or(m.ErrorDetail.Message, m.Error)) // Docker says the same text in both
 		}
 		// The containerd store says a layer's line again every 100 ms while nothing moves: a repeat is no movement and is not reported.
 		now := [3]any{m.Status, m.ProgressDetail.Current, m.ProgressDetail.Total}
