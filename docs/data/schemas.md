@@ -231,6 +231,8 @@ refuses with no `deleted_at`). The same file adds `price_per_hour_micro_usd` to 
 with no organization in it, and a newer measurement takes its place. The figure is of a download that finished or, for a machine given back as too slow, of what had arrived over the time until then. A row older than 30 days is not shown. The same file adds `measured_bytes_per_second` to
 `deployment`, set only on a run given back as too slow.
 
+`V2026.12.24.002__first_miss_at.sql` adds the nullable `first_miss_at` to `loaded_model`: when the watch first missed the engine's health since its last good read. The meter bills nothing past it, a good read clears it, and a line that ends while it is set ends there ([Money](money.md)).
+
 ## accounts: what outlives an account
 
 `terms_acceptance` (`V2026.10.14.001`) is the evidence that a holder accepted the terms or the privacy notice: the

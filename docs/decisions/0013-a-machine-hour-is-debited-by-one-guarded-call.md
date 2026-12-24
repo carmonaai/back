@@ -29,7 +29,7 @@ Chosen: the meter of deployment-service debits the ledger itself, one slice at a
 ### Consequences
 
 - **No floor, and a wide bound.** A deployment ends below zero by up to one slice, one pass and the stop's latency, plus billing's token-pull lag, plus a whole outage, and nothing bounds the deployments of one organization together. [Money](../data/money.md#no-floor-under-the-balance) states the bound whole.
-- **A dead engine is billed until the watch gives up**, five to six minutes, because the line closes only when the deployment leaves `serving`.
+- **A dead engine is billed until the watch gives up**, five to six minutes, because the line closes only when the deployment leaves `serving`. No longer so since 2026-12-24: the line keeps the watch's first miss and ends there ([Money](../data/money.md#a-machine-hour-is-a-second-chain)).
 - **The post and the move are two writes.** The key and the compare-and-set make a crash between them, and two workers, harmless.
 - **A line that billing refuses waits for an operator.** The entry is a `usage` entry in the same ledger, so the reconciliation covers it, and a standing check compares each line with its ledger rows. The way out is on [Money](../data/money.md#a-machine-hour-line-that-will-not-advance).
 - The meter has metrics and no alert rule yet.

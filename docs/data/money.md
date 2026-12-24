@@ -250,8 +250,12 @@ unmetered line.
   negative, with the reference `deployment:<deployment id>`; then one compare-and-set moves `billed_until`. After a crash
   between the two, the next pass rebuilds the same slice and key and billing writes nothing. Two workers make one row
   and one move; the loser counts `lost_race`.
-- **The close.** The line closes at `now` on every exit from `serving`, never below `billed_until`. A dead engine is
-  billed until the watch gives up: ten misses 30 seconds apart, about 5 to 6 minutes.
+- **The first miss.** When the watch misses the engine's health, the line keeps that moment in `first_miss_at` and the
+  meter bills nothing past it. A good read clears it, and the held time is billed then.
+- **The close.** The line closes on every exit from `serving`, never below `billed_until`: at the first miss if no good
+  read followed it, else at `now`. So a dead engine is not billed while the watch makes up its mind (ten misses 30
+  seconds apart, about 5 to 6 minutes). A rented machine is not debited in reais at all, and its cost in US dollars,
+  what the provider charges, does not stop when its engine dies: it runs until the delete of its pod is answered.
 - **A price of 0.** The line moves with an amount of 0 and billing is not called: no ledger row, balance row or flag,
   and the line is never refused or stopped for credit.
 - **When it fails.** Billing not reached (any status but 400 or 422): the pass stops with one WARN
