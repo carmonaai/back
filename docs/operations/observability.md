@@ -168,7 +168,7 @@ Math.abs(usage - engine) <= Math.max(engine / 200, slack)
 ```
 
 `engine / 200` is 0.5 %. `slack` is the most tokens that were in flight during the window: the high-water mark of the sum of
-the lease weights (input estimate plus `max_tokens`), sampled at every scrape. A request cut by an edge of the window is
+the lease weights (input estimate plus `max_tokens`, at most the context window), sampled at every scrape. A request cut by an edge of the window is
 counted by the engine and not yet, or no longer, by usage, by at most its weight. When Valkey could not give more than twelve of
 the window's samples, nothing is known and the slack becomes the theoretical bound, (slots + queue places) × context window.
 Without the second term the check would warn on every window boundary.
