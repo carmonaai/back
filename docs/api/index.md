@@ -177,7 +177,7 @@ engine is called; nothing was generated.
 | 400 | `invalid_messages` | `messages` is missing, not an array, or empty |
 | 400 | `unsupported_content` | A message part that is not text (an image, audio or file) |
 | 400 | `unsupported_n` | `n` is present and not 1 |
-| 400 | `unsupported_parameter` | `response_format` other than text, `logprobs`, `top_logprobs`, `logit_bias`, or a bad `chat_template_kwargs` or thinking switch (see [the request fields](reference.md#request-fields)) |
+| 400 | `unsupported_parameter` | A bad `response_format`, or JSON output on a model that does not offer it; `logprobs`, `top_logprobs`, `logit_bias`, or a bad `chat_template_kwargs` or thinking switch (see [the request fields](reference.md#request-fields)) |
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
 | 400 | `invalid_reasoning_effort` | A level the model does not list (the word `none` is never one: it is the thinking switch) |
 | 400 | `invalid_max_tokens` | Not an integer from 1 to the model's output cap |
@@ -193,7 +193,7 @@ engine is called; nothing was generated.
 | 503 | `server_busy` | The service is holding too many request bodies; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 
-When the engine itself refuses a request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and
+When the engine itself refuses a request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and
 the Files and Batch API list their own codes in the reference.
 
 ## Rate limits

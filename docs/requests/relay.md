@@ -119,7 +119,8 @@ whole non-streamed answer.</figcaption>
 
 1. **inference-service rebuilds the request.** Nothing the client sent is forwarded: `model`, `n = 1`,
    `stream_options` and, in most cases, `max_tokens` are set here, `priority` comes from the tier and `cache_salt` from the
-   organization (both for a vLLM engine only), and only ten allowlisted fields survive from the client's body.
+   organization (both for a vLLM engine only), and only ten allowlisted fields are copied from the client's body; the reasoning settings and, for a vLLM model,
+   `response_format` are written anew from it.
 2. **It goes out through a pool of 64 connections.** The pool is inference-service's own, not the default
    one: a request that cannot get a connection within one second is a 503 rather than a 45-second queue.
 3. **The first byte is the deadline that matters.** Thirty seconds are allowed for the first event from the
@@ -142,7 +143,9 @@ whole non-streamed answer.</figcaption>
     JSON object with no `choices` array, it is the engine's failure: 502 `engine_error`, the lease given back, and an
     `error` event that nobody is billed for. The check is on the parse the tracker already makes, so the answer is not
     read twice. A streamed one has to say something too: a stream that ends with no event, or with `[DONE]`
-    alone, is the same 502 `engine_error`.
+    alone, is the same 502 `engine_error`. One whose first event is an `error` object is answered as an HTTP answer of its
+    code would be (vLLM refuses a schema so): a 4xx is the engine's refusal, with its body, and anything else the same
+    502. It is not retried and not billed.
 
 ## Why it is like this
 
@@ -155,7 +158,8 @@ value is chosen by the client and written by the service: the reasoning level of
 checked against that list and sent as `reasoning_effort` (or under the entry's `chat_template_kwargs` name); for any
 other model a level is ignored and nothing of it is sent. A second value is one boolean, `enable_thinking`, from
 `chat_template_kwargs.enable_thinking` or from `reasoning_effort` `none`: the service writes it itself, and only when
-the model has the switch (otherwise `none` is a 400, not ignored); on a model that lists `none` as a level, `none` is that level and no boolean is written. Nothing else of `chat_template_kwargs` gets through.
+the model has the switch (otherwise `none` is a 400, not ignored); on a model that lists `none` as a level, `none` is that level and no boolean is written. Nothing else of `chat_template_kwargs` gets through. A third, for a vLLM model only, is `response_format`: rebuilt from
+the members vLLM reads, the client's schema among them, and never copied.
 
 **The pool is a decision about failure, not about performance.** Reactor Netty's default provider queues a
 request for a connection for 45 seconds; on a saturated engine that turns a slow answer into a stalled
