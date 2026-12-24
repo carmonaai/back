@@ -164,13 +164,23 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 503 | `engine_unavailable` | no replica may take new work, or the engine could not be reached |
 | 503 | `engine_timeout` | the engine did not answer within the first-event, idle or response timeout |
 | 502 | `engine_error` | the engine answered 5xx, or a 4xx that is not a JSON error, or 401 or 403, or answered 200 with no usable body |
-| 4xx | `engine_rejected` | the engine refused the request with its own 4xx and a JSON error body, passed on as it was |
+| 400 | `context_length_exceeded` | the engine refused the prompt and the answer as over its context window; the message is ours |
+| 4xx | `engine_rejected` | the engine refused the request with any other 4xx and a JSON error body, passed on as it was |
 | 500 | `internal_error` | anything else |
 
 The **`Retry-After`** values are these. A 429 from admission carries `retry-after` in whole seconds, at least 1, and
 `retry-after-ms`. Every 503 carries `Retry-After: 5`, because the error handler sets it on every 503
 (`ApiErrorHandler`). That overwrites the value admission set for `engine_unavailable`, so for that code the exact
 wait is only in `retry-after-ms`. `engine_error` and `engine_rejected` carry none.
+
+**A prompt over the context** is recognised in an engine's 400 by vLLM's `error.param` (`input_tokens` or
+`input_text`) and, for basalt, which has no such field, by how its message begins (`request exceeds the context
+window: `). Only the numbers are taken from the engine's text: the window and the input tokens, each when it told it
+(`ApiError.overContext`).
+
+**A request the engine refused with a 4xx** ran nothing. Its usage event is an `error` one with no input tokens, so
+nothing is billed, and the settlement gives the input estimate back to the organization's input bucket; the request
+itself still counts.
 
 ## Reasoning level
 
