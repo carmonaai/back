@@ -18,6 +18,7 @@ Each run of a deployment that rents a machine has one row in `deployments.rental
 - A run whose pod was deleted counts the price of an hour for the time from the rent to the answered delete.
 - Every other run counts the price from the rent to the latest of three: the time limit plus the grace, the latest end asked of the provider, and now. A pod whose deletion keeps failing goes on costing, so it goes on counting.
 - Each run counts in whole seconds and is rounded up to a millionth of a dollar.
+- The price is the one rented at until the running pod says another, which the service reads before it first reaches the agent. More than a cent an hour lower, the run takes it, and its cost and most shrink from the rent on. More than a cent above what was rented at, the run takes it too, the machine is deleted and the deployment fails `price_changed`: here a machine was rented, and the time to its deletion is counted at the higher price. A pod that says no price changes nothing.
 - A rent goes ahead only if the total, plus the price for the time limit and the grace, is at most `rental.budget-micro-usd`, which is 0 by default. One reservation at a time reads and writes the total.
 
 A database restored from an older copy forgets what was spent, so after a restore only the budget of the provider's key binds.
