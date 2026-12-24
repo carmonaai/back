@@ -190,8 +190,8 @@ rule**, because an owner's own model costing nothing is an invariant: a price ro
   becomes a stream.
 - **One data key, no rotation.** A rotation adds a second key under the next version byte and seals the rows again; do it when an audit
   or a leak asks.
-- **No local copy of the list.** inference-service started with model-service down serves the configured models, and a registered one is
-  a 404 until the first read succeeds.
+- **No local copy of the list.** inference-service started with model-service down serves the configured models, and a name it does not know is
+  a 503 to try again until the first read succeeds ([Registered models](inference-registered-models.md#start-and-a-model-service-that-is-not-there)).
 - **The url check is a typo guard, not egress control.** A public name that later resolves to an internal address is not caught; the
   real control is egress filtering of inference-service, which is not in this repository.
 - **The sweep is one call per owner per pass**; an `organization.closed` event replaces it when that grows.

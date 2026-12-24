@@ -43,11 +43,12 @@ count, because it may have read the list before the model was in it. It is the l
 there is still one read at a time, and the requests that come before it starts share it. For all names together it is brought forward to no
 sooner than 1 s after the end of the read before, so names that do not exist bring at most one read a second. A request waits 2.5 s at most in
 all: the rest of a running read, that second and the read itself. While the reads are failing none is brought forward and such a request gets
-its 404 at once, and a read that fails answers the requests that wait. At most 8 requests wait at a time in one instance, for all names and
-callers together, and the next one gets its 404 at once: names that do not exist can hold no more than that.
+its refusal at once, and a read that fails answers the requests that wait. At most 8 requests wait at a time in one instance, for all names and
+callers together, and the next one gets its refusal at once: names that do not exist can hold no more than that.
 
 So a model that is listed is known at its first chat while the reads work, one takes 0.75 s at most and fewer than 8 requests already wait.
-Otherwise the chat is the 404 and a later one finds the model. The wait is before admission: it holds no slot of an organization or an engine and no
+Otherwise the chat is refused and a later one finds the model. The refusal is the 404, except before the first read
+of the list has succeeded ([Start](#start-and-a-model-service-that-is-not-there)). The wait is before admission: it holds no slot of an organization or an engine and no
 thread, but the request stays open, with its body in memory and its place in the gateway's cap of requests in flight. A model that is known
 never waits, and `GET /v1/models` and `GET /v1/models/{id}` bring no read forward.
 
@@ -85,9 +86,12 @@ the replica-state hash, which has no expiry. A model registered again under the 
 ## Start, and a model-service that is not there
 
 **Start, and a model-service that is not there.** The first read is part of the start, cut at two seconds, after the replica states
-and before the web server takes a connection. With model-service down the service still starts and serves the configured models, a
-registered model is a 404 until the first read succeeds, and the loop brings it in within a refresh. There is no local copy of the
-list, so a restart while model-service is down forgets every registered model until it is back.
+and before the web server takes a connection. With model-service down the service still starts and serves the configured models. Until
+the first read succeeds it cannot tell whether another name is a registered model, so a chat request or a `GET /v1/models/{id}` for
+one is a 503 `server_busy` with `Retry-After: 5`, the same for every caller, and not the 404 that a client does not try again;
+batch-service keeps such a line pending. `GET /v1/models` answers 200 with the configured models alone: they work, and a 503 would
+hide them. The loop goes on reading, its pause doubling up to a minute while the reads fail. There is no local copy of the list, so a
+restart while model-service is down forgets every registered model until it is back.
 
 ## Meters
 
