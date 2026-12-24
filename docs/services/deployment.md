@@ -196,7 +196,7 @@ Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `
 | `loaded_model` | one line for each connect: repository, revision, `connected_at`, `stopped_at` and, for the meter, `price_per_hour_micro_brl`, `slice_ms` and `billed_until` (null with no meter) and `billed_micro_brl` (never null), under five checks named in the migration | `(deployment_id, connected_at DESC)`, and a unique index that allows one open line for each deployment; the meter's columns have no index of their own |
 | `rental_run` | one row for each run of a deployment that rents a machine, written before the provider is called: the machine and pod, the price, the ends asked, and when the pod was deleted and proven gone, with the address and the pin of its agent once that has [proved itself](../operations/rented-machines.md#the-agent-of-a-rented-machine) | `(deployment_id, run)` primary key; `executor_id` and `agent_host` among the rows that are not gone |
 | `deployment_event` | one row for each move and note: `seq`, `happened_at`, `run`, `state`, `code`, `detail` | `(deployment_id, seq)` |
-| `machine_speed` | one row for each rented machine: how fast it last downloaded a model, when, and whether it was [given back for it](../operations/rented-machines.md#the-limits-of-a-run) | `offer_id` primary key |
+| `machine_speed` | one row for each rented machine: how fast its last model download went (one that finished, or what had arrived when the machine was [given back as too slow](../operations/rented-machines.md#the-limits-of-a-run)), when, and whether it was given back for it | `offer_id` primary key |
 
 | Setting | Default | Meaning |
 |---|---|---|
