@@ -14,6 +14,9 @@ A rented run for which [no rent call was ever sent](operations/rented-machines.m
 ## 2026-12-23, the engine can use the GPU of a rented machine
 
 Inside a rented machine no container with a GPU started, because the kernel refused the device rules of the NVIDIA toolkit there. The `agent-rental` image now [sets `no-cgroups = true`](operations/own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet) for the toolkit, and [its build](operations/ci.md#the-agent-rental-image-workflow) fails without that line. An image published before this has to be published again, and `rental.agent-image` set to the new digest.
+## 2026-12-23, a request could be left without an answer
+
+On a connection kept open for several requests, a request to the API could now and then get no answer at all, and wait until the caller gave up. The fault was in the HTTP server library of gateway-service and inference-service, which now run its fixed version. This closes row 98 of [Known gaps](reference/gaps.md).
 
 ## 2026-12-23, the money of a rented deployment is its whole cost and a true ceiling
 
