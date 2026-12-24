@@ -6,7 +6,7 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 
 ## 2026-12-24, a launch can say the most it pays per hour
 
-A launch and a resume of a rented machine take an optional [`maxPricePerHourMicroUsd`](api/reference-usage.md#post-organizationsorgdeploymentslaunch). A machine that costs more an hour by then is refused with 409 `price_changed` and its price, before anything is written. Row 80 of [Known gaps](reference/gaps.md#4-closed-rows) is closed.
+A launch and a resume of a rented machine take an optional [`maxPricePerHourMicroUsd`](api/reference-usage.md#post-organizationsorgdeploymentslaunch). A machine that costs more an hour by then is refused with 409 `price_changed` and its price, before anything is written. The ceiling also holds at the rent and on the running machine, where a price above it fails the run `price_changed`. Row 80 of [Known gaps](reference/gaps.md#4-closed-rows) is closed.
 
 ## 2026-12-23, a branch is tested with the whole stack when that matters
 
