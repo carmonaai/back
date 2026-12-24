@@ -22,7 +22,7 @@ import (
 )
 
 type config struct {
-	listen, key, bind, volume, socket, cacheDir, engineTLS string
+	listen, key, bind, volume, socket, cacheDir, engineTLS, door string
 	entries                                                []string
 	tls, pullAtStart                                       bool
 }
@@ -150,6 +150,13 @@ func main() {
 		}
 		return
 	}
+	if err := runPlain(ctx, c, a, l); err != nil {
+		l.Fatal(err)
+	}
+}
+
+// runPlain serves the API over plain http until ctx ends.
+func runPlain(ctx context.Context, c config, a *Agent, l *log.Logger) error {
 	srv := &http.Server{
 		Addr:              c.listen,
 		Handler:           a,
@@ -166,7 +173,8 @@ func main() {
 	}()
 	l.Printf("listening on %s", c.listen)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		l.Fatal(err)
+		return err
 	}
 	<-done
+	return nil
 }
