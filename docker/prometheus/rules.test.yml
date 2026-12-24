@@ -1989,6 +1989,34 @@ tests:
               description: *deployment-failed-text
       - {eval_time: 31m, alertname: DeploymentFailed, exp_alerts: []}
 
+  # A failed scrape marks the series stale (deployment:8081 misses one, other:8081 six minutes of them): 10 minutes later `x offset 10m` finds nothing although nothing failed.
+  - name: DeploymentFailed stays quiet ten minutes after failed scrapes, with the counter unchanged
+    interval: 15s
+    input_series:
+      - {series: 'up{job="deployment", instance="deployment:8081"}', values: '1x39 0 1x120'}
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_failed"}', values: '3x39 stale 3x120'}
+      - {series: 'up{job="deployment", instance="other:8081"}', values: '1x39 0x23 1x96'}
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="other:8081", reason="engine_lost"}', values: '3x39 stale _x23 3x96'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: DeploymentFailed, exp_alerts: []}
+      - {eval_time: 21m, alertname: DeploymentFailed, exp_alerts: []}
+      - {eval_time: 25m, alertname: DeploymentFailed, exp_alerts: []}
+
+  # The other side: deployment-service restarts (one failed scrape), answers again without the series, and the new process's first failure creates it at 1, the old value.
+  - name: DeploymentFailed fires on the first failure after a restart, of a reason the old process had counted once
+    interval: 15s
+    input_series:
+      - {series: 'up{job="deployment", instance="deployment:8081"}', values: '1x39 0 1x100'}
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_failed"}', values: '1x39 stale _x7 1x80'}
+    alert_rule_test:
+      - eval_time: 21m
+        alertname: DeploymentFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, reason: engine_failed}
+            exp_annotations:
+              summary: "a launched deployment failed (engine_failed) in the last 10m"
+              description: *deployment-failed-text
+
   # The meter passes every 30 s and a pass that cannot post a slice tries the same one again, so a failure that lasts moves the counter at every pass.
   - name: MeterFailing fires after 5m of failed passes and resolves when they stop
     interval: 30s

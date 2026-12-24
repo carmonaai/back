@@ -323,12 +323,17 @@ groups:
 
       # A launched deployment that failed (DeploymentPipeline counts it once, on the move to stopping). No `for`: a launch fails once. The counter series of a
       # reason is created by that first failure, not at start, so increase() alone reads nothing on the first one after a start of deployment-service: the
-      # second branch is a series that was not there 10 minutes ago. Both branches resolve after 10 minutes.
+      # second branch is a series with no value 10 minutes ago. A failed scrape leaves no value either, so the branch skips a target whose scrape failed then
+      # (`up == 0`). Both branches resolve after 10 minutes.
+      # ponytail: a Prometheus that was itself down for over 5m wrote no `up` for that time, so 10 minutes later every series there is reads as new.
       - alert: DeploymentFailed
         expr: |
           sum by (reason) (increase(carmona_deployment_pipeline_failures_total[10m])) > 0
             or
-          sum by (reason) (carmona_deployment_pipeline_failures_total unless carmona_deployment_pipeline_failures_total offset 10m) > 0
+          sum by (reason) (
+            carmona_deployment_pipeline_failures_total unless carmona_deployment_pipeline_failures_total offset 10m
+              unless on (job, instance) up offset 10m == 0
+          ) > 0
         labels: {severity: warning}
         annotations:
           summary: "a launched deployment failed ({{ $labels.reason }}) in the last 10m"
