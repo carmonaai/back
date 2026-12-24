@@ -10,6 +10,10 @@
 #           A broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it.
 #   agent   the machine agent's Go tests (no module, no Maven)
 #
+# The Maven cache: only test-c saves it, the other jobs read it. A job that ran no test lacks what surefire downloads to run one, and
+# then every test job downloads that at the same moment, which the registry answers with 429. A key that main has not built yet starts
+# from main's newest cache, so that the jobs download only what is new.
+#
 # The documentation site is excluded: it has its own workflow (docs.yaml), and a prose-only change should
 # not spend seven minutes of Testcontainers to prove that no Java changed.
 name: ci
@@ -29,6 +33,13 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # The files that name the Maven cache, the same list as check.yaml. This file is one of them: a saved cache never changes, so
+  # whoever changes what fills it gets a new one.
+  MAVEN_CACHE_KEY_FILES: |
+    **/pom.xml
+    .github/workflows/ci.yaml
 
 jobs:
   # The checks that read files and run one pinned container: no Maven, no stack, no .env. The modules are needed (the copies, the Java
@@ -91,10 +102,20 @@ jobs:
           token: ${{ secrets.CARMONAI_TOKEN }}
 
       - uses: actions/setup-java@v6
+        id: java
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
+          cache-read-only: true
+
+      - uses: actions/cache/restore@v6
+        if: steps.java.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-
+          restore-keys: setup-java-Linux-x64-maven-
 
       - name: Build and test inference-service
         run: mvn -B verify -pl api/inference-service
@@ -112,10 +133,20 @@ jobs:
           token: ${{ secrets.CARMONAI_TOKEN }}
 
       - uses: actions/setup-java@v6
+        id: java
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
+          cache-read-only: true
+
+      - uses: actions/cache/restore@v6
+        if: steps.java.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-
+          restore-keys: setup-java-Linux-x64-maven-
 
       - name: Build and test gateway-service and deployment-service
         run: mvn -B verify -pl api/gateway-service,api/deployment-service -am
@@ -133,13 +164,27 @@ jobs:
           token: ${{ secrets.CARMONAI_TOKEN }}
 
       - uses: actions/setup-java@v6
+        id: java
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
+
+      - uses: actions/cache/restore@v6
+        if: steps.java.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-
+          restore-keys: setup-java-Linux-x64-maven-
 
       - name: Build and test the other modules
         run: mvn -B verify -pl '!api/inference-service,!api/gateway-service,!api/deployment-service'
+
+      # This job saves the cache, so before a new one it resolves what the other slices need too (test dependencies included).
+      # ponytail: a new cache starts from the last one, so old versions stay in it; delete main's caches if it grows too big.
+      - if: steps.java.outputs.cache-hit != 'true'
+        run: mvn -B package -DskipTests
 
   # The jars the images package, the simulated engine, the stack and smoke.sh. It needs the jars and not the test results (the test jobs
   # run them), so it does not wait for them.
@@ -163,10 +208,20 @@ jobs:
           token: ${{ secrets.CARMONAI_TOKEN }}
 
       - uses: actions/setup-java@v6
+        id: java
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
+          cache-read-only: true
+
+      - uses: actions/cache/restore@v6
+        if: steps.java.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-
+          restore-keys: setup-java-Linux-x64-maven-
 
       # From the jars to the stopped stack. The steps are a local action because the job `stack` of check.yaml runs the same.
       - uses: ./.github/actions/stack

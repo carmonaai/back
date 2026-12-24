@@ -15,6 +15,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # the same list as ci.yaml: under another one the cache that main saved is not hit
+  MAVEN_CACHE_KEY_FILES: |
+    **/pom.xml
+    .github/workflows/ci.yaml
+
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
@@ -69,8 +75,10 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
+          cache-read-only: true   # only test-c of ci.yaml saves: it ran tests and holds what all jobs need
 
-      # setup-java restores only the exact key. A key that main has not built yet (a changed pom.xml) would have every job of this run download
+      # setup-java restores only the exact key. A key that main has not built yet (a changed pom.xml or ci.yaml) would have every job of this run download
       # everything at once, which the registry answers with 429: take main's newest Maven cache then, and fetch only what is new.
       - uses: actions/cache/restore@v6
         if: steps.java.outputs.cache-hit != 'true'
@@ -138,8 +146,10 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
+          cache-read-only: true   # only test-c of ci.yaml saves: it ran tests and holds what all jobs need
 
-      # setup-java restores only the exact key. A key that main has not built yet (a changed pom.xml) would have every job of this run download
+      # setup-java restores only the exact key. A key that main has not built yet (a changed pom.xml or ci.yaml) would have every job of this run download
       # everything at once, which the registry answers with 429: take main's newest Maven cache then, and fetch only what is new.
       - uses: actions/cache/restore@v6
         if: steps.java.outputs.cache-hit != 'true'
