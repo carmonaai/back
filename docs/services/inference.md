@@ -188,11 +188,12 @@ wait is only in `retry-after-ms`. `engine_error` and `engine_rejected` carry non
 
 **A prompt over the context** is recognised in an engine's 400 by vLLM's `error.param` (`input_tokens` or
 `input_text`), by llama.cpp's `error.type` (`exceed_context_size_error`) and, for basalt, which has no such mark, by
-how its message begins (`request exceeds the context window: `). Only numbers are taken from the engine's answer: the
-window and the input tokens, each when it told it, from llama.cpp's fields `n_ctx` and `n_prompt_tokens` and from the
-text of the other two (`ApiError.overContext`). vLLM refuses only a prompt that is too long by itself (an answer that does
-not fit beside it is cut), so its message says to shorten the messages; for the other two it also says to lower
-`max_tokens`.
+how its message begins (`request exceeds the context window: `). A prompt that leaves vLLM no room for one token is
+recognised by how its message begins too (`max_tokens must be at least 1, got 0.`). Only numbers are taken from the
+engine's answer: the window and the input tokens, each when it told it, from llama.cpp's fields `n_ctx` and
+`n_prompt_tokens` and from the text of the others (`ApiError.overContext`). vLLM refuses only over the prompt itself (one
+over the window, or one that leaves no room for one token; beside a shorter prompt, an answer that does not fit is cut),
+so its message says to shorten the messages; for the other two it also says to lower `max_tokens`.
 
 **A request the engine refused with a 4xx** ran nothing. Its usage event is an `error` one with no input tokens, so
 nothing is billed, and the settlement gives the input estimate back to the organization's input bucket; the request
