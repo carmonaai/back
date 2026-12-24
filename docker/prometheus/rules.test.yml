@@ -2153,3 +2153,118 @@ tests:
                 that start with "meter:" (a line skipped for another error is only logged). The time stays on its lines and is debited
                 when the meter gets through.
       - {eval_time: 31m, alertname: MeterLagHigh, exp_alerts: []}
+
+  # The sweep of the provider account passes every minute. A pod it had to delete ran with no deployment to bill, so one is enough; the counter is there at 0
+  # from the start of deployment-service, and a delete before the first scrape of a new process shows only in the young process.
+  - name: RentalStrayDeleted fires on the first stray pod in an old process and resolves after ten minutes
+    interval: 15s
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="pod_deleted"}', values: '0x20 1x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x101'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: RentalStrayDeleted, exp_alerts: []}
+      - eval_time: 6m
+        alertname: RentalStrayDeleted
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "a rented machine that no deployment owned was deleted in the last 10m"
+              description: &stray-text >-
+                deployment-service's sweep of the provider account found a pod with this platform's name that no deployment owned, and deleted it. It
+                ran, at the provider's price, with nothing to bill it to. The log line starts with "rental sweep: deleted the pod" and names the
+                deployment and the run it was made for. Find why that run did not delete its own machine, and that no second installation uses the
+                same provider key.
+      - {eval_time: 16m, alertname: RentalStrayDeleted, exp_alerts: []}
+
+  - name: RentalStrayDeleted fires on a pod deleted before the first scrape of a new process
+    interval: 15s
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="pod_deleted"}', values: '1x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '0x80'}
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: RentalStrayDeleted
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "a rented machine that no deployment owned was deleted in the last 10m"
+              description: *stray-text
+      - {eval_time: 11m, alertname: RentalStrayDeleted, exp_alerts: []}
+
+  - name: RentalStrayDeleted stays quiet after a restart with old strays and no new one
+    interval: 15s
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="pod_deleted"}', values: '2x40 0x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x40 610x80'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: RentalStrayDeleted, exp_alerts: []}
+      - {eval_time: 19m, alertname: RentalStrayDeleted, exp_alerts: []}
+
+  # A template costs nothing: deleting one fires neither rule, in an old process and in a new one.
+  - name: RentalStrayDeleted and RentalSweepFailing stay quiet for a stray template alone
+    interval: 15s
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="old:8081", result="template_deleted"}', values: '0x20 1x80'}
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="old:8081", result="pod_deleted"}', values: '0x101'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="old:8081"}', values: '-3600x101'}
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="new:8081", result="template_deleted"}', values: '1x101'}
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="new:8081", result="pod_deleted"}', values: '0x101'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="new:8081"}', values: '0x101'}
+    alert_rule_test:
+      - {eval_time: 1m, alertname: RentalStrayDeleted, exp_alerts: []}
+      - {eval_time: 6m, alertname: RentalStrayDeleted, exp_alerts: []}
+      - {eval_time: 17m, alertname: RentalSweepFailing, exp_alerts: []}
+
+  # One bad pass a minute for 18 minutes: the provider's lists cannot be read, then a delete is refused, then there is no key. It is one outage.
+  - name: RentalSweepFailing fires after 10m of bad passes of any of the three results and resolves when they stop
+    interval: 1m
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="unreadable"}', values: '0+1x6 6x24'}
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="delete_failed"}', values: '0x6 1+1x5 6x18'}
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="no_key"}', values: '0x12 1+1x5 6x12'}
+    alert_rule_test:
+      - {eval_time: 9m, alertname: RentalSweepFailing, exp_alerts: []}
+      - eval_time: 12m
+        alertname: RentalSweepFailing
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "the sweep of rented machines has been failing for 10m"
+              description: &sweep-failing-text >-
+                deployment-service's sweep of the provider account has failed pass after pass, so a rented machine that nothing else ends can go on
+                costing money. Look at the provider's own page and end there by hand every machine that no deployment should have. Check the
+                provider's key file: without a readable key nothing is deleted, and the key is read at the start. The log lines start with "rental
+                sweep:" and say which it is, a list that cannot be read, a delete that is refused (of a template too) or no key.
+      - eval_time: 19m
+        alertname: RentalSweepFailing
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "the sweep of rented machines has been failing for 10m"
+              description: *sweep-failing-text
+      - {eval_time: 25m, alertname: RentalSweepFailing, exp_alerts: []}
+
+  - name: RentalSweepFailing stays quiet for one bad pass
+    interval: 1m
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="unreadable"}', values: '0x4 1x30'}
+    alert_rule_test:
+      - {eval_time: 6m, alertname: RentalSweepFailing, exp_alerts: []}
+      - {eval_time: 16m, alertname: RentalSweepFailing, exp_alerts: []}
+
+  - name: RentalSweepFailing stays quiet for two bad passes
+    interval: 1m
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="delete_failed"}', values: '0x4 1 2x30'}
+    alert_rule_test:
+      - {eval_time: 7m, alertname: RentalSweepFailing, exp_alerts: []}
+      - {eval_time: 16m, alertname: RentalSweepFailing, exp_alerts: []}
+
+  - name: RentalSweepFailing stays quiet after a restart with old failures and no new one
+    interval: 15s
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="delete_failed"}', values: '30x40 0x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x40 610x80'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: RentalSweepFailing, exp_alerts: []}
+      - {eval_time: 25m, alertname: RentalSweepFailing, exp_alerts: []}
