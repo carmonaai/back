@@ -5,6 +5,7 @@ This page is for the person who runs the stack and has a computer with a GPU of 
 ## Before you start
 
 - The machine runs Docker with GPU support, and the computer that runs the stack reaches it over a private network that encrypts its own traffic. The agent speaks plain `http`, so that network is all that stands between the open internet and the agent's key. A machine that is reached over the open internet runs the agent in [TLS mode](#tls-mode-for-a-machine-reached-over-the-open-internet) instead. The Hugging Face token of a gated model, when a launch has one, travels in the body of the download request inside that private link and nowhere else.
+- The machine is a Linux machine with Docker Engine 28.0.0 or newer. The agent runs on the machine's own network and the engine's port is published on loopback, which an older release does not close to hosts on the same local network ([Docker's warning](https://docs.docker.com/engine/network/port-publishing/)).
 - The rule is one backend stack per machine. The audit stops every engine of the platform's shape that its own database does not know, so a second stack on the same machine would stop the first one's engines.
 - Your real values go in your own `docker/.env`, which git ignores, and in no file of the repository: not the machine's addresses, not its name, not its place. Every address below is a placeholder.
 - A stack with no machine needs none of this. `deployment-service` reads the two secret files and the machine's settings only when a machine is configured.
@@ -70,11 +71,11 @@ ENGINE_IMAGE=<the image: line of docker/compose.gpu.yaml, with its @sha256 diges
 BASALT_IMAGE=<the basalt image with its @sha256 digest, see "An engine image of basalt" below>
 
 docker run -d --name carmona-machine-agent --restart unless-stopped \
-  -p 192.0.2.10:7870:7870 \
+  --network host \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "$KEY_FILE":/run/secrets/agent_key:ro \
   -v carmona-hf-cache:/cache \
-  -e AGENT_LISTEN=0.0.0.0:7870 \
+  -e AGENT_LISTEN=192.0.2.10:7870 \
   -e AGENT_ENGINE_BIND=192.0.2.10 \
   -e AGENT_ALLOWED_IMAGES="$ENGINE_IMAGE,basalt=$BASALT_IMAGE" \
   --group-add "$(getent group docker | cut -d: -f3)" \
@@ -84,9 +85,9 @@ docker run -d --name carmona-machine-agent --restart unless-stopped \
 
 What each line does:
 
-- `-p 192.0.2.10:7870:7870` is the one address the machine exposes. Never write a bare `-p 7870:7870`, which publishes the port on every interface. The agent speaks plain `http` and a download carries the Hugging Face token in its body, so this address must be the one of the private network.
-- `AGENT_LISTEN=0.0.0.0:7870` is the address inside the container. The container sits on Docker's bridge network, where the machine's own address is not an interface, so the agent cannot listen on it. An empty host or `::` stops the agent at start.
-- `AGENT_ENGINE_BIND` is the host address the engine's port 8000 is published on. It is never `0.0.0.0`. Use the same address as above.
+- `--network host` puts the agent on the machine's own network. It serves the engine's port itself, and the engine behind it is published on loopback, which a container on Docker's bridge network cannot reach.
+- `AGENT_LISTEN=192.0.2.10:7870` is the address of the agent's API, and with `--network host` nothing else limits who reaches it. The agent speaks plain `http` and a download carries the Hugging Face token in its body, so it must be the address of the private network. `0.0.0.0`, an empty host or `::` stops the agent at start.
+- `AGENT_ENGINE_BIND` is the address the engine's port 8000 is served on, never `0.0.0.0`. Use the same address as above. The engine itself is published on `127.0.0.1` only, and the agent serves port 8000 of this address with [its door](#the-engines-port) in front, so the engine's control routes, which ask no key (`/pause`, `/abort_requests` and others), cannot be reached from the network. An address that is not the machine's own stops the agent at start. With a loopback address there is no door: the engine is published on it as it is, and the network does not reach it.
 - `-v carmona-hf-cache:/cache` is the cache that the agent downloads models into and that the engines read from. The name must equal `AGENT_CACHE_VOLUME` if you change that setting.
 - `AGENT_CACHE_DIR` is where the agent sees that volume inside its own container. It is `/cache` unless you set it, and must be an absolute path, so the run line does not set it.
 - `--user 0:0` with `--cap-add DAC_READ_SEARCH`: the volume belongs to root, and root without that capability cannot read a key file of mode `0400` that belongs to another user. No chown and no `sudo`. `--cap-drop ALL` stays, so this is the one capability the agent holds.
@@ -108,11 +109,14 @@ The package is public once an owner of the organization has made it so, and a pu
 ```bash
 curl -s -K - http://192.0.2.10:7870/v1/status <<< "header = \"Authorization: Bearer $(cat agent_key)\""
 curl -s -o /dev/null -w '%{http_code}\n' http://192.0.2.10:7870/v1/status
+curl -s -o /dev/null -w '%{http_code}\n' http://192.0.2.10:8000/version
 ```
 
-Run both from `docker/secrets/` on the computer that runs the stack, where `agent_key` is. The first answers `{"version":"2","images":[...],"engine":null,"download":true}`: the allowed image, no engine, and the member `download`, which an agent from before the download routes does not have. The second answers `401` with no body.
+Run them from `docker/secrets/` on the computer that runs the stack, where `agent_key` is. The first answers `{"version":"2","images":[...],"engine":null,"download":true}`: the allowed image, no engine, and the member `download`, which an agent from before the download routes does not have. The second answers `401` with no body. The third answers `404`: [the agent's door](#the-engines-port) on the engine's port passes no such path, with or without an engine.
 
 **Update.** When a new digest is published, verify it as in step 2 and pull it on the machine. Then replace the container: `docker rm -f carmona-machine-agent`, and run step 5 again with the new `AGENT_IMAGE`. An engine that is running keeps running, because it is a container of its own that the new agent finds by its label. An image pull or a download that is still running is lost; the next `PUT` of the same download continues from the files on disk.
+
+An agent that was started with `-p` (from before the door on the engine's port) does not start with that command any more: run step 5 as it is written now. An engine that such an agent started is published on `AGENT_ENGINE_BIND` itself and keeps serving there, every route open, until it is started again (stop the deployment and resume it). Until then the agent logs that the port is taken, and it opens its door as soon as the port is free.
 
 **Remove.** `docker rm -f carmona-machine-agent`, then delete the key file, and `docker image rm "$AGENT_IMAGE"` if the image is not wanted. An engine and the cache volume are removed as [the stuck hold](#free-a-hold-that-is-stuck) and [the cache volume](#watch-the-cache-volume) say.
 
@@ -121,7 +125,7 @@ Run both from `docker/secrets/` on the computer that runs the stack, where `agen
 ## Point the stack at the machine
 
 1. Uncomment the block at the end of [`docker/.env.example`](https://github.com/carmonaai/back/blob/main/docker/.env.example) in your own `docker/.env` and put your values in it. Compose stops at the first `OWN_MACHINE_` name that is missing.
-2. `OWN_MACHINE_AGENT_URL` is `http://<address>:7870`, the host side of `-p`. `OWN_MACHINE_ENGINE_URL` is `http://<address>:8000`, the address of `AGENT_ENGINE_BIND`. `OWN_MACHINE_MEMORY_FRACTION` is the share of GPU memory the engine may take, from 0.10 to 0.98. `OWN_MACHINE_ID` is the name the SQL statement below uses. `OWN_MACHINE_PRICE_PER_HOUR_MICRO_BRL` is the price of an hour in millionths of a real, 0 to 1,000,000,000. A machine priced 0 can be launched at any balance and writes no ledger row ([Money](../data/money.md#a-machine-hour-is-a-second-chain)). No reais are needed to call the model that runs on it either: an organization's own model is served at zero credit ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)).
+2. `OWN_MACHINE_AGENT_URL` is `http://<address>:7870`, the address of `AGENT_LISTEN`. `OWN_MACHINE_ENGINE_URL` is `http://<address>:8000`, the address of `AGENT_ENGINE_BIND`. `OWN_MACHINE_MEMORY_FRACTION` is the share of GPU memory the engine may take, from 0.10 to 0.98. `OWN_MACHINE_ID` is the name the SQL statement below uses. `OWN_MACHINE_PRICE_PER_HOUR_MICRO_BRL` is the price of an hour in millionths of a real, 0 to 1,000,000,000. A machine priced 0 can be launched at any balance and writes no ledger row ([Money](../data/money.md#a-machine-hour-is-a-second-chain)). No reais are needed to call the model that runs on it either: an organization's own model is served at zero credit ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)).
 3. Start the stack with the overlay [`compose.machine.yaml`](https://github.com/carmonaai/back/blob/main/docker/compose.machine.yaml):
 
 ```bash
@@ -192,6 +196,10 @@ The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every rou
 | `DELETE /v1/download/{id}` | 200 or 202 when it is cancelled, 200 `{}` for an id it does not know |
 | `GET /v1/engine/{id}/gpu` | 200 with the cards; 404 `unknown_engine`; 409 `engine_not_running`; 503 `gpu_unavailable` |
 
+### The engine's port
+
+The backend does not call the engine directly: the agent has a door in front of it that passes four requests and nothing else, `GET /health`, `GET /metrics`, `GET /v1/models` and `POST /v1/chat/completions`. Any other path or method is a `404` with no body and never reaches the engine. The `Authorization` header goes through untouched, because the engine checks its own key; no client address is added; a streamed answer is passed on at once; a client that hangs up ends the request at the engine; an engine that does not answer is a `502` with no text. Without TLS mode the door is plain `http` on port 8000 of `AGENT_ENGINE_BIND`, when that is not a loopback address; in [TLS mode](#tls-mode-for-a-machine-reached-over-the-open-internet) it is on `AGENT_ENGINE_TLS_LISTEN`. The door closes the way in from the network, not from the machine: a process on the machine, and another container on Docker's default bridge network, still reach the engine's own port.
+
 ### The download routes
 
 A launch that needs a model's files asks the agent to fetch them before the engine starts. The agent has one slot, and an engine and a download share it: while one exists, a request for the other answers 409 `machine_busy`. A download id is checked like an engine id.
@@ -255,7 +263,7 @@ With `AGENT_TLS=1` the agent ends TLS itself, for its own API and for the engine
 
 - **The certificate.** At start the agent makes one ECDSA P-256 key and a self-signed certificate in memory: no name, no address, valid from one hour before the start to seven days after it, never written to disk, new at every start. Both doors serve TLS 1.3 only and HTTP/1.1 only; a client that offers TLS 1.2 gets a failed handshake, and plain `http` on a door is never served.
 - **The proof.** `GET /v1/identity?nonce=<64 lowercase hex>` needs no `Authorization` header, because the key must never cross a link that is not yet trusted. It answers `{"fingerprint":"<sha256 of the certificate, 64 hex>","proof":"<64 hex>"}`, where the proof is HMAC-SHA256 under the bytes of the agent key of the text `carmona-agent-identity-v1`, a newline, the nonce, a newline and the fingerprint. A client that holds the key checks the proof, then trusts that one fingerprint for the machine's two doors and no other certificate. A bad nonce is a `400` `invalid_request`. Without TLS mode the path is a `404` like any unknown one, and still needs the bearer. Every other route needs the bearer as before. The test vector is `machine-agent/testdata/agent-identity.json`, made with `openssl`.
-- **The engine door** passes four requests to the engine and nothing else: `GET /health`, `GET /metrics`, `GET /v1/models` and `POST /v1/chat/completions`. Any other path or method is a `404` with no body and never reaches the engine. The `Authorization` header goes through untouched, because the engine checks its own key; no client address is added; a streamed answer is passed on at once; an engine that does not answer is a `502` with no text.
+- **The engine door** is [the same as without TLS](#the-engines-port), over TLS.
 - **The log** holds the listening addresses, `identity ready fingerprint=` and the first 12 characters of the fingerprint, and what the agent logs today. Never a key, a nonce, a proof, a header or a Go network error.
 
 The image `agent-rental` is built for this mode ([the workflow](ci.md#the-agent-rental-image-workflow)): Ubuntu 24.04 by digest, the docker engine, the NVIDIA container toolkit and the agent. Its entry script `rental-start.sh` starts an ssh server, then `dockerd`, waits up to 60 seconds for it to answer, creates the cache volume, sets [`AGENT_PULL_AT_START=1`](#the-image-pull) and then becomes the agent, which starts the engine container exactly as on the desktop. The NVIDIA toolkit in the image is set to `no-cgroups = true`: a rented machine is itself a container with a user namespace, where the kernel refuses the device rules that the toolkit writes with BPF, and no container with a GPU starts. With the setting the toolkit mounts the GPU and writes no rule, and the engine container, which runs inside the machine's container, reaches no device that the provider did not give that one. The image has no secret and no model. The ssh server is there because the provider of a rented machine calls it running only after an SSH check: `root` logs in by public key only, with the key the provider writes into `/root/.ssh/authorized_keys`, with no password and no forwarding, the host keys are made when the container starts, and the server is started without `AGENT_KEY`. Carmona itself never logs in, and in production the private half of that key is thrown away. What TLS mode does not do: the owner of the machine reads everything inside it, the key included, because the key is in the environment of the container; and the engine's own `/health` and `/metrics` answer without a key on the engine door, which is the engine's own behaviour and is not changed.

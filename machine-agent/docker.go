@@ -36,7 +36,7 @@ const (
 
 type dockerClient struct {
 	http         *http.Client
-	bind, volume string // AGENT_ENGINE_BIND and AGENT_CACHE_VOLUME
+	bind, volume string // config.bind and AGENT_CACHE_VOLUME
 }
 
 var _ Docker = (*dockerClient)(nil)
