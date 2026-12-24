@@ -10,6 +10,10 @@
 #           A broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it.
 #   agent   the machine agent's Go tests (no module, no Maven)
 #
+# The Maven cache: only test-c saves it, the other jobs read it. A job that ran no test lacks what surefire downloads to run one, and
+# then every test job downloads that at the same moment, which the registry answers with 429. A key that main has not built yet starts
+# from main's newest cache, so that the jobs download only what is new.
+#
 # The documentation site is excluded: it has its own workflow (docs.yaml), and a prose-only change should
 # not spend seven minutes of Testcontainers to prove that no Java changed.
 name: ci
@@ -29,6 +33,13 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # The files that name the Maven cache, the same list as check.yaml. This file is one of them: a saved cache never changes, so
+  # whoever changes what fills it gets a new one.
+  MAVEN_CACHE_KEY_FILES: |
+    **/pom.xml
+    .github/workflows/ci.yaml
 
 jobs:
   # The checks that read files and run one pinned container: no Maven, no stack, no .env. The modules are needed (the copies, the Java
@@ -91,10 +102,20 @@ jobs:
           token: ${{ secrets.CARMONAI_TOKEN }}
 
       - uses: actions/setup-java@v6
+        id: java
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
+          cache-read-only: true
+
+      - uses: actions/cache/restore@v6
+        if: steps.java.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-
+          restore-keys: setup-java-Linux-x64-maven-
 
       - name: Build and test inference-service
         run: mvn -B verify -pl api/inference-service
@@ -112,10 +133,20 @@ jobs:
           token: ${{ secrets.CARMONAI_TOKEN }}
 
       - uses: actions/setup-java@v6
+        id: java
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
+          cache-read-only: true
+
+      - uses: actions/cache/restore@v6
+        if: steps.java.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-
+          restore-keys: setup-java-Linux-x64-maven-
 
       - name: Build and test gateway-service and deployment-service
         run: mvn -B verify -pl api/gateway-service,api/deployment-service -am
@@ -133,13 +164,27 @@ jobs:
           token: ${{ secrets.CARMONAI_TOKEN }}
 
       - uses: actions/setup-java@v6
+        id: java
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
+
+      - uses: actions/cache/restore@v6
+        if: steps.java.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-
+          restore-keys: setup-java-Linux-x64-maven-
 
       - name: Build and test the other modules
         run: mvn -B verify -pl '!api/inference-service,!api/gateway-service,!api/deployment-service'
+
+      # This job saves the cache, so before a new one it resolves what the other slices need too (test dependencies included).
+      # ponytail: a new cache starts from the last one, so old versions stay in it; delete main's caches if it grows too big.
+      - if: steps.java.outputs.cache-hit != 'true'
+        run: mvn -B package -DskipTests
 
   # The jars the images package, the simulated engine, the stack and smoke.sh. It needs the jars and not the test results (the test jobs
   # run them), so it does not wait for them.
@@ -163,75 +208,23 @@ jobs:
           token: ${{ secrets.CARMONAI_TOKEN }}
 
       - uses: actions/setup-java@v6
+        id: java
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
+          cache-read-only: true
 
-      # The Dockerfiles only copy target/*.jar. The tests run in test-a, test-b and test-c.
-      - name: Package the jars
-        run: mvn -B package -DskipTests
+      - uses: actions/cache/restore@v6
+        if: steps.java.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-
+          restore-keys: setup-java-Linux-x64-maven-
 
-      # Fresh secrets every run; none are stored anywhere.
-      - name: Generate docker/.env
-        working-directory: docker
-        run: |
-          {
-            echo "DB_NAME=carmona"
-            echo "DB_USER=carmona"
-            echo "DB_PASSWORD=$(openssl rand -hex 24)"
-            echo "VALKEY_PASSWORD=$(openssl rand -hex 24)"
-            echo "ENGINE_API_KEY=$(openssl rand -hex 24)"
-            echo "JWT_PRIVATE_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | grep -v -- ----- | tr -d '\r\n')"
-          # The observability stack's Grafana requires this (compose asserts on it), so the generated .env
-          # must carry it too: without the line, compose aborts at variable interpolation before any
-          # container starts.
-          echo "GRAFANA_ADMIN_PASSWORD=$(openssl rand -base64 18)"
-          # compose.minio.yaml (the batch section of smoke.sh): MinIO's administrator, and the bucket-scoped user
-          # batch-service gets. The bucket name is not a secret.
-          echo "MINIO_ROOT_USER=$(openssl rand -hex 12)"
-          echo "MINIO_ROOT_PASSWORD=$(openssl rand -hex 24)"
-          echo "STORAGE_BUCKET=batch-files"
-          echo "STORAGE_ACCESS_KEY=$(openssl rand -hex 12)"
-          echo "STORAGE_SECRET_KEY=$(openssl rand -hex 24)"
-          } > .env
-
-      # Billing, organization, account, auth, model and deployment refuse to start without the internal secret file.
-      - name: Create the internal secret
-        working-directory: docker
-        run: bash init-secrets.sh
-
-      # The simulated engine is upstream's llm-d-inference-sim v0.11.4 plus docker/sim/disconnect.patch and docker/sim/report.patch,
-      # a local image that compose never pulls. build.sh refuses a source that is not exactly v0.11.4 (it hashes the Go files).
-      - name: Build the simulated engine
-        run: |
-          git clone --quiet --depth 1 --branch v0.11.4 https://github.com/llm-d/llm-d-inference-sim "$RUNNER_TEMP/sim-src"
-          SIM_SRC="$RUNNER_TEMP/sim-src" bash docker/sim/build.sh
-
-      # The patches' own live check, with no stack: a hang-up stops the generation, usage on every chunk, the timing report
-      # with its flag and not without it. Seconds; the Go tests of the build (SIM_TEST) are too long for CI.
-      - name: Check the simulated engine
-        run: bash docker/check-sim-disconnect.sh
-
-      - name: Start the stack
-        id: stack
-        working-directory: docker
-        run: docker compose up -d --build --wait
-
-      - name: Smoke test
-        working-directory: docker
-        run: bash smoke.sh
-
-      # Only when the stack was started: an earlier failure leaves nothing to show or stop.
-      - name: Service logs
-        if: failure() && steps.stack.outcome != 'skipped'
-        working-directory: docker
-        run: docker compose logs --no-color
-
-      - name: Stop the stack
-        if: always() && steps.stack.outcome != 'skipped'
-        working-directory: docker
-        run: docker compose down -v
+      # From the jars to the stopped stack. The steps are a local action because the job `stack` of check.yaml runs the same.
+      - uses: ./.github/actions/stack
 
   # The machine agent is Go and has no Maven module: its Dockerfile's test stage runs go vet and the Go tests with the race detector. It
   # is not a submodule and needs nothing that the Maven jobs make, so it has a job of its own.

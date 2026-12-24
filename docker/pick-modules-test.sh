@@ -73,12 +73,22 @@ check "a renamed page that a test names: the same" "billing;billing-service" "$(
 paged; echo y > docs/ops/b.md; git add docs; out=$(pick)
 check "a page that no test names: no module" "" "$(names "$out")"
 
+# a test that opens a page spells it from its module, "../../<path>"; the bare name in a message or a link is not a read of it
+paged; mkdir -p api/account/src/test/java; echo 'String help = "see docs/ops/b.md";' > api/account/src/test/java/HelpTest.java
+echo y > docs/ops/b.md; git add docs; out=$(pick)
+check "a page whose name a test only mentions: no module" "" "$(names "$out")"
+
 fixture; put machine-agent/x.go; out=$(pick)
 check "agent only: no module" "" "$(names "$out")"
 check "agent only: the agent job" true "$(agent "$out")"
 
 fixture; put docker/compose.yaml; out=$(pick)
 check "a docker/ file: every module" "$ALL" "$(names "$out")"
+
+fixture; put docker/check-docs.sh; put docker/check-copies-guards.sh; out=$(pick)
+check "only the check scripts of docker/: no module" "" "$(names "$out")"
+fixture; put docker/check-docs.sh; put docker/smoke.sh; out=$(pick)
+check "a check script beside another docker/ file: every module" "$ALL" "$(names "$out")"
 
 fixture; put newthing/x; out=$(pick)
 check "a path no rule names: every module" "$ALL" "$(names "$out")"
@@ -106,6 +116,34 @@ check "every integration class exactly once, no base class" "a.AIT;a.BIT;a.CIT;a
 split inference-service a/AIT a/BIT; out=$(pick)
 check "fewer classes than jobs: no job with an empty list (it would run them all)" \
   "inference-service unit;inference-service it 1;inference-service it 2" "$(names "$out")"
+
+# the stack job (the smoke test against the real services): docker/, a pom.xml, a src/main/resources file or a library module
+stack() { grep -o '"stack":[a-z]*' <<< "$1" | cut -d: -f2; }
+inner() { # inner <module> <file>...: the module is a repository of its own; BASE points at its first commit, the change moves it to one with these files
+  local m=$1 f g=(git -C "api/$1" -c user.email=t@t -c user.name=t -c core.autocrlf=false); shift
+  git -C "api/$m" init -q; "${g[@]}" add pom.xml; "${g[@]}" commit -qm one
+  git update-index --cacheinfo "160000,$("${g[@]}" rev-parse HEAD),api/$m"; git commit -qm one; BASE=$(git rev-parse HEAD)
+  for f; do mkdir -p "api/$m/$(dirname "$f")"; echo y >> "api/$m/$f"; "${g[@]}" add "$f"; done
+  "${g[@]}" commit -qm two; git update-index --cacheinfo "160000,$("${g[@]}" rev-parse HEAD),api/$m"
+}
+fixture; inner billing-service src/main/java/A.java src/test/resources/x.yaml; out=$(pick)
+check "plain Java and test files of a service: no stack" "billing-service|false" "$(names "$out")|$(stack "$out")"
+fixture; inner billing-service src/main/resources/application.yaml; out=$(pick)
+check "a src/main/resources file of a module: the stack" true "$(stack "$out")"
+fixture; inner billing-service pom.xml; out=$(pick)
+check "the pom.xml of a module: the stack" true "$(stack "$out")"
+fixture; inner billing src/main/java/A.java; out=$(pick)
+check "a library module: the stack" true "$(stack "$out")"
+fixture; move billing-service; out=$(pick)
+check "a module whose change cannot be read: the stack" true "$(stack "$out")"
+fixture; put pom.xml; out=$(pick)
+check "the root pom.xml: the stack" true "$(stack "$out")"
+fixture; put docker/compose.yaml; out=$(pick)
+check "a docker/ file: the stack" true "$(stack "$out")"
+fixture; put docker/check-sim-disconnect.sh; out=$(pick)
+check "a check script of docker/: the stack, which runs one of them" true "$(stack "$out")"
+fixture; put docs/a/b.md; put machine-agent/x.go; out=$(pick)
+check "docs and agent only: no stack" false "$(stack "$out")"
 
 # the script's own guard: a copy that deals wrongly must refuse to answer
 split deployment-service a/AIT a/BIT a/CIT a/DIT

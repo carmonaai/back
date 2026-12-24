@@ -186,13 +186,14 @@ engine is called; nothing was generated.
 | 413 | `context_length_exceeded` | The body is larger than the model's context window allows |
 | 413 | `request_too_large` | The body is over what the service reads |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | See the limits below |
+| 400 | `context_length_exceeded` | The engine counted the prompt, and it does not fit the context window together with the answer. The message names the window and the input tokens, each when the engine told it |
 | 502 | `engine_error` | The engine failed or sent no answer |
 | 503 | `engine_unavailable` | No engine replica may take work, or the engine is unreachable |
 | 503 | `engine_timeout` | The engine did not answer in time |
 | 503 | `server_busy` | The service is holding too many request bodies; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 
-When the engine itself refuses a request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and
+When the engine itself refuses a request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and
 the Files and Batch API list their own codes in the reference.
 
 ## Rate limits
