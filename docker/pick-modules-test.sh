@@ -80,6 +80,11 @@ check "agent only: the agent job" true "$(agent "$out")"
 fixture; put docker/compose.yaml; out=$(pick)
 check "a docker/ file: every module" "$ALL" "$(names "$out")"
 
+fixture; put docker/check-docs.sh; put docker/check-copies-guards.sh; out=$(pick)
+check "only the check scripts of docker/: no module" "" "$(names "$out")"
+fixture; put docker/check-docs.sh; put docker/smoke.sh; out=$(pick)
+check "a check script beside another docker/ file: every module" "$ALL" "$(names "$out")"
+
 fixture; put newthing/x; out=$(pick)
 check "a path no rule names: every module" "$ALL" "$(names "$out")"
 

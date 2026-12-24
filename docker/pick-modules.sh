@@ -25,6 +25,7 @@ while IFS=$'\t' read -r meta path; do
     case $path in
       docs/*|mkdocs.yml|requirements.txt) site+="../../$path"$'\n' ;;   # the site: no build reads it, a test may (below)
       machine-agent/*) agent=true ;;             # Go, a job of its own
+      docker/check-*.sh) ;;                      # the check scripts: a job of check.yaml runs them, no module's build or test reads one
       # Everything else that a build or a stack reads (pom.xml, .github/**, docker/**), and every kind of path that no rule
       # above names: unknown means everything.
       *) all=true ;;
