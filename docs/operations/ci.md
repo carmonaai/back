@@ -184,9 +184,10 @@ What `pick-modules.sh` picks:
 | `docker/check-*.sh` | none | yes |
 | anything else: the root `pom.xml`, `.github/**`, the rest of `docker/`, a path no rule names | every module | yes |
 
-The jobs start from the Maven cache that `ci` saves on `main`, the only one besides its own that a check branch can see. `setup-java` restores it
-when the `pom.xml` files are the ones `main` has built. When they are not, a second step restores the newest one, so that the jobs of a run do not
-all download everything at once, which the package registry answers with `429`.
+The Maven jobs of `ci` and `check` start from one cache, which only `test-c` of `ci` saves and every other job only reads: `test-c` ran tests, so it
+holds what surefire downloads to run them, and before it saves a new cache it resolves the dependencies of the other slices too. `setup-java` restores
+it when the `pom.xml` files and `ci.yaml` are the ones `main` has built. When they are not, a second step restores the newest one, so that the jobs of
+a run do not all download everything at once, which the package registry answers with `429`.
 
 ## The `docs` workflow
 
