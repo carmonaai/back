@@ -4,6 +4,7 @@
 #   test    one job per matrix entry
 #   checks  the cheap checks, the same steps as the job `checks` of ci.yaml
 #   agent   the machine agent's Go tests, only when machine-agent/ changed
+#   stack   the stack and smoke.sh, the same steps as the job `stack` of ci.yaml: only when the change can touch a call between two services
 # Nothing from a branch name or a commit message reaches a shell line.
 name: check
 
@@ -63,10 +64,20 @@ jobs:
           token: ${{ secrets.CARMONAI_TOKEN }}
 
       - uses: actions/setup-java@v6
+        id: java
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+
+      # setup-java restores only the exact key. A key that main has not built yet (a changed pom.xml) would have every job of this run download
+      # everything at once, which the registry answers with 429: take main's newest Maven cache then, and fetch only what is new.
+      - uses: actions/cache/restore@v6
+        if: steps.java.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/.m2/repository   # the very path setup-java saves under: under another spelling its caches are not found
+          key: setup-java-Linux-x64-maven-
+          restore-keys: setup-java-Linux-x64-maven-
 
       # the arguments come from file names of the tree, so they go through a variable and are never read as shell text
       - name: Build and test
@@ -104,6 +115,40 @@ jobs:
         run: |
           bash docker/check-prometheus.sh
           bash docker/check-dashboards.sh
+
+  stack:
+    needs: pick
+    if: fromJSON(needs.pick.outputs.pick).stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: compose.yaml:compose.minio.yaml
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/fetch-modules
+        with:
+          token: ${{ secrets.CARMONAI_TOKEN }}
+
+      - uses: actions/setup-java@v6
+        id: java
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # setup-java restores only the exact key. A key that main has not built yet (a changed pom.xml) would have every job of this run download
+      # everything at once, which the registry answers with 429: take main's newest Maven cache then, and fetch only what is new.
+      - uses: actions/cache/restore@v6
+        if: steps.java.outputs.cache-hit != 'true'
+        with:
+          path: /home/runner/.m2/repository   # the very path setup-java saves under: under another spelling its caches are not found
+          key: setup-java-Linux-x64-maven-
+          restore-keys: setup-java-Linux-x64-maven-
+
+      - uses: ./.github/actions/stack
 
   agent:
     needs: pick

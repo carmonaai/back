@@ -112,6 +112,34 @@ split inference-service a/AIT a/BIT; out=$(pick)
 check "fewer classes than jobs: no job with an empty list (it would run them all)" \
   "inference-service unit;inference-service it 1;inference-service it 2" "$(names "$out")"
 
+# the stack job (the smoke test against the real services): docker/, a pom.xml, a src/main/resources file or a library module
+stack() { grep -o '"stack":[a-z]*' <<< "$1" | cut -d: -f2; }
+inner() { # inner <module> <file>...: the module is a repository of its own; BASE points at its first commit, the change moves it to one with these files
+  local m=$1 f g=(git -C "api/$1" -c user.email=t@t -c user.name=t -c core.autocrlf=false); shift
+  git -C "api/$m" init -q; "${g[@]}" add pom.xml; "${g[@]}" commit -qm one
+  git update-index --cacheinfo "160000,$("${g[@]}" rev-parse HEAD),api/$m"; git commit -qm one; BASE=$(git rev-parse HEAD)
+  for f; do mkdir -p "api/$m/$(dirname "$f")"; echo y >> "api/$m/$f"; "${g[@]}" add "$f"; done
+  "${g[@]}" commit -qm two; git update-index --cacheinfo "160000,$("${g[@]}" rev-parse HEAD),api/$m"
+}
+fixture; inner billing-service src/main/java/A.java src/test/resources/x.yaml; out=$(pick)
+check "plain Java and test files of a service: no stack" "billing-service|false" "$(names "$out")|$(stack "$out")"
+fixture; inner billing-service src/main/resources/application.yaml; out=$(pick)
+check "a src/main/resources file of a module: the stack" true "$(stack "$out")"
+fixture; inner billing-service pom.xml; out=$(pick)
+check "the pom.xml of a module: the stack" true "$(stack "$out")"
+fixture; inner billing src/main/java/A.java; out=$(pick)
+check "a library module: the stack" true "$(stack "$out")"
+fixture; move billing-service; out=$(pick)
+check "a module whose change cannot be read: the stack" true "$(stack "$out")"
+fixture; put pom.xml; out=$(pick)
+check "the root pom.xml: the stack" true "$(stack "$out")"
+fixture; put docker/compose.yaml; out=$(pick)
+check "a docker/ file: the stack" true "$(stack "$out")"
+fixture; put docker/check-sim-disconnect.sh; out=$(pick)
+check "a check script of docker/: the stack, which runs one of them" true "$(stack "$out")"
+fixture; put docs/a/b.md; put machine-agent/x.go; out=$(pick)
+check "docs and agent only: no stack" false "$(stack "$out")"
+
 # the script's own guard: a copy that deals wrongly must refuse to answer
 split deployment-service a/AIT a/BIT a/CIT a/DIT
 sed 's|i % 3|i % 4|' "$S" > "$T/broken.sh"; git commit -qm change; err=$(bash "$T/broken.sh" "$BASE" HEAD 2>&1 >/dev/null)
