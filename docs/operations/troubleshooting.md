@@ -18,7 +18,8 @@ token's list in the token's settings on GitHub, with `Contents: read-only`. The 
 
 If the step says instead that the clone failed and the API limit of the token's account is used up, the token's access could
 not be checked: run the job again later. If it says `the clone of the modules failed, yet the token can read every
-repository in .gitmodules`, the token's access is not the cause: read git's message above that line.
+repository in .gitmodules`, read git's message above that line: the check only shows that the token sees each repository,
+not that it has `Contents: read-only`.
 
 ### `check-copies.sh`: "found N file, expected at least two (are the submodules checked out?)"
 
