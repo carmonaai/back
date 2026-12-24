@@ -60,7 +60,13 @@ The list of machines is read from the provider and kept for 30 seconds. When a r
 - the machine's tier is `secure` or `spot`, it is not offered as spot only and no notice is scheduled on it;
 - it has at least three free ports and the sysbox runtime.
 
-A model fits the disk of an offer when that share of free disk is at least twice the sum of the model's weights and 40 GiB.
+### The disk a model has to fit in
+
+Docker does not get all of the share of the free disk that goes with the cards: the rest of a pod's disk is its volume and its own files. A model fits the disk of an offer when Docker's part of the share, `rental.docker-disk-share` of it, is at least the model's weights and 40 GiB more, which is what the engine image takes while it unpacks. For two of the eight cards of a machine with 2,100 GiB free, the share is 525 GiB and at the default, 0.15, Docker gets 78.75 GiB of it: a model of 34 GB fits and one of 65 GB does not.
+
+`rental.min-disk-gb` is held against the share as listed, before Docker's part of it is taken. It is only a first filter: a machine can pass it and hold no model, as every share under 267 GiB (40 GiB / 0.15) does at the default.
+
+The share belongs to the image pinned in `rental.agent-image`. The default is a careful figure for an image whose Docker keeps its data in its own folder. The start script in this repository, `machine-agent/rental-start.sh`, keeps it on the pod's volume, `/workspace`, when that is a mount of its own, writes one line to the pod's log with the folder it took, and has the agent measure its free space there. Raise the share only together with a pin of such an image.
 
 ## What a rental does
 
