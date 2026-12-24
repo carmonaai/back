@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, a request could be left without an answer
+
+On a connection kept open for several requests, a request to the API could now and then get no answer at all, and wait until the caller gave up. The fault was in the HTTP server library of gateway-service and inference-service, which now run its fixed version. This closes row 98 of [Known gaps](reference/gaps.md).
+
 ## 2026-12-23, the money of a rented deployment is its whole cost and a true ceiling
 
 In a deployment's [`rental`](api/reference-usage.md#deployments), `costSoFarMicroUsd` now adds all its runs, and `maxCostMicroUsd`, there and [in the catalog](services/catalog.md#machines), holds the [grace after the time limit](operations/rented-machines.md#the-platforms-own-total), so a run that ends at its limit no longer costs more than the maximum shown.

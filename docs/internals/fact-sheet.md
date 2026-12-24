@@ -222,7 +222,7 @@ once (`Price.java` 15).
   a database dump for a canary string (`smoke.sh` 14).
 - Each deliberate shortcut in the code is marked by a `ponytail:` comment that names its ceiling and its upgrade
   path (71 Java files carry one).
-- Java 25, Spring Boot 4.1.0, Spring Cloud 2025.1.3 (`pom.xml` of each service).
+- Java 25, Spring Boot 4.1.0, Spring Cloud 2025.1.3 (`pom.xml` of each service). gateway-service and inference-service raise Netty to 4.2.19.Final and the Reactor BOM to 2025.0.8 over the parent's.
 - Kafka only when an event gets a **second** consumer; until then idempotent HTTP and pull sweeps.
 
 ---
