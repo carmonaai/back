@@ -110,7 +110,7 @@ the gateway holds configuration and the access log, and mcp-service holds nothin
 | `usage` | usage-service | `usage_event`, `usage_window`, `usage_seal`, `refused_request` |
 | `billing` | billing-service | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` |
 | `batch` | batch-service | `file` (metadata; the content is in an S3 bucket), `batch`, `batch_line` |
-| `deployments` | deployment-service | `deployment`, `machine`, `loaded_model`, `deployment_event`, `rental_run` |
+| `deployments` | deployment-service | `deployment`, `machine`, `loaded_model`, `deployment_event`, `rental_run`, `machine_speed` |
 
 `spring.flyway.schemas` in each service's `application.yaml` points at its own schema. In the five services that
 use Hibernate (account, auth, deployment, model, organization) `hibernate.default_schema` does too, and
@@ -186,7 +186,7 @@ A refusal is not in that table. `V2026.11.17.001__refused_request.sql` makes `re
 `CHECK` either: the Java side leaves out a record that does not fit. `PartitionJob` makes and drops its partitions on the same
 schedule, in a transaction of its own. It is a new table, so its migration lifts no timeout.
 
-## deployments: five tables, nothing deleted
+## deployments: six tables, nothing deleted
 
 `V2026.11.15.001__create_tables.sql` of deployment-service makes `deployment` (`UNIQUE (organization_id, name)`; the name
 must match `^[a-z0-9][a-z0-9._-]{0,63}$` and the state is one of a closed set of words, a named `CHECK`),
@@ -226,6 +226,10 @@ keys removed. The table and every new column carry a `COMMENT` that says what it
 `(deployment_id, run)`), written before the provider is called and open until the pod is proven gone (`removed_at`, which a check
 refuses with no `deleted_at`). The same file adds `price_per_hour_micro_usd` to `machine`, and `activity_mark` and `activity_at` to
 `deployment`. [Rented machines](../operations/rented-machines.md) says what the money total does with the rows.
+
+`V2026.12.24.001__machine_speed.sql` makes `machine_speed`, how fast each rented machine last downloaded a model: one row for each machine (`offer_id` is the key),
+with no organization in it, and a newer measurement takes its place. The figure is of a download that finished or, for a machine given back as too slow, of what had arrived over the time until then. A row older than 30 days is not shown. The same file adds `measured_bytes_per_second` to
+`deployment`, set only on a run given back as too slow.
 
 ## accounts: what outlives an account
 

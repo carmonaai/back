@@ -44,9 +44,10 @@ The offers answer holds the exchange rate (`fxMicroBrlPerUsd`, `fxAsOf`, `fxSour
 | `fit` | set only when `model` was asked ([below](#does-a-model-fit)) |
 | `latencyMs`, `latencyMeasured` | the round trip from the platform's server to the machine in milliseconds, and whether it was measured or estimated ([below](#latency)); both null when nothing is known |
 | `downloadMbps` | the download speed the source states for the machine, in Mbps: the provider's own number, not one the platform measured; only Lium states it, so it is null on every other offer |
+| `measuredDownloadMbps` | the download speed the platform measured at the last model download onto the machine, in Mbps: of a download that finished or, where the machine was given back as too slow before its download did, what had arrived over the time until then. The same for every organization. Absent where it has measured none in the last 30 days |
 | `maxCostMicroUsd`, `limitMinutes`, `idleMinutes` | on a rentable rented row, the most a run costs in micro-USD, its price for the time limit and the grace after it, and the minutes of the time limit (without the grace) and of the idle stop; null on every other |
 
-The order is own machines first, then the market's by `pricePerHourMicroUsd`, then by `id`.
+The order is own machines first, then the market's by `pricePerHourMicroUsd`, then by `id`; among offers of one price, a machine [given back as too slow](../operations/rented-machines.md#the-limits-of-a-run) comes last for 7 days, or until a later download on it finishes (the newest value wins).
 
 **A market offer is information:** `rentable` is false, and a launch that names its id is refused with 422 `offer_unknown`. A client treats a null `rentable` as not rentable. The reason is in the launch, which never reads the catalog: a `lium:` id of a market row names no number of cards, so the [first gate of a rented launch](../operations/rented-machines.md#the-gates-of-a-launch) refuses it before the provider is asked, and any other market id is looked for among the own machines, which do not have it. `notRentableReason` is `market_price_only`, but for the Lium rows of an organization that may rent: those are [replaced by what can be rented](../operations/rented-machines.md#what-the-catalog-shows), and where nothing can, the row says `rental_requirements`.
 
