@@ -130,10 +130,18 @@ a hit is 400 `control_token_in_content` in both modes.
 
 Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
 request's behalf. A model that also reads images is served as a text chat: its engine starts with
-`--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed. `max_completion_tokens` wins over the older `max_tokens`. With neither, a model whose output cap is its
-whole window gets no `max_tokens` upstream and the engine uses the room that is left; any other model gets its
-cap, or the estimated room (input estimate plus 25%, minus a margin of up to 256 tokens, at least 1) when the
-prompt is long. Admission sets aside the number sent, or the cap when none is sent.
+`--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed.
+
+`max_completion_tokens` wins over the older `max_tokens`, and a named number may be anything from 1 to the model's `max-output`. A deployment
+the platform launches registers its context window as `max-output`, so the longest answer it takes is the window; one that was already running
+keeps the number it registered, at most 8,192, until its next start. A non-streamed answer has 600 seconds, so stream a long one: a stream has no
+total limit, only 30 seconds from one event to the next.
+
+With neither, the default cap is the model's `max-output`, and at most 8,192 for an organization's own deployment (an id that starts with `org-`).
+A model whose default cap is its whole window gets no `max_tokens` upstream and the engine uses the room that is left; any other gets the default cap,
+or the estimated room (input estimate plus 25%, minus a margin of up to 256 tokens, at least 1) when the prompt is long. The output allowance of the
+rate limits sets aside the number sent, or the window when none is sent. In a replica's token budget an answer counts 8,192 at most
+([admission](../requests/admission.md)).
 
 Two settings are always the platform's, whatever the client asked:
 

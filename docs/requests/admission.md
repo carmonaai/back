@@ -157,7 +157,9 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    caps what one customer can take of it. The leases are sorted sets, `lease:{<model id>}:<replica number>`
    for each replica and `lease:{<model id>}:org:<organization id>` for each organization. Last, the script picks the replica: the better of two random ones with a
    free slot and room in its KV token budget ([Which replicas may take work](../inference/replicas.md)). What the request weighs in that budget is
-   its input estimate plus `max_tokens`, at most the model's context window: input and answer together never take more of one sequence.
+   its input estimate plus `max_tokens` counted at 8,192 at most, and never more than the model's context window: input and answer together
+   never take more of one sequence. A larger `max_tokens` is a permission, not a forecast: the engine shares its memory by real use and pauses
+   a request when it runs short.
    The per-minute limits of the three buckets and that `max-in-flight` belong to the tier: the global `tiers`
    unless the model's own entry has a `tiers.<tier>` of its own, which replaces the four limits for that model
    alone. Admitting and settling look the limits up the same way, so a request is refunded against the limits

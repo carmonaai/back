@@ -31,7 +31,10 @@ carmona:
         queue: 0                           # places that may wait at the engine, per replica
 ```
 
-When `max-output` equals `context-window`, a request that names no `max_tokens` is sent without one and the engine uses the room that is left. Start that engine with `--max-model-len` exactly equal to `context-window`: a larger value lets it answer with more than `max-output`, which admission did not set aside.
+`max-output` is the longest answer a request may name. A model of the configuration also gives that number to a request that names none; an
+organization's own deployment gives such a request at most 8,192 ([the allowlist](inference.md#the-allowlist)).
+
+When `max-output` of a model of the configuration equals `context-window`, a request that names no `max_tokens` is sent without one and the engine uses the room that is left. Start that engine with `--max-model-len` exactly equal to `context-window`: a larger value lets it answer with more than `max-output`, which admission did not set aside.
 
 `id`, `created`, one of `url` or `replicas`, `context-window`, `max-output`, `slots` and `queue` are required. A model
 that leaves one out does not start: the service stops, and the message names the model and the rule, never an
