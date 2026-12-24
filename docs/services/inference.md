@@ -124,6 +124,10 @@ answered 200, in an `error` event: while nothing of the answer has gone out, suc
 refusal, anything else 502 `engine_error`), so the caller gets the error status and nobody is billed (`Tracker.relay`). A model of another engine keeps refusing JSON output,
 which has been tried on vLLM only.
 
+The control-token guard reads `response_format` as it reads `messages` and `tools`, keys and values, to the same depth, because some engines'
+renderers write the schema into the prompt. It never rewrites it: a changed property name or enum value would change the JSON the caller gets back, so
+a hit is 400 `control_token_in_content` in both modes.
+
 Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
 request's behalf. A model that also reads images is served as a text chat: its engine starts with
 `--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed. `max_completion_tokens` wins over the older `max_tokens`. With neither, a model whose output cap is its
@@ -167,7 +171,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
 | 400 | `invalid_reasoning_effort` | `reasoning_effort` is not one of the levels the model lists, except the word `none` (only a model that lists some) |
 | 400 | `invalid_role`, `nesting_too_deep` | a message role outside the allowed set, or a body nested deeper than 128 levels (the control-token guard) |
-| 400 | `control_token_in_content` | only when the guard is set to `reject` instead of the default `neutralize` |
+| 400 | `control_token_in_content` | a chat-template control string under `response_format`, whatever the guard's modes; under `messages` or `tools` only when the guard is set to `reject` instead of the default `neutralize` |
 | 402 | `insufficient_balance` | [admission](../requests/admission.md): the organization has no credit and the model is a public one |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | [admission](../requests/admission.md): a bucket, a cap, or no spare capacity for flex |
 | 503 | `engine_unavailable` | no replica may take new work, or the engine could not be reached |
@@ -183,9 +187,10 @@ The **`Retry-After`** values are these. A 429 from admission carries `retry-afte
 wait is only in `retry-after-ms`. `engine_error` and `engine_rejected` carry none.
 
 **A prompt over the context** is recognised in an engine's 400 by vLLM's `error.param` (`input_tokens` or
-`input_text`) and, for basalt, which has no such field, by how its message begins (`request exceeds the context
-window: `). Only the numbers are taken from the engine's text: the window and the input tokens, each when it told it
-(`ApiError.overContext`).
+`input_text`), by llama.cpp's `error.type` (`exceed_context_size_error`) and, for basalt, which has no such mark, by
+how its message begins (`request exceeds the context window: `). Only numbers are taken from the engine's answer: the
+window and the input tokens, each when it told it, from llama.cpp's fields `n_ctx` and `n_prompt_tokens` and from the
+text of the other two (`ApiError.overContext`).
 
 **A request the engine refused with a 4xx** ran nothing. Its usage event is an `error` one with no input tokens, so
 nothing is billed, and the settlement gives the input estimate back to the organization's input bucket; the request

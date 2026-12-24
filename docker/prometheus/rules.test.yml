@@ -1026,12 +1026,13 @@ tests:
             exp_annotations:
               summary: "client text for m1 held a hard control-token string in the last hour"
               description: &control-text >-
-                A message or tool definition held a string that looks like the chat template's role markers (the hard class:
-                an angle bracket and a pipe, a short name, a pipe and an angle bracket). By default the guard neutralizes it
-                (a zero-width character goes after the first character, the visible text is unchanged, nothing is refused), so
-                this is a signal and not a failure: a document that quotes a template, or an injection attempt. No organization
-                is on the metric on purpose; ask the customer or look for the time in the access log. Whether a model should
-                reject instead is decided after the GPU day check G-05, not by this alert.
+                A message, tool definition or response_format schema held a string that looks like the chat template's role markers (the
+                hard class: an angle bracket and a pipe, a short name, a pipe and an angle bracket). By default the guard neutralizes it
+                (a zero-width character goes after the first character, the visible text is unchanged, the request is served), so
+                this is a signal and not a failure: a document that quotes a template, or an injection attempt. One in a
+                response_format schema is refused with a 400 instead, in either mode. No organization is on the metric on purpose; ask
+                the customer or look for the time in the access log. Whether a model should reject instead is decided after the GPU day
+                check G-05, not by this alert.
       - eval_time: 50m
         alertname: ControlTokensInContent
         exp_alerts:
@@ -1081,10 +1082,11 @@ tests:
               summary: "the request guard answered 400 invalid_role on m1 at least ten times in 10m"
               description: &guard-text >-
                 A client keeps sending requests the guard refuses: invalid_role (a message role outside the accepted list, for
-                example developer, which stays out until G-05), nesting_too_deep, or control_token_in_content (only for a model
-                whose hard-mode or soft-mode is reject). The customer gets a 400 for each, so a new SDK or a changed template is
-                the first thing to look for. The 400 text names the problem and never repeats the content; no organization is
-                on any metric, so the client is found from the customer's side or from the access log by time.
+                example developer, which stays out until G-05), nesting_too_deep, or control_token_in_content (for a model whose
+                hard-mode or soft-mode is reject, or for a control string in a response_format schema, which is refused in either
+                mode). The customer gets a 400 for each, so a new SDK or a changed template is the first thing to look for. The 400
+                text names the problem and never repeats the content; no organization is on any metric, so the client is found from
+                the customer's side or from the access log by time.
       - {eval_time: 20m, alertname: GuardRejections, exp_alerts: []}
 
   # Two refusals a minute is a client that is stuck, though no single minute looks like much: the window is the ten minutes.
