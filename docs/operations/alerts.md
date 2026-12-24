@@ -1,8 +1,8 @@
 # Alerts
 
-**On this page:** a table of all 24 rules, then nine sections, one for each kind of alert (is it up, is it fast enough, is the money right, the lease cache, the engine replicas, registered models, the request guard, refusal records, the prompt cache), which share the ten groups of `rules.yml` that hold alerts, with what to look at and the fix. It is long on purpose: other pages link to its rule headings.
+**On this page:** a table of all 30 rules, then nine sections, one for each kind of alert (is it up, is it fast enough, is the money right, the lease cache, the engine replicas, registered models, the request guard, refusal records, the prompt cache), which share the ten groups of `rules.yml` that hold alerts, with what to look at and the fix. It is long on purpose: other pages link to its rule headings.
 
-Prometheus evaluates 24 alert rules in `docker/prometheus/rules.yml`. This page is the reference for them: a table of every
+Prometheus evaluates 30 alert rules in `docker/prometheus/rules.yml`. This page is the reference for them: a table of every
 rule, then one entry for each saying what it means, what to look at first, the usual cause and the fix. The metrics the
 rules read are listed in the [Metrics reference](metrics.md), and how they are collected is on [Observability](observability.md).
 
@@ -39,6 +39,12 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 | [`SealLagHigh`](#seallaghigh) | `pipeline-health` | `carmona_usage_seal_lag_seconds` is over 180 | 5m | warning |
 | [`DebitLagHigh`](#debitlaghigh) | `pipeline-health` | `carmona_billing_debit_lag_seconds` is over 300 | 5m | critical |
 | [`LagGaugeMissing`](#laggaugemissing) | `pipeline-health` | `usage` or `billing` answers its scrape and has no lag gauge | 5m | warning |
+| [`DeploymentFailed`](#deploymentfailed) | `pipeline-health` | a launched deployment failed in the last 10 minutes | - | warning |
+| [`OrphanEngineStopped`](#orphanenginestopped) | `pipeline-health` | the audit stopped an engine that no deployment owned, in the last 10 minutes | - | warning |
+| [`MeterFailing`](#meterfailing) | `pipeline-health` | the passes of the machine meter keep failing with one reason | 5m | warning |
+| [`MeterLagHigh`](#meterlaghigh) | `pipeline-health` | `carmona_deployment_meter_unbilled_seconds` is over 900 | 10m | warning |
+| [`RentalStrayDeleted`](#rentalstraydeleted) | `pipeline-health` | the sweep deleted a rented machine that no deployment owned, in the last 10 minutes | - | warning |
+| [`RentalSweepFailing`](#rentalsweepfailing) | `pipeline-health` | the sweep of the provider account keeps failing: a delete, a read, or no provider key while a run is open | 10m | critical |
 | [`ReplicaUnhealthy`](#replicaunhealthy) | `engine-replicas` | the health gate has an engine replica out of rotation | 1m | warning |
 | [`ReplicaWentUnhealthy`](#replicawentunhealthy) | `engine-replicas` | a replica was taken out of rotation at least once in the last 10 minutes | - | warning |
 | [`ReplicaDrainOverdue`](#replicadrainoverdue) | `engine-replicas` | a drained replica is past its grace with requests still running | 2m | warning |
@@ -54,7 +60,7 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 `ttft:goodput_5m`, `itl:p95_5m`, `first_output:p95_5m`), `engine` five (`engine:requests_running`, `engine:requests_waiting`,
 `engine:requests_waiting_total`, `engine:queue_places`, `engine:cache_usage`) beside `EngineQueueSustained`, and `prompt-cache`
 four (`prompt_cache:tokens_rate_15m`, `prompt_cache:hit_ratio_15m`, `prompt_cache:hit_ratio_30m`, `prompt_cache:tokens_30m`).
-The thirteen recording rules and 24 alerts are 37 rules, and `docker/prometheus/rules.test.yml` has 111 test cases for them.
+The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/rules.test.yml` has 134 test cases for them.
 
 ## Is it up
 
@@ -92,6 +98,13 @@ The thirteen recording rules and 24 alerts are 37 rules, and `docker/prometheus/
 **First look:** TTFT p95 and the refusals on the SLO dashboard.
 **Usual cause:** more load than the model's slots carry.
 **Fix:** if the engine is healthy, revisit the number of slots. The engine's own cap (vLLM `--max-num-queued-reqs` counts running plus waiting) must be slots plus queue places, or the engine refuses before this fires.
+
+### DeploymentFailed
+
+**Means:** deployment-service failed a launched deployment in the last 10 minutes (`carmona_deployment_pipeline_failures_total`, by `reason`, the word kept on the deployment). The pipeline then retires its model, stops its engine and releases its machine by itself. The counter of every reason is at 0 from the start of deployment-service, and a value above 0 in a process younger than 10 minutes counts too, so neither the first failure of a reason nor one right after a restart is missed. Only a failure in a stretch of over 10 minutes in which Prometheus cannot scrape a running service is missed (`ServiceDown` fires then).
+**First look:** the deployment's [events](../services/deployment.md#events), which hold the tail of the engine's log when the engine failed, then the `deployment` container's log.
+**Usual cause:** a state that ran out of time (the `_timeout` reasons), an engine that did not start (`engine_failed`), or a serving engine or machine that stopped answering (`engine_lost`, `machine_lost`). One failure can be the customer's own, such as an engine flag the machine refuses.
+**Fix:** by the reason. The same reason again and again is the platform's, a provider's or the model registry's to repair.
 
 ## Is it fast enough
 
@@ -152,6 +165,41 @@ The thirteen recording rules and 24 alerts are 37 rules, and `docker/prometheus/
 **First look:** the service's log and the database it reads.
 **Usual cause:** a database or usage-service that does not answer. A service that does not answer its scrape at all is `ServiceDown`.
 **Fix:** restore the database or usage-service.
+
+### OrphanEngineStopped
+
+**Means:** the audit of deployment-service, which every 5 minutes asks each configured machine what it runs, found an engine of the platform's shape that no deployment owned, and stopped it. The machine ran and nobody was billed for that time.
+**First look:** the `deployment` container's log line that starts with `audit: stopped engine`. It names the machine and the engine, and the engine's id starts with the id of the deployment it came from.
+**Usual cause:** a stop that was lost, an engine that started after its deployment was stopped, or a second stack that uses the same machine. An engine that drains for several minutes is counted again.
+**Fix:** find why the deployment's stop did not reach the machine. One backend stack per machine.
+
+### MeterFailing
+
+**Means:** the passes of the machine meter (every 30 seconds) keep failing with one `reason` of `carmona_deployment_meter_failures_total`, so machine time is served and not debited. One failed pass does not alert.
+**First look:** the lines of the `deployment` container's log that start with `meter:`.
+**Usual cause:** by the reason. `billing_unavailable`: billing-service does not answer. `charge_refused`: billing answered a slice with a 400 or a 422, and that line waits for a person while the others go on. `clock_drift`: the clocks of the database and of the service are over 5 seconds apart, the whole pass is skipped and `carmona_deployment_meter_unbilled_seconds` is not updated.
+**Fix:** restore billing-service (the slice keeps its key and is posted when billing is back), follow [a machine-hour line that will not advance](../data/money.md#a-machine-hour-line-that-will-not-advance), or repair the clocks. The window of 2 minutes is typed for the default `carmona.deployment.meter.pass-every`; with a longer pass, make it a few passes long.
+
+### MeterLagHigh
+
+**Means:** `carmona_deployment_meter_unbilled_seconds`, the served time without a debit that the meter's last pass found due, has been over 900 seconds for 10 minutes. A healthy line comes due once a slice, reads at most one slice and one pass (330 seconds at the defaults) in the pass that bills it, and nothing in the next. A stuck line grows only while its deployment still serves: by 30 seconds a pass, so the alert fires about 20 minutes after it got stuck. The line of a stopped deployment is closed and stays at its value at the stop (at most those 330 seconds, unless it was already behind): the alert fires for it only if the sum is over 900.
+**First look:** `MeterFailing`, then the lines of the `deployment` container's log that start with `meter:`.
+**Usual cause:** a line that the meter skips for an error it does not count, or a fault that `MeterFailing` names. The gauge is a sum over all due lines, so from about 30 priced deployments a healthy meter can stay above 900.
+**Fix:** repair the cause. The time stays on its lines and is debited when the meter gets through.
+
+### RentalStrayDeleted
+
+**Means:** the [sweep](rented-machines.md#the-sweep) of deployment-service, which every minute holds the pods of the provider account against its rows, found a pod that no deployment owned and deleted it (`carmona_rental_sweep_total`, `result="pod_deleted"`). It ran at the provider's price with nothing to bill it to. One pod is enough; a template costs nothing and does not fire it. As with `DeploymentFailed`, a delete right after a restart counts, and one in a stretch of over 10 minutes without a scrape is missed.
+**First look:** the `deployment` container's log line that starts with `rental sweep: deleted the pod`. It names the deployment and the run.
+**Usual cause:** a delete of the run's machine that was lost, a rent whose answer was lost, or a second installation on the same provider key.
+**Fix:** find why the run did not delete its own machine. One provider key serves one installation.
+
+### RentalSweepFailing
+
+**Means:** the sweep has failed pass after pass for 10 minutes (`result` of `carmona_rental_sweep_total`: `delete_failed`, `unreadable` or `no_key`, in any mix), so a rented machine that nothing else ends can go on costing money. One bad pass, or two in a row, does not fire it.
+**First look:** the provider's own page, then the lines of the `deployment` container's log that start with `rental sweep:`.
+**Usual cause:** by the result. `unreadable`: the provider's lists or the database cannot be read. `delete_failed`: the provider refuses a delete or does not answer it; a template counts too, which costs nothing, and the log line says which it is. `no_key`: a run is open and the key file held no readable key when the service started.
+**Fix:** end there by hand every machine that no deployment should have. Then check the key file and restart deployment-service (the key is read at the start), or wait for the provider. The window of 3 minutes is typed for a pass a minute.
 
 ## Is the lease cache there
 

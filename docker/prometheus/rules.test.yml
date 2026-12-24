@@ -1951,3 +1951,322 @@ tests:
       - {series: 'carmona_inference_refusal_records_left_out_total{job="inference", instance="10.0.0.2:8081", model="org-1/m1", reason="buffer_full"}', values: '3x200'}
     alert_rule_test:
       - {eval_time: 30m, alertname: RefusalRecordsLost, exp_alerts: []}
+
+  # --- Failures with every service up: launched deployments, orphan engines and the machine meter -----------------------------------------
+  # The pipeline's counters are at 0 from the start of deployment-service; process_start_time_seconds says how old that start is (negative: long before the test's time 0).
+
+  - name: DeploymentFailed fires on the first failure of a reason in an old process and resolves after ten minutes
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_failed"}', values: '0x20 1x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x101'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: DeploymentFailed, exp_alerts: []}
+      - eval_time: 6m
+        alertname: DeploymentFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, reason: engine_failed}
+            exp_annotations:
+              summary: "a launched deployment failed (engine_failed) in the last 10m"
+              description: &deployment-failed-text >-
+                deployment-service failed a launched deployment, and the pipeline then retires its model, stops its engine and releases
+                its machine by itself. reason is the word kept on the deployment. One failure can be the customer's own (an engine flag
+                the machine refuses); the same reason again and again is the platform's, a provider's or the model registry's. The events
+                of the deployment say what happened, with the tail of the engine's log when the engine failed; then the deployment
+                container's log.
+      - {eval_time: 16m, alertname: DeploymentFailed, exp_alerts: []}
+
+  - name: DeploymentFailed fires on a further failure of a reason and stays quiet while the counter does not move
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_failed"}', values: '3x79 4x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x160'}
+    alert_rule_test:
+      - {eval_time: 19m, alertname: DeploymentFailed, exp_alerts: []}
+      - eval_time: 21m
+        alertname: DeploymentFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, reason: engine_failed}
+            exp_annotations:
+              summary: "a launched deployment failed (engine_failed) in the last 10m"
+              description: *deployment-failed-text
+      - {eval_time: 31m, alertname: DeploymentFailed, exp_alerts: []}
+
+  # A missed scrape marks every series of the target stale. Nothing failed, so nothing fires, ten minutes later either.
+  - name: DeploymentFailed stays quiet around one missed scrape
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_failed"}', values: '3x40 stale 3x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x40 stale -3600x80'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: DeploymentFailed, exp_alerts: []}
+      - {eval_time: 20m15s, alertname: DeploymentFailed, exp_alerts: []}
+
+  - name: DeploymentFailed stays quiet around a scrape gap of six minutes
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_failed"}', values: '3x40 stale _x23 3x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x40 stale _x23 -3600x80'}
+    alert_rule_test:
+      - {eval_time: 17m, alertname: DeploymentFailed, exp_alerts: []}
+      - {eval_time: 21m, alertname: DeploymentFailed, exp_alerts: []}
+      - {eval_time: 24m, alertname: DeploymentFailed, exp_alerts: []}
+
+  # Down from 10m to 25m, and a launch fails before the first scrape of the new process: the series shows no increase, the young process does.
+  - name: DeploymentFailed fires on a failure right after the service is back
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_failed"}', values: '3x40 stale _x58 1x40'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x40 stale _x58 1485x40'}
+    alert_rule_test:
+      - eval_time: 26m
+        alertname: DeploymentFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, reason: engine_failed}
+            exp_annotations:
+              summary: "a launched deployment failed (engine_failed) in the last 10m"
+              description: *deployment-failed-text
+      - {eval_time: 36m, alertname: DeploymentFailed, exp_alerts: []}
+
+  - name: DeploymentFailed stays quiet after a restart with old failures and no new one
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_failed"}', values: '3x40 0x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x40 610x80'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: DeploymentFailed, exp_alerts: []}
+      - {eval_time: 19m, alertname: DeploymentFailed, exp_alerts: []}
+
+  - name: DeploymentFailed fires after a restart on a reason whose count equals the old one
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_failed"}', values: '1x40 stale 1x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x40 stale 620x80'}
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: DeploymentFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, reason: engine_failed}
+            exp_annotations:
+              summary: "a launched deployment failed (engine_failed) in the last 10m"
+              description: *deployment-failed-text
+      - {eval_time: 21m, alertname: DeploymentFailed, exp_alerts: []}
+
+  - name: OrphanEngineStopped fires on the first orphan in an old process and resolves after ten minutes
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_orphans_stopped_total{job="deployment", instance="deployment:8081"}', values: '0x20 1x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x101'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: OrphanEngineStopped, exp_alerts: []}
+      - eval_time: 6m
+        alertname: OrphanEngineStopped
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "an engine that no deployment owned was stopped in the last 10m"
+              description: &orphan-text >-
+                deployment-service's audit found an engine of the platform's shape on a configured machine with no deployment to own
+                it, and stopped it. The machine ran and nobody was billed for that time. The log line starts with "audit: stopped
+                engine" and names the machine and the engine; the engine id starts with the id of the deployment it came from. An engine
+                that drains for several minutes is counted again. Also check that no second stack uses the machine.
+      - {eval_time: 16m, alertname: OrphanEngineStopped, exp_alerts: []}
+
+  - name: OrphanEngineStopped fires on an orphan stopped before the first scrape of a new process
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_orphans_stopped_total{job="deployment", instance="deployment:8081"}', values: '1x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '0x80'}
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OrphanEngineStopped
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "an engine that no deployment owned was stopped in the last 10m"
+              description: *orphan-text
+      - {eval_time: 11m, alertname: OrphanEngineStopped, exp_alerts: []}
+
+  - name: OrphanEngineStopped stays quiet after a restart with old orphans and no new one
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_orphans_stopped_total{job="deployment", instance="deployment:8081"}', values: '2x40 0x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x40 610x80'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: OrphanEngineStopped, exp_alerts: []}
+
+  # The meter passes every 30 s and a pass that cannot post a slice tries the same one again, so a failure that lasts moves the counter at every pass.
+  - name: MeterFailing fires after 5m of failed passes and resolves when they stop
+    interval: 30s
+    input_series:
+      - {series: 'carmona_deployment_meter_failures_total{job="deployment", instance="deployment:8081", reason="charge_refused"}', values: '1+1x20 21x20'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: MeterFailing, exp_alerts: []}
+      - eval_time: 7m
+        alertname: MeterFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, reason: charge_refused}
+            exp_annotations:
+              summary: "the machine meter has been failing (charge_refused) for 5m"
+              description: >-
+                deployment-service's meter has failed pass after pass, so machine time is served and not debited. billing_unavailable:
+                billing-service does not answer; the slice keeps its key and is posted when billing is back. charge_refused: billing
+                answered a slice with a 400 or a 422 and that line waits for a person (docs/data/money.md, a machine-hour line that
+                will not advance); the other lines go on. clock_drift: the clocks of the database and of the service are over 5 s apart,
+                the whole pass is skipped and the unbilled gauge is not updated.
+      - {eval_time: 13m, alertname: MeterFailing, exp_alerts: []}
+
+  - name: MeterFailing stays quiet for one failed pass
+    interval: 30s
+    input_series:
+      - {series: 'carmona_deployment_meter_failures_total{job="deployment", instance="deployment:8081", reason="billing_unavailable"}', values: '1x19 2x40'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: MeterFailing, exp_alerts: []}
+      - {eval_time: 16m, alertname: MeterFailing, exp_alerts: []}
+
+  # A healthy line reads at most a slice and a pass in the pass that bills it and nothing in the next; many lines can keep the sum high but under the bound.
+  # One pass of a long catch-up reads far more and is gone 30 s later.
+  - name: MeterLagHigh stays quiet for a healthy meter and for one pass of catch-up
+    interval: 30s
+    input_series:
+      - {series: 'carmona_deployment_meter_unbilled_seconds{job="deployment", instance="spikes:8081"}', values: '0x9 330 0x8 660 0x8 3600 0x30'}
+      - {series: 'carmona_deployment_meter_unbilled_seconds{job="deployment", instance="busy:8081"}', values: '870x60'}
+    alert_rule_test:
+      - {eval_time: 5m, alertname: MeterLagHigh, exp_alerts: []}
+      - {eval_time: 10m, alertname: MeterLagHigh, exp_alerts: []}
+      - {eval_time: 15m, alertname: MeterLagHigh, exp_alerts: []}
+      - {eval_time: 25m, alertname: MeterLagHigh, exp_alerts: []}
+
+  - name: MeterLagHigh fires for a line that stays behind and resolves when it is billed
+    interval: 30s
+    input_series:
+      - {series: 'carmona_deployment_meter_unbilled_seconds{job="deployment", instance="deployment:8081"}', values: '330+30x60 0x20'}
+    alert_rule_test:
+      - {eval_time: 19m, alertname: MeterLagHigh, exp_alerts: []}
+      - eval_time: 21m
+        alertname: MeterLagHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, job: deployment, instance: "deployment:8081"}
+            exp_annotations:
+              summary: "26m 30s of machine time has been due and not debited for 10m"
+              description: >-
+                The meter has found more than 15 minutes of served machine time without a debit, pass after pass, so it is falling
+                behind. MeterFailing names the causes that are counted; with it quiet, look in the deployment container's log for lines
+                that start with "meter:" (a line skipped for another error is only logged). The time stays on its lines and is debited
+                when the meter gets through.
+      - {eval_time: 31m, alertname: MeterLagHigh, exp_alerts: []}
+
+  # The sweep of the provider account passes every minute. A pod it had to delete ran with no deployment to bill, so one is enough; the counter is there at 0
+  # from the start of deployment-service, and a delete before the first scrape of a new process shows only in the young process.
+  - name: RentalStrayDeleted fires on the first stray pod in an old process and resolves after ten minutes
+    interval: 15s
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="pod_deleted"}', values: '0x20 1x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x101'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: RentalStrayDeleted, exp_alerts: []}
+      - eval_time: 6m
+        alertname: RentalStrayDeleted
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "a rented machine that no deployment owned was deleted in the last 10m"
+              description: &stray-text >-
+                deployment-service's sweep of the provider account found a pod with this platform's name that no deployment owned, and deleted it. It
+                ran, at the provider's price, with nothing to bill it to. The log line starts with "rental sweep: deleted the pod" and names the
+                deployment and the run it was made for. Find why that run did not delete its own machine, and that no second installation uses the
+                same provider key.
+      - {eval_time: 16m, alertname: RentalStrayDeleted, exp_alerts: []}
+
+  - name: RentalStrayDeleted fires on a pod deleted before the first scrape of a new process
+    interval: 15s
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="pod_deleted"}', values: '1x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '0x80'}
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: RentalStrayDeleted
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "a rented machine that no deployment owned was deleted in the last 10m"
+              description: *stray-text
+      - {eval_time: 11m, alertname: RentalStrayDeleted, exp_alerts: []}
+
+  - name: RentalStrayDeleted stays quiet after a restart with old strays and no new one
+    interval: 15s
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="pod_deleted"}', values: '2x40 0x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x40 610x80'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: RentalStrayDeleted, exp_alerts: []}
+      - {eval_time: 19m, alertname: RentalStrayDeleted, exp_alerts: []}
+
+  # A template costs nothing: deleting one fires neither rule, in an old process and in a new one.
+  - name: RentalStrayDeleted and RentalSweepFailing stay quiet for a stray template alone
+    interval: 15s
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="old:8081", result="template_deleted"}', values: '0x20 1x80'}
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="old:8081", result="pod_deleted"}', values: '0x101'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="old:8081"}', values: '-3600x101'}
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="new:8081", result="template_deleted"}', values: '1x101'}
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="new:8081", result="pod_deleted"}', values: '0x101'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="new:8081"}', values: '0x101'}
+    alert_rule_test:
+      - {eval_time: 1m, alertname: RentalStrayDeleted, exp_alerts: []}
+      - {eval_time: 6m, alertname: RentalStrayDeleted, exp_alerts: []}
+      - {eval_time: 17m, alertname: RentalSweepFailing, exp_alerts: []}
+
+  # One bad pass a minute for 18 minutes: the provider's lists cannot be read, then a delete is refused, then there is no key. It is one outage.
+  - name: RentalSweepFailing fires after 10m of bad passes of any of the three results and resolves when they stop
+    interval: 1m
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="unreadable"}', values: '0+1x6 6x24'}
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="delete_failed"}', values: '0x6 1+1x5 6x18'}
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="no_key"}', values: '0x12 1+1x5 6x12'}
+    alert_rule_test:
+      - {eval_time: 9m, alertname: RentalSweepFailing, exp_alerts: []}
+      - eval_time: 12m
+        alertname: RentalSweepFailing
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "the sweep of rented machines has been failing for 10m"
+              description: &sweep-failing-text >-
+                deployment-service's sweep of the provider account has failed pass after pass, so a rented machine that nothing else ends can go on
+                costing money. Look at the provider's own page and end there by hand every machine that no deployment should have. Check the
+                provider's key file: without a readable key nothing is deleted, and the key is read at the start. The log lines start with "rental
+                sweep:" and say which it is, a list that cannot be read, a delete that is refused (of a template too) or no key.
+      - eval_time: 19m
+        alertname: RentalSweepFailing
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "the sweep of rented machines has been failing for 10m"
+              description: *sweep-failing-text
+      - {eval_time: 25m, alertname: RentalSweepFailing, exp_alerts: []}
+
+  - name: RentalSweepFailing stays quiet for one bad pass
+    interval: 1m
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="unreadable"}', values: '0x4 1x30'}
+    alert_rule_test:
+      - {eval_time: 6m, alertname: RentalSweepFailing, exp_alerts: []}
+      - {eval_time: 16m, alertname: RentalSweepFailing, exp_alerts: []}
+
+  - name: RentalSweepFailing stays quiet for two bad passes
+    interval: 1m
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="delete_failed"}', values: '0x4 1 2x30'}
+    alert_rule_test:
+      - {eval_time: 7m, alertname: RentalSweepFailing, exp_alerts: []}
+      - {eval_time: 16m, alertname: RentalSweepFailing, exp_alerts: []}
+
+  - name: RentalSweepFailing stays quiet after a restart with old failures and no new one
+    interval: 15s
+    input_series:
+      - {series: 'carmona_rental_sweep_total{job="deployment", instance="deployment:8081", result="delete_failed"}', values: '30x40 0x80'}
+      - {series: 'process_start_time_seconds{job="deployment", instance="deployment:8081"}', values: '-3600x40 610x80'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: RentalSweepFailing, exp_alerts: []}
+      - {eval_time: 25m, alertname: RentalSweepFailing, exp_alerts: []}

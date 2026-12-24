@@ -1,8 +1,8 @@
 # Troubleshooting
 
 This is a how-to page for a failed run. Each entry is a symptom you see, the cause the scripts and workflows already know
-about, and the fix. They are in the order you meet them: getting the code, building, starting the stack, the smoke test, the
-docs site. The causes come from the comments and the error messages in `docker/` and in the workflows; where the page says it
+about, and the fix. They are in the order you meet them: getting the code, building, starting the stack, the smoke test, rented
+machines, the docs site. The causes come from the comments and the error messages in `docker/` and in the workflows; where the page says it
 is not sure, nobody has seen it fail.
 
 For a red CI run, find the failing step in [the table of steps](ci.md#the-ci-workflow), then the entry here that matches its message.
@@ -140,7 +140,13 @@ You set `FLEET=1` on a stack that was not started with `compose.fleet.yaml`. Sta
 
 ### An alert fires while you work
 
-[Alerts](alerts.md) says, for each of the 24 rules, what it means, what to look at first and what to do. [Running it locally](running.md#the-daily-gpu-window) puts the engine ones in the order of a GPU window. If the Docker VM stops answering, see [the memory section](running.md#memory-on-one-host).
+[Alerts](alerts.md) says, for each of the 30 rules, what it means, what to look at first and what to do. [Running it locally](running.md#the-daily-gpu-window) puts the engine ones in the order of a GPU window. If the Docker VM stops answering, see [the memory section](running.md#memory-on-one-host).
+
+## Rented machines
+
+### The alert `RentalSweepFailing` fires
+
+A rented machine can be costing money with nobody to stop it: the [sweep](rented-machines.md#the-sweep) has failed for 10 minutes. Open the provider's own page and end there by hand every machine that no deployment should have. Then read the lines of the `deployment` container that start with `rental sweep:`. With no readable key, put the key in the file that `carmona.deployment.rental.api-key-file` names and restart deployment-service, because the key is read at the start. A list that cannot be read or a delete that is refused is the provider's or the database's to mend; the sweep tries again every minute. [The alert](alerts.md#rentalsweepfailing) has the causes by result.
 
 ## The docs site
 
