@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-24, the offers say how fast a machine really downloaded
+
+The platform now keeps the download speed it measured on a rented machine. The [offer of that machine](services/catalog.md#machines) carries it as `measuredDownloadMbps`, a machine [given back as too slow](operations/rented-machines.md#the-limits-of-a-run) is listed last among those of its price for a week, and the failed deployment says the speed.
+
 ## 2026-12-24, a launch can say the most it pays per hour
 
 A launch and a resume of a rented machine take an optional [`maxPricePerHourMicroUsd`](api/reference-usage.md#post-organizationsorgdeploymentslaunch). A machine that costs more an hour by then is refused with 409 `price_changed` and its price, before anything is written. The ceiling also holds at the rent and on the running machine, where a price above it fails the run `price_changed`. Row 80 of [Known gaps](reference/gaps.md#4-closed-rows) is closed.
