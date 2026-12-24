@@ -243,6 +243,7 @@ A launch makes the platform start an engine on a machine, so deployment-service 
 What this does not protect, in the order of the [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md):
 
 - **The link to the agent is plain `http`.** The private network between the stack and the machine is assumed to encrypt its own traffic. The engine's key crosses it on the way to the agent. A machine reached across the open internet runs the agent in TLS mode instead, and the backend's clients of it trust one pinned certificate and never fall back to `http`.
+- **The engine's control routes ask no key.** The engine is published on loopback, and the network reaches it only through [the agent's door](../operations/own-machine.md#the-engines-port), which passes four requests. A process on the machine, and another container on its default bridge network, still reach the engine's own port.
 - **The Docker socket is root on the machine**, and the agent holds it. The key, a port that only the private network reaches, the digest allow list, the closed flag table and the missing shell are what limit the agent.
 - **The network of the engine is open.** The engine container sits on Docker's default bridge network and can open connections to the machine's local network. A model repository cannot run code in the engine, but the network is not closed. The [runbook](../operations/own-machine.md#close-the-network-of-the-engine) names the two mitigations, and neither is applied for you.
 

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -22,7 +23,8 @@ import (
 )
 
 type config struct {
-	listen, key, bind, volume, socket, cacheDir, engineTLS string
+	listen, key, bind, volume, socket, cacheDir, engineTLS string // bind: the address Docker publishes the engine's port on
+	door                                                   string // plain mode: where the agent serves the engine's port itself, or empty
 	entries                                                []string
 	tls, pullAtStart                                       bool
 }
@@ -81,6 +83,16 @@ func loadConfig(getenv func(string) string) (config, error) {
 	case "":
 		if c.engineTLS != "" {
 			return fail("AGENT_ENGINE_TLS_LISTEN", "is set without AGENT_TLS=1")
+		}
+		// vLLM asks no key on its control routes (/pause, /abort_requests). So when AGENT_ENGINE_BIND is an address the network reaches, the engine is
+		// published on loopback only and the agent serves its port there, with the door of TLS mode in front and no TLS (runPlain). That takes the
+		// host's network, where no -p keeps the API to one address: AGENT_LISTEN has to.
+		if a, _ := netip.ParseAddr(c.bind); !a.IsLoopback() {
+			host, _, _ := net.SplitHostPort(c.listen)
+			if h, _ := netip.ParseAddr(host); h.IsUnspecified() {
+				return fail("AGENT_LISTEN", "must be one address of this machine, never 0.0.0.0, unless AGENT_ENGINE_BIND is loopback: the agent is on the host's network")
+			}
+			c.door, c.bind = net.JoinHostPort(c.bind, enginePort), "127.0.0.1"
 		}
 	case "1":
 		c.tls = true
@@ -150,11 +162,27 @@ func main() {
 		}
 		return
 	}
+	if err := runPlain(ctx, c, a, l); err != nil {
+		l.Fatal(err)
+	}
+}
+
+// runPlain serves the API over plain http, and the engine's door when there is one (c.door), until ctx ends.
+func runPlain(ctx context.Context, c config, a *Agent, l *log.Logger) error {
 	srv := &http.Server{
 		Addr:              c.listen,
 		Handler:           a,
 		ReadHeaderTimeout: 5 * time.Second,
 		ErrorLog:          l,
+	}
+	// no error log, as on the TLS doors: the server's own text holds a client address and a Go network error
+	door := &http.Server{Handler: newEngineProxy(net.JoinHostPort(c.bind, enginePort)), ReadHeaderTimeout: 5 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
+	if c.door != "" {
+		ln, err := net.Listen("tcp", c.door)
+		if err != nil && !errors.Is(err, syscall.EADDRINUSE) { // no engine could be reached: better not start at all
+			return errors.New("AGENT_ENGINE_BIND must be an address of this machine, and the agent must run with --network host")
+		}
+		go serveDoor(ctx, door, c.door, ln, l)
 	}
 	done := make(chan struct{})
 	go func() { // docker stop sends SIGTERM: finish what is in flight, then leave
@@ -163,10 +191,30 @@ func main() {
 		down, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		srv.Shutdown(down)
+		door.Shutdown(down)
 	}()
 	l.Printf("listening on %s", c.listen)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		l.Fatal(err)
+		return err
 	}
 	<-done
+	return nil
+}
+
+// serveDoor serves the engine's door on ln, or, when addr was taken at start (ln is nil), as soon as it is free: an engine that an older agent
+// started is published on that very address, and it serves on until it is stopped.
+func serveDoor(ctx context.Context, door *http.Server, addr string, ln net.Listener, l *log.Logger) {
+	if ln == nil {
+		l.Printf("%s is taken: the engine's door waits until it is free", addr)
+	}
+	for ln == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+		ln, _ = net.Listen("tcp", addr)
+	}
+	l.Printf("listening on %s (engine door)", addr)
+	door.Serve(ln) // ends with door.Shutdown
 }
