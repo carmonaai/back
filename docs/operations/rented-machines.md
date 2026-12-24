@@ -80,7 +80,7 @@ The rent is one step of the start, safe to repeat: every time it looks at what t
 5. The pod is rented with an idempotency key of the run, so that a repeat never rents a second one, and its id is stored at once.
 6. The provider is told when to remove the pod (the time limit and the grace), and the template, which holds the agent's key, is deleted.
 
-A rent the provider refuses, with no pod of the name listed, closes the run at no cost and deletes the template, and the deployment fails `budget_short` (the budget or balance at the provider), `price_changed` or `offer_gone`. Anything else (no answer, a timeout, a 429 or a server error, a list that cannot be read, or a refusal while the pod is listed) ends nothing: the step comes again, on the open run when its row was written, until `requested` runs out of time (`machine_unreachable`).
+A rent the provider refuses, with no pod of the name listed, closes the run at no cost and deletes the template, and the deployment fails `budget_short` (the budget or balance at the provider), `price_changed` or `offer_gone`. A template of step 4 that the provider refuses (a 4xx other than 408, 425 and 429) fails the deployment at once with the same reasons: no rent call was sent, so the run is closed at no cost when it is released. Anything else (no answer, a timeout, a 429 or a server error, a list that cannot be read, or a refusal while the pod is listed) ends nothing: the step comes again, on the open run when its row was written, until `requested` runs out of time (`machine_unreachable`).
 
 ## The agent of a rented machine
 
