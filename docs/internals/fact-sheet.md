@@ -247,7 +247,7 @@ a staff grant) and no customer console. Password reset is throttled per account 
 per email address. **The flood brake is Valkey-backed** (one Lua token bucket, shared by replicas) and answers an
 OpenAI-shaped 429 with `retry-after` and `retry-after-ms`; only its fail-open path keeps an in-memory bucket, for
 the case where Valkey itself is unreachable. **Observability exists**: `docker/prometheus/rules.yml` holds the
-recording rules and 24 alert rules and `docker/grafana/dashboards/` the three dashboards. What is missing is an
+recording rules and 28 alert rules and `docker/grafana/dashboards/` the three dashboards. What is missing is an
 **Alertmanager destination** (`rules.yml` 2 says there is deliberately none), so the rules fire into nothing.
 Tracing is not wired: no service has a tracing dependency and no log line carries a trace id. Per-service
 p95/p99 needs `management.metrics.distribution.percentiles-histogram.http.server.requests: true` in each

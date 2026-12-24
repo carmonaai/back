@@ -12,7 +12,7 @@ fires on what, and what to do about it, is on [Alerts](alerts.md). To open Grafa
   <title id="dobs-title">A metric's path from the service to an alert nobody is sent</title>
   <desc id="dobs-desc">inference-service publishes its indicators on the management port; the engine exposes
   its own counters. Prometheus scrapes both every fifteen seconds and evaluates its rule file every sixty
-  seconds, producing recording rules and twenty-four alerts. Grafana draws provisioned dashboards and lists those
+  seconds, producing recording rules and twenty-eight alerts. Grafana draws provisioned dashboards and lists those
   alert rules and their firing state. There is no Alertmanager, so a firing rule reaches no destination.</desc>
 
   <defs>
@@ -52,7 +52,7 @@ fires on what, and what to do about it, is on [Alerts](alerts.md). To open Grafa
   <g class="cmn-node cmn-node--accent" id="dobs-rules" aria-labelledby="dobs-rules-label">
     <rect x="350" y="80" width="120" height="58" rx="10"/>
     <text id="dobs-rules-label" x="410" y="100">rules.yml</text>
-    <text class="cmn-sub" x="410" y="118">24 alerts</text>
+    <text class="cmn-sub" x="410" y="118">28 alerts</text>
   </g>
 
   <g class="cmn-node cmn-node--accent" id="dobs-grafana" aria-labelledby="dobs-grafana-label">
@@ -115,7 +115,7 @@ Step 5 is where it stops: a firing rule reaches no destination, because none has
 2. **Prometheus scrapes every 15 s**: fourteen jobs, one per service (eleven), one per engine kind (`engine` is the simulator,
    `vllm` the real engine) and Prometheus itself. `inference`, `gateway` and the engines are found through DNS, one target per replica.
 3. **`rules.yml` is evaluated once a minute** (the file sets no interval, so Prometheus's default applies). It has eleven
-   groups with thirteen recording rules and twenty-four alerts.
+   groups with thirteen recording rules and twenty-eight alerts.
 4. **Grafana draws three provisioned dashboards** and lists the alert rules and their state. Dashboards are files
    (`allowUiUpdates: false`), so a change made in the browser does not survive the next restart.
 5. **Nothing leaves the machine.** There is no Alertmanager and no destination, so a firing rule is a colour on a
@@ -216,7 +216,7 @@ Two scripts in `docker/` prove the files without a running stack. CI runs both i
 dashboards", after "Check the copies agree" and after the modules are fetched (the second script needs the Java source):
 
 - `docker/check-prometheus.sh` checks the config and the rules with `promtool` in the pinned Prometheus image, runs `promtool test rules`
-  on `rules.test.yml` (111 test cases) and checks that `inference`, `gateway`, `engine` and `vllm` are scraped through DNS discovery.
+  on `rules.test.yml` (126 test cases) and checks that `inference`, `gateway`, `engine` and `vllm` are scraped through DNS discovery.
   It needs Docker and nothing else.
 - `docker/check-dashboards.sh` checks each file in `grafana/dashboards`: valid JSON, a uid, unique panel ids, every panel on the
   `prometheus` datasource with an expression, every expression parsed by `promtool`, and every `carmona_` name a panel or `rules.yml`
@@ -273,7 +273,7 @@ Named rather than papered over. An empty panel that says so is a finding; a subs
   — most metric names, tags and bucket boundaries, with the tag rule in its comment.
 - [Reconciler.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Reconciler.java)
   — the tolerance, the engine counter names and the mismatch gauge.
-- [rules.yml](https://github.com/carmonaai/back/blob/main/docker/prometheus/rules.yml) — the recording rules and all twenty-four
+- [rules.yml](https://github.com/carmonaai/back/blob/main/docker/prometheus/rules.yml) — the recording rules and all twenty-eight
   alerts, each with what an operator should do about it.
 - [prometheus.yml](https://github.com/carmonaai/back/blob/main/docker/prometheus/prometheus.yml) — the scrape jobs and the 15 s interval.
 - [Alerts](alerts.md) — every alert, what it means and what to do.

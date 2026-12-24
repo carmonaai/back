@@ -239,8 +239,8 @@ groups:
             refusals. If the engine is idle, look at Valkey (LeaseStoreDown, its latency) and at inference-service's
             CPU. Refused requests are not in this number; PayingTierRefusals counts them.
 
-  # Pipelines that fail without anything going down (OPEN-15). Each reads a gauge the service already exports, so none of
-  # these needs new Java; each threshold is derived from the services' own timings and is wrong if those are re-tuned.
+  # Pipelines that fail without anything going down (OPEN-15). Each reads a gauge or a counter the service exports; each
+  # threshold is derived from the services' own timings and is wrong if those are re-tuned.
   - name: pipeline-health
     rules:
       # carmona_inference_lease_store_unavailable is 1 while a replica's call to Valkey fails (Leases.unavailable); the
@@ -320,6 +320,75 @@ groups:
             does not): the gauge is absent, not 0, so SealLagHigh and DebitLagHigh read nothing and a stuck
             pipeline would pass unnoticed. Check the service's log and the database it reads; a service that does
             not answer its scrape at all is ServiceDown.
+
+      # A launched deployment that failed (DeploymentPipeline counts it once, on the move to stopping). No `for`: a launch fails once. The counter of every reason
+      # is there at 0 from the start of deployment-service, so the first failure of a reason is an increase. A failure that is counted before the first scrape
+      # of a new process shows no increase: a counter starts at 0 with its process, so above 0 in a process younger than 10 minutes is a failure of the last 10.
+      # ponytail: a failure while Prometheus cannot scrape a running service for over 10 minutes is lost (ServiceDown fires then).
+      - alert: DeploymentFailed
+        expr: |
+          sum by (reason) (increase(carmona_deployment_pipeline_failures_total[10m])) > 0
+            or
+          sum by (reason) (carmona_deployment_pipeline_failures_total > 0 and on (job, instance) (time() - process_start_time_seconds < 600))
+        labels: {severity: warning}
+        annotations:
+          summary: "a launched deployment failed ({{ $labels.reason }}) in the last 10m"
+          description: >-
+            deployment-service failed a launched deployment, and the pipeline then retires its model, stops its engine and releases
+            its machine by itself. reason is the word kept on the deployment. One failure can be the customer's own (an engine flag
+            the machine refuses); the same reason again and again is the platform's, a provider's or the model registry's. The events
+            of the deployment say what happened, with the tail of the engine's log when the engine failed; then the deployment
+            container's log.
+
+      # The audit found an engine on a configured machine that no deployment owns and stopped it: the machine ran and nobody was billed for that time. Both
+      # branches as in DeploymentFailed.
+      - alert: OrphanEngineStopped
+        expr: |
+          sum(increase(carmona_deployment_pipeline_orphans_stopped_total[10m])) > 0
+            or
+          sum(carmona_deployment_pipeline_orphans_stopped_total > 0 and on (job, instance) (time() - process_start_time_seconds < 600))
+        labels: {severity: warning}
+        annotations:
+          summary: "an engine that no deployment owned was stopped in the last 10m"
+          description: >-
+            deployment-service's audit found an engine of the platform's shape on a configured machine with no deployment to own
+            it, and stopped it. The machine ran and nobody was billed for that time. The log line starts with "audit: stopped
+            engine" and names the machine and the engine; the engine id starts with the id of the deployment it came from. An engine
+            that drains for several minutes is counted again. Also check that no second stack uses the machine.
+
+      # The machine meter passes every pass-every (30 s) and a pass that cannot post a slice tries the same one next time, so a failure that lasts moves the
+      # counter at every pass, and one failed pass (billing restarting) does not last: 2m of window holds four passes, and the 5m of `for` is longer than it.
+      # ponytail: 2m and 5m are typed for a 30 s pass; with another carmona.deployment.meter.pass-every, make the window a few passes long.
+      - alert: MeterFailing
+        expr: sum by (reason) (increase(carmona_deployment_meter_failures_total[2m])) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "the machine meter has been failing ({{ $labels.reason }}) for 5m"
+          description: >-
+            deployment-service's meter has failed pass after pass, so machine time is served and not debited. billing_unavailable:
+            billing-service does not answer; the slice keeps its key and is posted when billing is back. charge_refused: billing
+            answered a slice with a 400 or a 422 and that line waits for a person (docs/data/money.md, a machine-hour line that
+            will not advance); the other lines go on. clock_drift: the clocks of the database and of the service are over 5 s apart,
+            the whole pass is skipped and the unbilled gauge is not updated.
+
+      # carmona_deployment_meter_unbilled_seconds (MeterMetrics) is the served time with no debit that the last pass found due, summed over its lines before it
+      # posts. A healthy line comes due once a slice, reads at most one slice and one pass (330 s at the defaults, 5m and 30s) in the pass that bills it, and
+      # nothing in the next one. 900 is nearly three of those, and no single pass lasts the 10m of `for`. A line that the meter skips for an error it does not
+      # count grows by 30 s a pass, so this fires about 20 minutes after it got stuck.
+      # ponytail: a sum over the lines, so from about 30 priced deployments a healthy meter can stay above 900; upgrade path: export the age of the oldest
+      # due line and compare that.
+      - alert: MeterLagHigh
+        expr: carmona_deployment_meter_unbilled_seconds > 900
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | humanizeDuration }} of machine time has been due and not debited for 10m"
+          description: >-
+            The meter has found more than 15 minutes of served machine time without a debit, pass after pass, so it is falling
+            behind. MeterFailing names the causes that are counted; with it quiet, look in the deployment container's log for lines
+            that start with "meter:" (a line skipped for another error is only logged). The time stays on its lines and is debited
+            when the meter gets through.
 
   # The replica gates and the engine contract (DeepInfer packages WP-03, WP-08 and WP-09B). Every inference-service replica exports
   # these metrics, and the drain numbers are the same fleet-wide values on each of them (the leases are in Valkey), so every

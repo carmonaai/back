@@ -34,6 +34,8 @@ Chosen: the meter of deployment-service debits the ledger itself, one slice at a
 - **A line that billing refuses waits for an operator.** The entry is a `usage` entry in the same ledger, so the reconciliation covers it, and a standing check compares each line with its ledger rows. The way out is on [Money](../data/money.md#a-machine-hour-line-that-will-not-advance).
 - The meter has metrics and no alert rule yet.
 
+> **Update, 2026-12-24.** The alerts [`MeterFailing`](../operations/alerts.md#meterfailing) and [`MeterLagHigh`](../operations/alerts.md#meterlaghigh) read the meter's metrics.
+
 ## More information
 
 - [Money](../data/money.md) states the arithmetic, the bound and the runbook. [Billing](../services/billing.md) has the endpoint.

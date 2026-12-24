@@ -12,7 +12,7 @@ Two rules settle every conflict:
 Three claims about this system were repeated from summaries instead of from the code, and all three were wrong:
 
 - *"The gateway's flood brake is per-replica, in memory."* It is not. The bucket is one Lua round trip in Valkey, shared by every replica. The in-memory bucket is used only on the fail-open path, taken when Valkey is unreachable. See [the gateway](../services/gateway.md).
-- *"There is no observability."* There is: recording rules, twenty-four alert rules and three provisioned dashboards. What is missing is the alerting *destination*. See [observability](../operations/observability.md) and [known gaps](gaps.md).
+- *"There is no observability."* There is: recording rules, twenty-eight alert rules and three provisioned dashboards. What is missing is the alerting *destination*. See [observability](../operations/observability.md) and [known gaps](gaps.md).
 - *"The customer money endpoints still need gateway routes."* They have them. See [the gateway](../services/gateway.md).
 
 Each was true once and stopped being true when the code changed. That is the failure these rules prevent: a note that was accurate when written, read later as if it still were.
