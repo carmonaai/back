@@ -187,7 +187,7 @@ engine is called; nothing was generated.
 | 413 | `request_too_large` | The body is over what the service reads |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | See the limits below |
 | 400 | `context_length_exceeded` | The engine counted the prompt, and it does not fit the context window together with the answer. The message names the window and the input tokens, each when the engine told it |
-| 502 | `engine_error` | The engine failed or sent no answer. An engine that died on a machine of your own while its agent is up is this too: the agent's door answers 502 for it |
+| 502 | `engine_error` | The engine failed or sent no answer. An engine that died while the agent in front of it is up is this too, on a machine of your own and on a rented one: the agent's door answers 502 for it |
 | 503 | `engine_unavailable` | No engine replica may take work, or the engine is unreachable |
 | 503 | `engine_timeout` | The engine did not answer in time |
 | 503 | `server_busy` | The service is holding too many request bodies; `Retry-After: 5` |

@@ -112,7 +112,7 @@ services:
     environment:
       <<: *database
       MAIL_HOST: mailpit
-      CONSOLE_URL: http://localhost:3000   # where the emailed links point (the console isn't built yet)
+      CONSOLE_URL: http://localhost:3000   # where the emailed links point (the website, a repository of its own, not run by this stack)
     depends_on:
       db: { condition: service_healthy }
       mailpit: { condition: service_healthy }

@@ -375,9 +375,9 @@ groups:
       # carmona_deployment_meter_unbilled_seconds (MeterMetrics) is the served time with no debit that the last pass found due, summed over its lines before it
       # posts. A healthy line comes due once a slice, reads at most one slice and one pass (330 s at the defaults, 5m and 30s) in the pass that bills it, and
       # nothing in the next one. 900 is nearly three of those, and no single pass lasts the 10m of `for`. A line that the meter skips for an error it does not
-      # count grows only while its deployment still serves, by 30 s a pass, so this fires about 20 minutes after it got stuck. The line of a stopped deployment is
+      # count grows only while its deployment still serves and the watch counts no miss, by 30 s a pass, so this fires about 20 minutes after it got stuck. The line of a stopped deployment is
       # closed and stays at its value at the stop (at most those 330 s, unless it was already behind): this fires for it only if the sum is over 900.
-      # ponytail: a sum over the lines, so from about 30 priced deployments a healthy meter can stay above 900; upgrade path: export the age of the oldest
+      # ponytail: a sum over the lines, so from about 30 metered deployments (priced 0 ones too) a healthy meter can stay above 900; upgrade path: export the age of the oldest
       # due line and compare that.
       - alert: MeterLagHigh
         expr: carmona_deployment_meter_unbilled_seconds > 900
@@ -477,8 +477,8 @@ groups:
             An operator drained this engine replica (POST /actuator/drain) and its grace has passed, but requests are still
             running on it. Carmona never cuts them: it takes no new request and waits. GET /actuator/drain on the inference
             management port shows inFlight and drained for the replica. Either wait for the streams, or destroy the card and
-            accept that the rest end with an error event and are billed what they had produced. The engine is working; this
-            is not a failure of it.
+            accept that the rest end with an error event: they are recorded as failed and not billed. The engine is working;
+            this is not a failure of it.
 
       # carmona_engine_contract_ok (WP-03) is 1 or 0 per check, and ABSENT while the check cannot be made (engine not up yet), so a 0
       # is a real mismatch and the alert needs no guard against start-up. It is rechecked every 10m by default, so `for: 5m` only
@@ -545,8 +545,9 @@ groups:
   # The request guard (WP-07). Signals about client behaviour, not about the service: nothing here is a page.
   - name: request-guards
     rules:
-      # Hard-class strings (the chat template's role markers) in client text. The default is to neutralize them, so the request is
-      # served and this is information: a document that quotes a template, or an injection attempt. The soft class (think and tool
+      # Hard-class strings (the chat template's role markers) in client text. The default is to neutralize them in messages and tools,
+      # so the request is served and this is information: a document that quotes a template, or an injection attempt. One under
+      # response_format is refused in either mode and counts here as rejected. The soft class (think and tool
       # tags) is left out on purpose: a client that sends the model's own reasoning back on every turn would keep it firing for ever,
       # and an alert that always fires is one nobody reads. No organization is on the metric (and must not be); the window is an hour
       # because a few such strings a day is a quiet system.

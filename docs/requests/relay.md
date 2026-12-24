@@ -145,7 +145,7 @@ whole non-streamed answer.</figcaption>
     JSON object with no `choices` array, it is the engine's failure: 502 `engine_error`, the lease given back, and an
     `error` event that nobody is billed for. The check is on the parse the tracker already makes, so the answer is not
     read twice. A streamed one has to say something too: a stream that ends with no event, or with `[DONE]`
-    alone, is the same 502 `engine_error`. One whose first event is an `error` object is answered as an HTTP answer of its
+    alone, is the same 502 `engine_error`. One whose first event is an `error` object with no `choices` is answered as an HTTP answer of its
     code would be (vLLM refuses a schema so): a 4xx is the engine's refusal, with its body, and anything else the same
     502. It is not retried and not billed.
 

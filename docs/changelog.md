@@ -4,6 +4,90 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-24, the alerts hear a failed launch, a meter that falls behind and a sweep that cannot work
+
+Prometheus now has [alert rules](operations/alerts.md) for a launch that fails, an engine that no deployment owns, a meter that fails or falls behind, a rented machine that no row owned and a sweep of the provider account that cannot do its work. Nothing pages anybody yet.
+
+## 2026-12-24, an error inside a stream fails it
+
+An error an engine reports inside a stream after part of the answer now ends the stream with `engine_error`: the request is recorded as failed and not billed, where it was relayed and billed as a success. See [the relay](requests/relay.md).
+
+## 2026-12-24, a dead engine is not billed while the watch decides
+
+The [line of a run](data/money.md#a-machine-hour-is-a-second-chain) now ends at the first missed health read, where the time was billed until the watch gave up.
+
+## 2026-12-24, a request without a tier, and a control string in a schema
+
+A request without a tier is a 401 `invalid_api_key` and a usage event without one a 400, where both failed with a 500. A llama.cpp model's refusal of a prompt over its context is `context_length_exceeded`. A chat-template control string in a `response_format` schema is a 400 `control_token_in_content`, whose text names `response_format`.
+
+## 2026-12-24, an offer names the edition of its card
+
+An offer of an RTX PRO 6000 [says its edition](services/catalog.md#machines) when the listing names it, and a B300 now counts 268 GB a card instead of 288.
+
+## 2026-12-24, JSON output on vLLM models
+
+A model served by vLLM now takes `response_format` `json_object` and `json_schema`; other engines keep refusing it, and a refusal vLLM gives only inside a stream is a 400 that is not billed. See the [request fields](api/reference.md) and the [inference service](services/inference.md).
+
+## 2026-12-24, the catalog knows eight more cards
+
+The table of GPUs has eight more cards, so fewer offers of the providers are left out, and the [estimated latency](services/catalog.md#latency) of an offer rounds up to the next 50 ms.
+
+## 2026-12-24, a template the provider refuses fails the launch at once
+
+A rented launch whose template the provider refuses now [fails at once](operations/rented-machines.md#what-a-rental-does), with its reason and at no cost.
+
+## 2026-12-24, on a machine of your own the agent stands in front of the engine
+
+The engine is published on loopback and the agent serves [its port](operations/own-machine.md#the-engines-port) with four routes, so the engine's control routes are closed to the network. The agent now runs with `--network host`, and an outage of the agent counts as misses of a serving deployment.
+
+## 2026-12-24, two old advisories checked, and billing names its cause
+
+The two advisories of [row 17](reference/gaps.md#4-closed-rows) were checked and neither applies. The warnings of billing's jobs name the class of the root cause, and the MCP server's `offers_list` and `presets_list` say what can be rented by chat.
+
+## 2026-12-24, the startable preset shows our own speed
+
+The startable preset shows [the speed we measured](services/catalog.md#our-measurement). A launch that leaves the slots out and asks a long queue opens fewer slots instead of a 400.
+
+## 2026-12-24, a slot that cannot be given back
+
+When the lease store fails while a request runs, the slot that cannot be given back no longer changes the customer's answer.
+
+## 2026-12-24, an automatic choice opens up to 8 chats at once
+
+Where the platform [works out the slots](services/catalog.md#what-a-launch-runs) itself it now opens up to 8, where it stopped at 4.
+
+## 2026-12-24, smaller repairs of the stack and of CI
+
+The overlay that runs MinIO no longer fails on a second start. CI fetches the modules by a clone first, with no call to GitHub's API, and only one job saves the Maven cache, which the check of a branch starts from ([CI](operations/ci.md)).
+
+## 2026-12-24, a dearer rented machine is given back
+
+A rented machine that costs more than the price it was rented at is given back and the deployment fails `price_changed`; on a cheaper one the run takes [the lower price](operations/rented-machines.md#the-platforms-own-total).
+
+## 2026-12-24, a stream that says nothing is an engine error
+
+A streamed request whose engine answers 200 and sends no event was billed as a success; it is now a 502 `engine_error` that nobody is billed for ([the relay](requests/relay.md)).
+
+## 2026-12-24, more time can be bought for a rented machine
+
+With the shipped settings a serving rented run now takes [more time](operations/rented-machines.md#more-time).
+
+## 2026-12-24, Docker's data lies on the rented machine's volume
+
+A rented machine keeps Docker's data on its volume, and only a machine whose [disk holds the model](operations/rented-machines.md#the-disk-a-model-has-to-fit-in) is rented for it.
+
+## 2026-12-24, a prompt that is too long is refused in our own words
+
+An engine's refusal of a prompt over its context is a 400 [`context_length_exceeded`](api/index.md) in Carmona's words, and a request the engine refused with a 4xx counts no input tokens and is not billed.
+
+## 2026-12-24, inference-service reads rented machines
+
+The reconciliation, the engine contract check and the health reads of replicas now trust a rented machine by its certificate pin, as the requests do, and a replica that cannot be scraped writes one warning a minute.
+
+## 2026-12-24, one row for each machine in offers_list
+
+The [MCP tool](services/mcp.md) `offers_list` has one row for each machine, with `gpuCounts` when a model fits more than one number of its cards.
+
 ## 2026-12-24, the offers say how fast a machine really downloaded
 
 The platform now keeps the download speed it measured on a rented machine. The [offer of that machine](services/catalog.md#machines) carries it as `measuredDownloadMbps`, a machine [given back as too slow](operations/rented-machines.md#the-limits-of-a-run) is listed last among those of its price for a week, and the failed deployment says the speed.
