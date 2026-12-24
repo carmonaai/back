@@ -141,6 +141,7 @@ Every minute the deployment service lists the pods and the templates of the prov
 - A pod is kept while the deployment of its name is at that run and has not landed (`stopped`, `failed` or `ended`), or still holds its machine. Every other pod is deleted, at most 5 in one pass.
 - A template is kept only while the deployment of its name is at that run and in `requested`, which is when a rent uses it. Every other one is deleted.
 - A list that cannot be read, or a database that does not answer, stops the pass before anything is deleted. A delete that fails is a warning, and the next pass tries again.
+- What a pass deletes and what it cannot do is counted in `carmona_rental_sweep_total` ([metrics](metrics.md)). A deleted pod raises [`RentalStrayDeleted`](alerts.md#rentalstraydeleted), and a sweep that keeps failing raises [`RentalSweepFailing`](alerts.md#rentalsweepfailing). Both are only states in Grafana and Prometheus: nothing pages anybody.
 
 The sweep does not ask `rental.organizations`. It runs when the key file was read; with no readable key it does nothing, and writes a warning every pass while a run of a rented machine is open. Its log lines name the deployment and the run, never an id of the provider.
 

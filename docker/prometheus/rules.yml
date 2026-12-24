@@ -391,6 +391,39 @@ groups:
             that start with "meter:" (a line skipped for another error is only logged). The time stays on its lines and is debited
             when the meter gets through.
 
+      # The sweep of the provider account (RentalSweeper) deletes what stands there with no row that owns it. A pod it had to delete ran at the provider's
+      # price with nothing to bill, so one is enough, with no `for`; a template costs nothing and does not count. Both branches as in DeploymentFailed.
+      - alert: RentalStrayDeleted
+        expr: |
+          sum(increase(carmona_rental_sweep_total{result="pod_deleted"}[10m])) > 0
+            or
+          sum(carmona_rental_sweep_total{result="pod_deleted"} > 0 and on (job, instance) (time() - process_start_time_seconds < 600))
+        labels: {severity: warning}
+        annotations:
+          summary: "a rented machine that no deployment owned was deleted in the last 10m"
+          description: >-
+            deployment-service's sweep of the provider account found a pod with this platform's name that no deployment owned, and deleted it. It
+            ran, at the provider's price, with nothing to bill it to. The log line starts with "rental sweep: deleted the pod" and names the
+            deployment and the run it was made for. Find why that run did not delete its own machine, and that no second installation uses the
+            same provider key.
+
+      # A sweep that cannot work leaves money running with nobody to stop it, hence critical. A pass runs a minute after the last one ended (PT60S) and
+      # each call to the provider waits at most 20 s, so a failure that lasts counts again within about 2 minutes: 3m of window joins it into one. One bad
+      # pass, or two in a row, are out of the window long before the 10m of `for`. The sum is over the three results: an outage that is one of them in one
+      # pass and another in the next is one outage. No branch for a young process: what lasts is counted again at the next pass.
+      # ponytail: 3m and 10m are typed for PT60S; with another delay, make the window a few passes long.
+      - alert: RentalSweepFailing
+        expr: sum(increase(carmona_rental_sweep_total{result=~"delete_failed|unreadable|no_key"}[3m])) > 0
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "the sweep of rented machines has been failing for 10m"
+          description: >-
+            deployment-service's sweep of the provider account has failed pass after pass, so a rented machine that nothing else ends can go on
+            costing money. Look at the provider's own page and end there by hand every machine that no deployment should have. Check the
+            provider's key file: without a readable key nothing is deleted, and the key is read at the start. The log lines start with "rental
+            sweep:" and say which it is, a list that cannot be read, a delete that is refused (of a template too) or no key.
+
   # The replica gates and the engine contract (DeepInfer packages WP-03, WP-08 and WP-09B). Every inference-service replica exports
   # these metrics, and the drain numbers are the same fleet-wide values on each of them (the leases are in Valkey), so every
   # expression aggregates the reporters away with max or min and never with sum: two reporters of overdue == 1 sum to 2, and a
