@@ -18,7 +18,7 @@ Each run of a deployment that rents a machine has one row in `deployments.rental
 - A run whose pod was deleted counts the price of an hour for the time from the rent to the answered delete.
 - Every other run counts the price from the rent to the latest of three: the time limit plus the grace, the latest end asked of the provider, and now. A pod whose deletion keeps failing goes on costing, so it goes on counting.
 - Each run counts in whole seconds and is rounded up to a millionth of a dollar.
-- The price is the one rented at until the running pod says another, which the service reads before it first reaches the agent. More than a cent an hour lower, the run takes it, and its cost and most shrink from the rent on. More than a cent above what was rented at, the run takes it too, the machine is deleted and the deployment fails `price_changed`. The same word ends [a rent refused for its price](#what-a-rental-does), where nothing was rented and nothing is counted; here a machine was rented, and the time to its deletion is counted at the higher price. A pod that says no price changes nothing. A lower price is usually the provider's introductory price, which lasts at least 24 hours, as long as the longest limit, so it holds for the whole run; a deletion that keeps failing past it would be counted too low.
+- The price is the one rented at until the running pod says another, which the service reads before it first reaches the agent. More than a cent an hour lower, the run takes it, and its cost and most shrink from the rent on. More than a cent above what was rented at, the run takes it too, the machine is deleted and the deployment fails `price_changed`. With a `maxPricePerHourMicroUsd`, any price above it ends the run the same way, also one within the cent; a run that did not take that price is counted at its own. The same word ends [a rent refused for its price](#what-a-rental-does), where nothing was rented and nothing is counted; here a machine was rented, and the time to its deletion is counted at the higher price. A pod that says no price changes nothing. A lower price is usually the provider's introductory price, which lasts at least 24 hours, as long as the longest limit, so it holds for the whole run; a deletion that keeps failing past it would be counted too low.
 - A rent goes ahead only if the total, plus the price for the time limit and the grace, is at most `rental.budget-micro-usd`, which is 0 by default. One reservation at a time reads and writes the total.
 
 A database restored from an older copy forgets what was spent, so after a restore only the budget of the provider's key binds.
@@ -40,7 +40,7 @@ To an organization in `rental.organizations`, the [catalog](../services/catalog.
 A rented machine is offered as `lium:<executor id>:<cards>`, with 1, 2, 4 or 8 cards, when the provider's list shows a machine that passes [the rules](#what-can-be-offered). These are the gates a launch on it has to pass, in this order, each before anything is written:
 
 1. **Who may rent.** The organization is in `rental.organizations` and the id names a number of cards. Otherwise `offer_unknown`, and the provider is not asked.
-2. **The offer.** `offer_unknown` when the provider has none or its list cannot be read, `offer_unavailable` when a deployment of ours already holds that machine.
+2. **The offer.** `offer_unknown` when the provider has none or its list cannot be read, `offer_unavailable` when a deployment of ours already holds that machine. A launch that says `maxPricePerHourMicroUsd` is also refused here, `price_changed` with the price of the offer, when the offer costs more an hour.
 3. **No token.** No Hugging Face token and no gated model, because the host of a rented machine can read what is on it: `rental_token_refused`.
 4. **The model on the machine.** More than one card takes vLLM (`basalt` and `llamacpp` take one), and the disk has to hold the model's weights: `rental_requirements`.
 5. **The money.** The platform's total, plus this price for the time limit and the grace, is at most the budget (exactly the budget passes): `rental_budget_short`.
@@ -73,7 +73,7 @@ The share belongs to the image pinned in `rental.agent-image`. The default is a 
 
 The rent is one step of the start, safe to repeat: every time it looks at what the provider already has before it creates anything.
 
-1. While the run has no row yet, the rent reads the provider's list, fresh. Before that the pipeline reads no list: it takes the machine, the number of cards and the price from the machine row the launch wrote, so a list that cannot be read is never taken for a machine that is gone. If the machine is no longer offered the deployment fails `offer_gone`, and if its price is more than one cent an hour above the one the launch showed, `price_changed`. If the list cannot be read, nothing is written and the step comes again.
+1. While the run has no row yet, the rent reads the provider's list, fresh. Before that the pipeline reads no list: it takes the machine, the number of cards and the price from the machine row the launch wrote, so a list that cannot be read is never taken for a machine that is gone. If the machine is no longer offered the deployment fails `offer_gone`, and if its price is more than one cent an hour above the one the launch showed, or at all above the `maxPricePerHourMicroUsd` of the launch or the last resume, `price_changed`. If the list cannot be read, nothing is written and the step comes again.
 2. The [row of the run](#the-platforms-own-total) is written, which counts the money before anything is asked of the provider. A total that no longer fits the budget fails the deployment `budget_short`.
 3. The pod is looked for by its name, `cm-<deployment id>-<run>`. A pod that is there is taken over, and nothing more is rented: steps 4 and 5 are left out.
 4. A template of the same name is made, or the one that is there is used: the agent image of `rental.agent-image` pinned by its digest, the ports 22, 7870 and 7871, the start script, and the settings of the agent, with a key made for this run alone.
@@ -119,6 +119,7 @@ The platform ends a run of its own accord in three cases. Each time the deployme
 
 - `wrong_state` after `machine_too_slow`, because it would rent the same machine: launch on another one;
 - `offer_unknown` when the organization is no longer in `rental.organizations`;
+- `price_changed`, with the price of the new run, when that is above the `maxPricePerHourMicroUsd` the call sent (the one it sends is also the ceiling of the new run, and none clears the one before);
 - `rental_budget_short` when the total, plus this price for the time limit and the grace, is above the budget, the test a launch makes.
 
 ## More time

@@ -4,7 +4,7 @@
 
 This page is the third section of [Known gaps](gaps.md). The ranking and the other sections are there. A row keeps its number when it closes, so a link to a row stays true.
 
-## Rows 22 to 28, 30 to 38, 40 to 43, 45 to 67, 76 to 89, 95 to 97, 99 and 100
+## Rows 22 to 28, 30 to 38, 40 to 43, 45 to 67, 76 to 79, 81 to 89, 95 to 97, 99 and 100
 
 | # | The gap | Kind | The concrete fix |
 |---|---|---|---|
@@ -55,7 +55,6 @@ This page is the third section of [Known gaps](gaps.md). The ranking and the oth
 | 77 | **A JWT already traded for a personal token outlives its revoke.** It is verified without a lookup, so it keeps working until it expires: up to 2 minutes, plus the clock skew the gateway allows | deliberate deferral | A list of revoked ids at the gateway, when 2 minutes is too long |
 | 78 | **A revoked or expired personal token lives on in the JWT it was exchanged for**, until that JWT ends (2 minutes) plus the 60 s of clock skew the gateway's decoder allows. The client never sees that JWT: it goes from the gateway to mcp-service | accepted risk | A list of revoked tokens that the gateway reads, or a shorter JWT, if a window of minutes ever matters |
 | 79 | **What a `manage` token made outlives it.** An API key or a member added with a personal token stays after the token is revoked or expires, and the key spends the organization's credit | accepted risk | The access log names the token (`personal_token_id`) on each call, so what it made can be found and removed by hand. Record the creating token on the key if that is too slow |
-| 80 | **The price ceiling of a launch or a resume is compared before the call, in the MCP server.** A price that changes between that read and the service's own is charged at the new one | deliberate deferral | The launch and resume routes take the ceiling and refuse above it, when a price can change while a launch is confirmed (rented machines) |
 | 81 | **A used confirmation is remembered by one instance of mcp-service, and is not signed.** After a restart, or on a second instance, `chat_test` takes it again within its window; it stops a slip and a repeat, not a model that has been fooled | deliberate deferral | A shared store of used confirmations, when mcp-service runs as more than one instance |
 | 82 | **Whoever holds the SSH private key of a rented machine is root in it and can read the agent key.** The `agent-rental` image runs an ssh server that takes `root` by public key ([TLS mode](../operations/own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet)). A session is not given `AGENT_KEY`, but root reads the environment the agent's process started with under `/proc`. The owner of the machine reads everything inside it anyway | accepted risk | In production the private half of the configured key is thrown away, so nobody holds it |
 | 83 | **One provider key serves one installation.** Every rented pod is named with the fixed prefix `cm-`, by which an installation finds its own pods: a second installation on the same key would take the pods of the first for strays and delete them ([rented machines](../operations/rented-machines.md)) | deliberate deferral | A prefix for each installation. Until then, one key each |
