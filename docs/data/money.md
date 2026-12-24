@@ -288,7 +288,8 @@ for itself is never charged per token, so at zero credit its calls are still ser
 ## A machine-hour line that will not advance
 
 Signs: the ERROR "billing refused a slice of line ...", `charge_refused` rising and
-`carmona_deployment_meter_unbilled_seconds` growing. A 422 means a key reused with other content: a hand-made row, or a
+`carmona_deployment_meter_unbilled_seconds` growing (for the line of a stopped deployment it stays flat, at what is left of
+the line). A 422 means a key reused with other content: a hand-made row, or a
 close below a slice already billed (clocks about 10 seconds apart). The line waits for an operator; the ledger debit is
 real. In the stack's database (as in [Free a hold that is stuck](../operations/own-machine.md#free-a-hold-that-is-stuck)),
 read what the ledger holds for the slice. `<start ms>` is the line's `billed_until` as epoch milliseconds, `<org>` its

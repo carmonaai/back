@@ -101,7 +101,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### DeploymentFailed
 
-**Means:** deployment-service failed a launched deployment in the last 10 minutes (`carmona_deployment_pipeline_failures_total`, by `reason`, the word kept on the deployment). The pipeline then retires its model, stops its engine and releases its machine by itself. The counter of every reason is at 0 from the start of deployment-service, and a value above 0 in a process younger than 10 minutes counts too, so neither the first failure of a reason nor one right after a restart is missed. Only a failure in a stretch of over 10 minutes in which Prometheus cannot scrape a running service is missed (`ServiceDown` fires then).
+**Means:** deployment-service failed a launched deployment in the last 10 minutes (`carmona_deployment_pipeline_failures_total`, by `reason`, the word kept on the deployment). The pipeline then retires its model, stops its engine and releases its machine by itself. The counter of every reason is at 0 from the start of deployment-service, and a value above 0 in a process younger than 10 minutes counts too, so neither the first failure of a reason nor one right after a restart is missed. Two failures are missed: one in a stretch of over 10 minutes in which Prometheus cannot scrape a running service (`ServiceDown` fires then), and one counted after the last scrape and before the process ends. A rented machine deleted as `machine_too_slow` ends `failed` and does not fire it: that end is not counted here.
 **First look:** the deployment's [events](../services/deployment.md#events), which hold the tail of the engine's log when the engine failed, then the `deployment` container's log.
 **Usual cause:** a state that ran out of time (the `_timeout` reasons), an engine that did not start (`engine_failed`), or a serving engine or machine that stopped answering (`engine_lost`, `machine_lost`). One failure can be the customer's own, such as an engine flag the machine refuses.
 **Fix:** by the reason. The same reason again and again is the platform's, a provider's or the model registry's to repair.
@@ -182,9 +182,9 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### MeterLagHigh
 
-**Means:** `carmona_deployment_meter_unbilled_seconds`, the served time without a debit that the meter's last pass found due, has been over 900 seconds for 10 minutes. A healthy line comes due once a slice, reads at most one slice and one pass (330 seconds at the defaults) in the pass that bills it, and nothing in the next. A stuck line grows only while its deployment still serves: by 30 seconds a pass, so the alert fires about 20 minutes after it got stuck. The line of a stopped deployment is closed and stays at its value at the stop (at most those 330 seconds, unless it was already behind): the alert fires for it only if the sum is over 900.
+**Means:** `carmona_deployment_meter_unbilled_seconds`, the served time without a debit that the meter's last pass found due, has been over 900 seconds for 10 minutes. A healthy line comes due once a slice, reads at most one slice and one pass (330 seconds at the defaults) in the pass that bills it, and nothing in the next. A stuck line grows only while its deployment still serves and the watch counts no miss: by 30 seconds a pass, so the alert fires about 20 minutes after it got stuck. The line of a stopped deployment is closed and stays at its value at the stop (at most those 330 seconds, unless it was already behind): the alert fires for it only if the sum is over 900.
 **First look:** `MeterFailing`, then the lines of the `deployment` container's log that start with `meter:`.
-**Usual cause:** a line that the meter skips for an error it does not count, or a fault that `MeterFailing` names. The gauge is a sum over all due lines, so from about 30 priced deployments a healthy meter can stay above 900.
+**Usual cause:** a line that the meter skips for an error it does not count, or a fault that `MeterFailing` names. The gauge is a sum over the due lines one pass reads, at most 50, so from about 30 metered deployments (a line priced 0 is metered and adds too) a healthy meter can stay above 900.
 **Fix:** repair the cause. The time stays on its lines and is debited when the meter gets through.
 
 ### RentalStrayDeleted
@@ -231,7 +231,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 **Means:** an operator drained this replica (`POST /actuator/drain`) and its grace has passed with requests still running on it. Carmona never cuts them: it takes no new request and waits. The engine is working; this is not a failure.
 **First look:** `GET /actuator/drain` on the inference management port shows `inFlight` and `drained`.
 **Usual cause:** long streams still running.
-**Fix:** wait for the streams, or destroy the card and accept that the rest end with an error event and are billed what they had produced.
+**Fix:** wait for the streams, or destroy the card and accept that the rest end with an error event: they are recorded as failed and not billed.
 
 ### EngineContractMismatch
 

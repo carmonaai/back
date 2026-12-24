@@ -166,7 +166,7 @@ The replica takes no new request (the others keep serving; with a single replica
 `engine_unavailable`) and the requests running on it finish. `drained` is true when no request holds a lease on it.
 Destroy the card only then. `ReplicaDrainOverdue` fires if the grace passes with requests still running: Carmona
 never cuts them, so wait for the streams, or destroy the card and accept that the rest end with an error event and
-bill what they produced. Put the replica back with `{"state":"READY"}` when the replacement answers (`"OFF"` with an
+are not billed: each is recorded as failed. Put the replica back with `{"state":"READY"}` when the replacement answers (`"OFF"` with an
 `"until"` keeps it out for longer). Two things to know when you read `drained`:
 
 - After a Valkey outage or restart, read `drained` **twice, at least 15 seconds apart**, before you destroy anything.
