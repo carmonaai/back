@@ -141,8 +141,8 @@ whole non-streamed answer.</figcaption>
 10. **A non-streamed answer has to be an answer.** With status 200 and an empty body, a body that is not JSON, or a
     JSON object with no `choices` array, it is the engine's failure: 502 `engine_error`, the lease given back, and an
     `error` event that nobody is billed for. The check is on the parse the tracker already makes, so the answer is not
-    read twice. A streamed request to an engine that answers 200 and ends with no data line is not caught
-    ([gaps](../reference/gaps.md)).
+    read twice. A streamed one has to say something too: a stream that ends with no event, or with `[DONE]`
+    alone, is the same 502 `engine_error`.
 
 ## Why it is like this
 

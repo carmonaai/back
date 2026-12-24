@@ -171,7 +171,7 @@ One caveat about the sources. The ranked list the first draft started from is a 
 
 ## 3 · Recorded ceilings that block nothing today
 
-These rows, 22 to 28, 30 to 43, 45 to 67, 76 to 89, 95 to 97, 99 and 100, are on [Known gaps: recorded ceilings](gaps-ceilings.md). They are a ceiling, a deferral or a defect that blocks nothing today, and each has its fix and its trigger.
+These rows, 22 to 28, 30 to 38, 40 to 43, 45 to 67, 76 to 89, 95 to 97, 99 and 100, are on [Known gaps: recorded ceilings](gaps-ceilings.md). They are a ceiling, a deferral or a defect that blocks nothing today, and each has its fix and its trigger.
 
 ## 4 · Closed rows
 
@@ -186,6 +186,7 @@ The numbers above are ids: a row that closed keeps its number and leaves the lis
 | 20 | The engine gauges refresh once an hour | inference-service scrapes its replicas' `/metrics` every 5 s (`scrape-every`) |
 | 21 | A new organization can call `/v1` until its first debit | A new organization starts with a zero balance, which is out of credit: its first call to a public model gets a 402 until a grant lifts it (`BillingService.open`) |
 | 29 | A cancelled stream on the CPU engine is estimated | There is no CPU engine in the code; the engine is vLLM, or the simulator that stands in for it ([ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)) |
+| 39 | A streamed request to an engine that answers 200 and sends no event was a 200 with an empty stream, billed as `ok` on the input estimate | A stream that ends with no event, or with `[DONE]` alone, is the engine's failure: 502 `engine_error`, an `error` event that nobody is billed for ([the usage event](../services/inference-usage-event.md)) |
 | 44 | An organization with no credit cannot call its own model | At zero credit the gateway lets chat and the model reads through with `credit: none`, and inference-service refuses public models only ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)) |
 | 98 | Once, in CI, a request to the gateway got no answer within 10 s, and the cause was not known | The cause was reactor-netty 1.3.6, which Spring Boot 4.1.0 brings: it could stop reading a kept-alive connection. gateway-service and inference-service now run 1.3.8, with the Netty it needs, in place of the parent's ([decision](decisions.md)), and `McpIT` and `BodyDrainIT` each hold a test of it |
 
