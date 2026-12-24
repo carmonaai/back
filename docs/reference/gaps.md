@@ -171,7 +171,7 @@ One caveat about the sources. The ranked list the first draft started from is a 
 
 ## 3 · Recorded ceilings that block nothing today
 
-These rows, 22 to 28, 30 to 38, 40 to 43, 45 to 67, 76 to 89, 95 to 97 and 99, are on [Known gaps: recorded ceilings](gaps-ceilings.md). They are a ceiling, a deferral or a defect that blocks nothing today, and each has its fix and its trigger.
+These rows, 22 to 28, 30 to 38, 40 to 43, 45 to 67, 76 to 89, 95 to 97, 99 and 100, are on [Known gaps: recorded ceilings](gaps-ceilings.md). They are a ceiling, a deferral or a defect that blocks nothing today, and each has its fix and its trigger.
 
 ## 4 · Closed rows
 

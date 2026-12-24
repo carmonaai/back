@@ -4,6 +4,13 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-23, a branch is tested with the whole stack when that matters
+
+[The check of a branch](operations/ci.md#the-check-workflow) now also starts the stack and runs the smoke test when a change touches `docker/`, a `pom.xml`, a `src/main/resources` file or a library. A change of the `docker/check-*.sh` scripts alone no longer tests every module, a run with new Maven dependencies starts from the cache of `main`, and the two tests of deployment-service that need Docker now run with the integration tests.
+## 2026-12-24, a connection that asks for nothing is closed
+
+The gateway limited how long a request body may take to arrive, and not how long a connection may stay open without a request. It now [closes such a connection after 75 s](services/gateway.md#what-v1requestfilter-refuses): before the first request, while a request head is still arriving, and between two. A running request is never cut by it. What it does not bound is row 100 of [Known gaps](reference/gaps-ceilings.md).
+
 ## 2026-12-23, a refused engine start says why
 
 When Docker refuses to pull, create or start an engine, the [agent's answer](operations/own-machine.md#the-agents-routes) now holds what Docker said, with the secrets replaced, so the [event `engine_log`](services/deployment.md#events) shows the cause where there was nothing. The agent keeps the end of a long message and no longer its first 200 bytes, and deployment-service writes one warning line for an engine that stopped before it served. An agent image built before this answers an empty `log`, as before.

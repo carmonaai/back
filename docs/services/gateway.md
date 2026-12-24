@@ -121,6 +121,14 @@ Two timeouts bound how long a body may take to arrive: `request-body.read-timeou
 answer can still be sent. The 60 s did not grow with the chat cap: a 32MB body needs about 4.5 Mbit/s to arrive in
 time (268,435,456 bits ÷ 60 s), and a slower sender is cut and sends it again.
 
+A third bounds a connection that is not asking for anything: `server.netty.idle-timeout` (75 s). It closes a
+connection that never sends a request, one whose request head is not complete 75 s after the connection opened or
+after the last answer, and a kept connection with no next request. The timer runs only there, so it cuts no upload
+and no answer: not a model that thinks for minutes before its first byte, and not a stream with a long pause. 75 s is
+above the 30 s after which mcp-service's client drops an idle connection of its own. A proxy put in front of the
+gateway must drop its idle connections sooner than 75 s: Caddy's default is 2 minutes, and a request it sends on a
+connection the gateway has just closed can fail.
+
 ## API keys: the format check, the cache, and the 60-second TTL
 
 `ApiKeyFormat` mirrors auth-service's `ApiKeys`: a prefix, then 43 base62 characters and a 6-character base62
@@ -340,6 +348,8 @@ service behind it speaks WebSocket.
 - **The `/v1` body cap is 4 MB** for everything but a chat completion, so it is also what caps a Batch file upload
   (batch-service's own multipart limit is 4MB too, and the two are raised together); OpenAI allows 200 MB. A chat
   completion has its own cap, 32 MB, one number for the whole deployment because the gateway cannot read the model list.
+- **No cap on open connections.** The idle timeout bounds how long a silent connection lasts, not how many a caller
+  holds ([row 100](../reference/gaps-ceilings.md)).
 - **Alerts are visible but nobody is paged.** There is no Alertmanager destination configured; the rules are in [Alerts](../operations/alerts.md).
 
 ## Where to look

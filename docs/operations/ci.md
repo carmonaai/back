@@ -1,15 +1,17 @@
 # CI and shipping
 
-Four GitHub Actions workflows live in `back`. `ci` proves the code, in six jobs: the cheap checks, the build and tests of every module in three slices, the whole stack with
-its smoke test, and the machine agent's tests. `docs` builds this site and publishes it. `agent-image` publishes the machine agent's image. `engine-image-basalt` publishes the image of the basalt engine. This page says what each one does, step by step, what the
+Six GitHub Actions workflows live in `back`. `ci` proves the code, in six jobs: the cheap checks, the build and tests of every module in three slices, the whole stack with
+its smoke test, and the machine agent's tests. `check` tests a change before it reaches `main`. `docs` builds this site and publishes it. `agent-image` publishes the machine agent's image, `agent-rental-image` the one for rented machines. `engine-image-basalt` publishes the image of the basalt engine. This page says what each one does, step by step, what the
 credentials and repository settings are, and the order in which repositories have to be merged. It describes the files as
 they are today; the files win if they disagree.
 
 | Workflow | File | Runs on | Does |
 |---|---|---|---|
 | `ci` | `.github/workflows/ci.yaml` | every pull request, and every push to `main`, except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt` | runs the checks, builds and tests every module, starts the stack, runs `smoke.sh` and tests the machine agent |
+| `check` | `.github/workflows/check.yaml` | a push to a branch `check/**` | runs what the change against `main` can affect ([below](#the-check-workflow)) |
 | `docs` | `.github/workflows/docs.yaml` | a push to `main` or a pull request that changes the docs, and a manual run | builds the site with `--strict` and checks it against the code; a push or a manual run deploys it to GitHub Pages, a pull request does not |
 | `agent-image` | `.github/workflows/agent-image.yaml` | a push to `main` that changes `machine-agent/**` or the workflow file, and a manual run on `main`; never a pull request | tests the machine agent, builds its image, pushes it to `ghcr.io` and attests it; [the runbook](own-machine.md#install-the-agent-on-the-machine) pulls it by digest |
+| `agent-rental-image` | `.github/workflows/agent-rental-image.yaml` | a manual run on `main` only | tests the machine agent, builds its image for rented machines, pushes it to `ghcr.io` and attests it ([below](#the-agent-rental-image-workflow)) |
 | `engine-image-basalt` | `.github/workflows/engine-image-basalt.yaml` | a push to `main` that changes `engine-images/basalt/**` or the workflow file, and a manual run on `main`; never a pull request | tests the entry point, builds the basalt engine image, runs it on the CPU in its test mode, and only then pushes it to `ghcr.io` and attests it; [the runbook](own-machine.md) verifies it |
 
 ## The `ci` workflow
@@ -39,13 +41,14 @@ sets `COMPOSE_FILE: compose.yaml:compose.minio.yaml`, so every compose command i
 
 There are 17 steps. The first column is the number this page and [Scripts](scripts.md#scripts) call a step by, and the second is the job it is in; the
 checkout, the fetch of the modules, Java and the Maven build are in more than one job. The fetch is a local action, `.github/actions/fetch-modules`, so the
-five jobs that need the modules run the same code. The step column is the step's name in the Actions log.
+five jobs that need the modules run the same code. Steps 8 to 16 are another local action, `.github/actions/stack`, which the [`check` workflow](#the-check-workflow)
+runs too; in the Actions log they are inside its one step. The step column is the step's name in the workflow or in its action.
 
 | # | Job | Step | What it runs | If it fails |
 |---|---|---|---|---|
 | 1 | every job | checkout | `actions/checkout@v7`, with `persist-credentials: false`, clones `back` with the default token | |
 | 2 | checks, test-a, test-b, test-c, stack | Fetch the modules | asks the GitHub API about every repository in `.gitmodules`, then `git submodule update --init --recursive` | [the token](#the-token-for-the-modules) cannot read a repository |
-| 3 | checks | Check the copies agree | `bash docker/check-copies.sh`, `check-copies-guards.sh`, `check-mcp.sh`, `check-mcp-guards.sh` | a copy of the internal-secret guard or a shared spelling drifted, or the tools of mcp-service and the gateway's routes disagree |
+| 3 | checks | Check the copies agree | `bash docker/check-copies.sh`, `check-copies-guards.sh`, `check-mcp.sh`, `check-mcp-guards.sh`, `pick-modules-test.sh` | a copy of the internal-secret guard or a shared spelling drifted, the tools of mcp-service and the gateway's routes disagree, or a rule that picks the jobs of `check` broke |
 | 4 | checks | Check the docs agree with the code | `bash docker/check-docs.sh`, then `bash docker/check-docs-guards.sh` | a number, a name or a link on a page no longer matches the code: [the docs check](#the-docs-check) |
 | 5 | checks | Check the rules, their tests and the dashboards | `bash docker/check-prometheus.sh`, then `bash docker/check-dashboards.sh` | an alert rule, its test or a dashboard is wrong |
 | 6 | test-a, test-b, test-c, stack | setup-java | `actions/setup-java@v6`, Temurin 25, `cache: maven` | |
@@ -158,6 +161,34 @@ Steps 13 and 14 run in `docker/`. `--wait` is what makes the smoke test meaningf
 `ENGINE=sim`. Step 15 runs only when something failed after the stack started, and step 16 runs
 `docker compose down -v` even then, so the volumes go with the containers and no run inherits another's state.
 
+## The `check` workflow
+
+`check.yaml` tests a change before it reaches `main`. A push to a branch named `check/<name>` runs only what the change against `main` can
+affect, and `ci` still runs everything after every push to `main`. Its permissions are `contents: read`, and a newer push to a branch cancels the run before it.
+
+| Job | Limit | Runs | What it does |
+|---|---|---|---|
+| `pick` | 5 minutes | always | fetches the modules and asks `docker/pick-modules.sh` what the change can affect |
+| one per picked module | 20 minutes | when a module is picked | `mvn -B verify` on the module with its libraries; `inference-service` and `deployment-service` are one job for the unit tests and up to three for the integration test classes |
+| `checks` | 10 minutes | always | steps 3 to 5 above |
+| `stack` | 20 minutes | when the change can touch a call between two services | steps 6 and 8 to 16 above |
+| `agent` | 15 minutes | when `machine-agent/**` changed | step 17 above |
+
+What `pick-modules.sh` picks:
+
+| The change | Modules | `stack` |
+|---|---|---|
+| a module pointer | that module, the modules whose `pom.xml` names it and those whose tests open a file of it, and so on | if it is a library, or a `pom.xml` or a `src/main/resources` file of it changed |
+| `docs/**`, `mkdocs.yml`, `requirements.txt` | those whose tests name the changed file | no |
+| `machine-agent/**` | none | no |
+| `docker/check-*.sh` | none | yes |
+| anything else: the root `pom.xml`, `.github/**`, the rest of `docker/`, a path no rule names | every module | yes |
+
+The Maven jobs of `ci` and `check` start from one cache, which only `test-c` of `ci` saves and every other job only reads: `test-c` ran tests, so it
+holds what surefire downloads to run them, and before it saves a new cache it resolves the dependencies of the other slices too. `setup-java` restores
+it when the `pom.xml` files and `ci.yaml` are the ones `main` has built. When they are not, a second step restores the newest one, so that the jobs of
+a run do not all download everything at once, which the package registry answers with `429`.
+
 ## The `docs` workflow
 
 `docs.yaml` publishes this site with GitHub's Pages artifact flow: configure, upload, deploy. It does not use
@@ -262,6 +293,7 @@ run's state, and the one long-lived secret is a read-only token.
 ## Where to look
 
 - [ci.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/ci.yaml): the whole `ci` workflow.
+- [check.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/check.yaml) and [pick-modules.sh](https://github.com/carmonaai/back/blob/main/docker/pick-modules.sh): the check of a branch and the rules that pick its jobs.
 - [docs.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/docs.yaml): the site build and its one setting.
 - [agent-image.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/agent-image.yaml): the agent's image, its attestation and its one setting.
 - [engine-image-basalt.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/engine-image-basalt.yaml): the basalt engine image, its smoke test, its attestation and its one setting.

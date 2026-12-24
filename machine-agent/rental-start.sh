@@ -10,7 +10,13 @@ chmod 700 /root/.ssh
 ssh-keygen -A
 env -u AGENT_KEY /usr/sbin/sshd -E /var/log/sshd.log
 
-env -u AGENT_KEY dockerd >/var/log/dockerd.log 2>&1 &
+# Docker's data goes on the provider's volume when the machine has one: of the rented disk, the volume gets far more than the folder Docker uses
+# by default. It is a start option of the one dockerd: a second one started beside it takes the first one's network away.
+data=/var/lib/docker
+if mountpoint -q /workspace; then data=/workspace/docker; fi
+echo "rental-start: docker keeps its data in $data"
+
+env -u AGENT_KEY dockerd --data-root "$data" >/var/log/dockerd.log 2>&1 &
 
 i=0
 until docker info >/dev/null 2>&1; do
@@ -24,7 +30,7 @@ done
 
 # the model cache is a docker volume, so the agent's free-space check must measure the disk that holds it
 docker volume create carmona-hf-cache >/dev/null
-export AGENT_CACHE_DIR=/var/lib/docker/volumes/carmona-hf-cache/_data
+export AGENT_CACHE_DIR=$data/volumes/carmona-hf-cache/_data
 
 # pull the engine image now, while the model downloads; the template allows exactly one
 export AGENT_PULL_AT_START=1

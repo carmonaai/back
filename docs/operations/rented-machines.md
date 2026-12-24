@@ -7,7 +7,7 @@ This page is for the person who runs the stack and wants it to rent GPU machines
 In the order they are trusted:
 
 1. **The budget of the key itself**, which you set at the provider and no program here can raise (next section).
-2. **A deletion asked of the provider**: at the rent the provider is told to delete the machine by itself after the time limit and the grace, with an outer end in whole hours. The record of each run keeps both ends.
+2. **A deletion asked of the provider**: the provider is told to delete the machine by itself at the time limit plus the grace (15 minutes by default), and [more time](#more-time) moves that planned removal later. The rent also names an outer end in whole hours, which the provider drops once the removal is planned: there is no second end behind it. The record of each run keeps both times.
 3. **The platform's own total**, in millionths of a US dollar, written before the provider is called (below).
 4. **The sweep**, which deletes a pod of this installation that nothing owns ([below](#the-sweep)).
 
@@ -60,7 +60,13 @@ The list of machines is read from the provider and kept for 30 seconds. When a r
 - the machine's tier is `secure` or `spot`, it is not offered as spot only and no notice is scheduled on it;
 - it has at least three free ports and the sysbox runtime.
 
-A model fits the disk of an offer when that share of free disk is at least twice the sum of the model's weights and 40 GiB.
+### The disk a model has to fit in
+
+Docker does not get all of the share of the free disk that goes with the cards: the rest of a pod's disk is its volume and its own files. A model fits the disk of an offer when Docker's part of the share, `rental.docker-disk-share` of it, is at least the model's weights and 40 GiB more, which is what the engine image takes while it unpacks. For two of the eight cards of a machine with 2,100 GiB free, the share is 525 GiB and at the default, 0.15, Docker gets 78.75 GiB of it: a model of 34 GB fits and one of 65 GB does not.
+
+`rental.min-disk-gb` is held against the share as listed, before Docker's part of it is taken. It is only a first filter: a machine can pass it and hold no model, as every share under 267 GiB (40 GiB / 0.15) does at the default.
+
+The share belongs to the image pinned in `rental.agent-image`. The default is a careful figure for an image whose Docker keeps its data in its own folder. The start script in this repository, `machine-agent/rental-start.sh`, keeps it on the pod's volume, `/workspace`, when that is a mount of its own, writes one line to the pod's log with the folder it took, and has the agent measure its free space there. Raise the share only together with a pin of such an image.
 
 ## What a rental does
 
@@ -116,7 +122,7 @@ The platform ends a run of its own accord in three cases. Each time the deployme
 
 ## More time
 
-An owner or an admin adds 1 to 4 hours to the time limit of a serving deployment with [`extend`](../api/reference-usage.md#post-organizationsorgdeploymentsnameextend). The body says the limit the page shows, so a repeat, a second click or a second tab never adds twice. The later limit is refused with `invalid_request` when the organization is no longer in `rental.organizations`, when it is more than 24 hours after the rent, and, unless `rental.extend-past-net` is true, when the limit and the grace would end after the outer end asked of the provider at the rent. The provider says that a scheduled removal replaces that outer end only before the pod starts, so with the defaults (a limit of 4 hours, a grace of 15 minutes, an outer end of 5 hours) one more hour is refused.
+An owner or an admin adds 1 to 4 hours to the time limit of a serving deployment with [`extend`](../api/reference-usage.md#post-organizationsorgdeploymentsnameextend). The body says the limit the page shows, so a repeat, a second click or a second tab never adds twice. The later limit is refused with `invalid_request` when the organization is no longer in `rental.organizations` and when it is more than 24 hours after the rent. `rental.extend-past-net` is true by default, so a limit may go past the outer end named at the rent: the planned removal moves with it. Setting it false is the brake should the provider stop moving that removal: a limit is then also refused when it and the grace would end after the outer end, which with the defaults (a limit of 4 hours, a grace of 15 minutes, an outer end of 5 hours) refuses any more time.
 
 Before anything is counted or asked, the organization must be active, as for a resume (`organization_not_active`): the platform pays for the machine.
 

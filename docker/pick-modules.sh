@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # pick-modules.sh <base> <head>: which modules a change can affect, as JSON for the job matrix of check.yaml:
-#   {"include":[{"name":"billing-service","args":"verify -pl api/billing-service -am"}],"agent":false}
+#   {"include":[{"name":"billing-service","args":"verify -pl api/billing-service -am"}],"agent":false,"stack":false}
 # A moved module selects itself, every module whose pom.xml names it and every module whose tests open a file of it; deployment-service and
 # inference-service are one job for the unit tests and three for the integration test classes. A file of the site (docs/, mkdocs.yml,
-# requirements.txt) selects only the modules whose tests name it. Run inside a checkout of <head> with the modules fetched: the poms, the tests
+# requirements.txt) selects only the modules whose tests name it. "stack" (the smoke test of the real services together) is asked for by docker/,
+# .github/, a pom.xml, a src/main/resources file, a library module and a path no rule names; a plain Java change of a service does not. Run inside a checkout of <head> with the modules fetched: the poms, the tests
 # and the test classes are read from the files. Cases: docker/pick-modules-test.sh.
 set -euo pipefail
 export LC_ALL=C
@@ -14,20 +15,24 @@ mods=$(sed -nE 's/^[[:space:]]*path = api\/([^[:space:]]+).*/\1/p' .gitmodules |
 for m in $mods; do [ -f "api/$m/pom.xml" ] || { echo "api/$m is not checked out: nothing can be picked" >&2; exit 1; }; done
 
 diff=$(git diff --raw --no-renames --no-abbrev "$1" "$2")
-sel=' '; agent=false; all=false; site=
+sel=' '; agent=false; all=false; stack=false; site=
 while IFS=$'\t' read -r meta path; do
   [ -n "$path" ] || continue
-  read -r om nm _ <<< "${meta#:}"
+  read -r om nm os ns _ <<< "${meta#:}"
   m=${path#api/}
   if [[ ($om = 160000 || $nm = 160000) && $path = api/* && -f api/$m/pom.xml ]]; then
     sel+="$m "                                   # a moved module pointer
+    # a library, or a change that cannot be read, or one of a pom or of what a service is configured with: the stack too
+    if [[ $m != *-service ]] || ! files=$(git -C "api/$m" diff --name-only --no-renames "$os" "$ns" 2>/dev/null) ||
+      grep -qE '(^|/)pom\.xml$|(^|/)src/main/resources/' <<< "$files"; then stack=true; fi
   else
     case $path in
       docs/*|mkdocs.yml|requirements.txt) site+="../../$path"$'\n' ;;   # the site: no build reads it, a test may (below)
       machine-agent/*) agent=true ;;             # Go, a job of its own
+      docker/check-*.sh) stack=true ;;           # a job of check.yaml runs them (the stack one of them); no module's build or test reads one
       # Everything else that a build or a stack reads (pom.xml, .github/**, docker/**), and every kind of path that no rule
       # above names: unknown means everything.
-      *) all=true ;;
+      *) all=true; stack=true ;;
     esac
   fi
 done <<< "$diff"
@@ -80,4 +85,4 @@ for m in $mods; do
     entry "$m it $((n + 1))" "verify -pl api/$m -am -Dtest=NoUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=${shard[n]} -Dfailsafe.failIfNoSpecifiedTests=false"
   done
 done
-( IFS=,; printf '{"include":[%s],"agent":%s}\n' "${entries[*]:-}" "$agent" )
+( IFS=,; printf '{"include":[%s],"agent":%s,"stack":%s}\n' "${entries[*]:-}" "$agent" "$stack" )
