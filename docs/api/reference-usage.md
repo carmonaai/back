@@ -216,7 +216,7 @@ Owner or admin. More time for a serving deployment on a rented machine: `{"hours
 
 | Status | Code | When |
 |---|---|---|
-| 400 | `invalid_request` | `hours` outside 1 to 4, no `limitAt`, an organization that may no longer rent, a limit more than 24 hours after the rent, or (by default) an end past the one asked of the provider at the rent |
+| 400 | `invalid_request` | `hours` outside 1 to 4, no `limitAt`, an organization that may no longer rent, a limit more than 24 hours after the rent, or (only with `rental.extend-past-net` false) an end past the outer one named at the rent |
 | 409 | `wrong_state` | not a serving deployment on a rented machine (also one stopped while the provider was being asked), or a stored limit that is neither `limitAt` nor `limitAt` plus `hours` |
 | 409 | `organization_not_active` | the organization is not active. A repeat of a call that already moved the limit is still 200 |
 | 422 | `rental_budget_short` | the budget for rented machines does not hold the added hours |
