@@ -54,6 +54,7 @@ The gateway has no database. It reads Valkey for the API-key cache, credit flags
 | `carmona.gateway.request-body.chat-max-size` | `CARMONA_GATEWAY_REQUESTBODY_CHATMAXSIZE` | `32MB` | Largest body of `POST /v1/chat/completions`. Must not be under `max-size`, or the gateway does not start. |
 | `carmona.gateway.request-body.read-timeout` | | `10s` | A request body that sends nothing for this long is cut. |
 | `carmona.gateway.request-body.timeout` | | `60s` | The most a request body may take in all. |
+| `server.netty.idle-timeout` | | `75s` | A connection with no request running is closed after this: before the first request, while a request head is arriving, and between two. It cuts no running request ([Gateway](../services/gateway.md#what-v1requestfilter-refuses)). |
 | `carmona.gateway.rate-limit.key` | `CARMONA_GATEWAY_RATELIMIT_KEY_BURST`, `CARMONA_GATEWAY_RATELIMIT_KEY_PERSECOND` | burst 6000, 100 per second | The flood brake for an API key. A token bucket in Valkey, shared by the replicas. |
 | `carmona.gateway.rate-limit.account` | `CARMONA_GATEWAY_RATELIMIT_ACCOUNT_BURST`, `CARMONA_GATEWAY_RATELIMIT_ACCOUNT_PERSECOND` | burst 20, 10 per second | The brake for a console user (JWT). |
 | `carmona.gateway.rate-limit.anonymous` | `CARMONA_GATEWAY_RATELIMIT_ANONYMOUS_BURST`, `CARMONA_GATEWAY_RATELIMIT_ANONYMOUS_PERSECOND` | burst 20, 1 per second | The brake for a client address, on login and register. |

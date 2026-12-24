@@ -7,6 +7,9 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 ## 2026-12-23, a branch is tested with the whole stack when that matters
 
 [The check of a branch](operations/ci.md#the-check-workflow) now also starts the stack and runs the smoke test when a change touches `docker/`, a `pom.xml`, a `src/main/resources` file or a library. A change of the `docker/check-*.sh` scripts alone no longer tests every module, a run with new Maven dependencies starts from the cache of `main`, and the two tests of deployment-service that need Docker now run with the integration tests.
+## 2026-12-24, a connection that asks for nothing is closed
+
+The gateway limited how long a request body may take to arrive, and not how long a connection may stay open without a request. It now [closes such a connection after 75 s](services/gateway.md#what-v1requestfilter-refuses): before the first request, while a request head is still arriving, and between two. A running request is never cut by it. What it does not bound is row 100 of [Known gaps](reference/gaps-ceilings.md).
 
 ## 2026-12-23, a refused engine start says why
 
