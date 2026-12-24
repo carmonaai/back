@@ -233,7 +233,8 @@ Read [Deployment](../services/deployment.md).
 | `carmona.deployment.rental.budget-micro-usd` | `CARMONA_DEPLOYMENT_RENTAL_BUDGET_MICRO_USD` | `0` | All that may ever be spent on rented machines, in millionths of a US dollar. 0 or more. |
 | `carmona.deployment.rental.max-price-per-hour-micro-usd` | `CARMONA_DEPLOYMENT_RENTAL_MAX_PRICE_PER_HOUR_MICRO_USD` | `2000000` | The highest price of an hour of the GPUs of one offer together that may be rented, in millionths of a US dollar. 1 to 10000000. |
 | `carmona.deployment.rental.min-ram-gb` | `CARMONA_DEPLOYMENT_RENTAL_MIN_RAM_GB` | `60` | The memory a machine must have, for the share of its GPUs that is rented. |
-| `carmona.deployment.rental.min-disk-gb` | `CARMONA_DEPLOYMENT_RENTAL_MIN_DISK_GB` | `250` | The free disk a machine must have, for the same share. |
+| `carmona.deployment.rental.min-disk-gb` | `CARMONA_DEPLOYMENT_RENTAL_MIN_DISK_GB` | `250` | The free disk a machine must have, for the same share, in GiB as the provider lists it. A first filter only: a model has to fit in `docker-disk-share` of it. |
+| `carmona.deployment.rental.docker-disk-share` | `CARMONA_DEPLOYMENT_RENTAL_DOCKER_DISK_SHARE` | `0.15` | The part of that disk that Docker of the image in `agent-image` gets: the weights of a model and 40 GiB more must fit in it ([the rule](rented-machines.md#the-disk-a-model-has-to-fit-in)). Above 0 and at most 1. Raise it only together with an image that gives Docker more. |
 | `carmona.deployment.rental.min-driver` | `CARMONA_DEPLOYMENT_RENTAL_MIN_DRIVER` | `580` | The oldest GPU driver a machine may have. |
 | `carmona.deployment.rental.limit` | `CARMONA_DEPLOYMENT_RENTAL_LIMIT` | `4h` | How long a rented machine may run unless [more time](rented-machines.md#more-time) is added. From 3 m to 24 h. |
 | `carmona.deployment.rental.idle` | `CARMONA_DEPLOYMENT_RENTAL_IDLE` | `60m` | How long a rented machine may serve no request before it is stopped. At least 1 m. |
