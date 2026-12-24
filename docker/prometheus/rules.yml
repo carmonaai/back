@@ -545,8 +545,9 @@ groups:
   # The request guard (WP-07). Signals about client behaviour, not about the service: nothing here is a page.
   - name: request-guards
     rules:
-      # Hard-class strings (the chat template's role markers) in client text. The default is to neutralize them, so the request is
-      # served and this is information: a document that quotes a template, or an injection attempt. The soft class (think and tool
+      # Hard-class strings (the chat template's role markers) in client text. The default is to neutralize them in messages and tools,
+      # so the request is served and this is information: a document that quotes a template, or an injection attempt. One under
+      # response_format is refused in either mode and counts here as rejected. The soft class (think and tool
       # tags) is left out on purpose: a client that sends the model's own reasoning back on every turn would keep it firing for ever,
       # and an alert that always fires is one nobody reads. No organization is on the metric (and must not be); the window is an hour
       # because a few such strings a day is a quiet system.

@@ -1008,8 +1008,8 @@ tests:
       - {eval_time: 5m, alertname: EngineContractMismatch, exp_alerts: []}
       - {eval_time: 10m, alertname: EngineContractMismatch, exp_alerts: []}
 
-  # WP-07: the guard's two counters. Hard-class control strings (the chat template's role markers) in client text are neutralized by
-  # default, so this is a signal and not a failure; the soft class (think and tool tags) is what a client replaying the model's own
+  # WP-07: the guard's two counters. Hard-class control strings (the chat template's role markers) in messages and tools are
+  # neutralized by default, and one under response_format is refused in either mode, so this is a signal and not a failure; the soft class (think and tool tags) is what a client replaying the model's own
   # reasoning sends on every turn and never alerts. One minute per sample here: the window is an hour.
   - name: ControlTokensInContent fires on a hard-class string within the hour and resolves after it, for both actions
     interval: 1m
