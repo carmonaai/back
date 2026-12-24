@@ -183,9 +183,10 @@ The **`Retry-After`** values are these. A 429 from admission carries `retry-afte
 wait is only in `retry-after-ms`. `engine_error` and `engine_rejected` carry none.
 
 **A prompt over the context** is recognised in an engine's 400 by vLLM's `error.param` (`input_tokens` or
-`input_text`) and, for basalt, which has no such field, by how its message begins (`request exceeds the context
-window: `). Only the numbers are taken from the engine's text: the window and the input tokens, each when it told it
-(`ApiError.overContext`).
+`input_text`), by llama.cpp's `error.type` (`exceed_context_size_error`) and, for basalt, which has no such mark, by
+how its message begins (`request exceeds the context window: `). Only numbers are taken from the engine's answer: the
+window and the input tokens, each when it told it, from llama.cpp's fields `n_ctx` and `n_prompt_tokens` and from the
+text of the other two (`ApiError.overContext`).
 
 **A request the engine refused with a 4xx** ran nothing. Its usage event is an `error` one with no input tokens, so
 nothing is billed, and the settlement gives the input estimate back to the organization's input bucket; the request
