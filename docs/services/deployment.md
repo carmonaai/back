@@ -187,7 +187,7 @@ record always finds its deployment. **Pulled, not pushed**, as model-service's s
 
 The agent on the machine also fetches model files: `PUT`, `GET` and `DELETE /v1/download/{id}`, on the one slot it shares with the engine. The token of a gated model is in the body of the `PUT`, inside the private link, and the agent keeps it in memory only. A model that is complete in the agent's cache starts its engine offline. The routes and their answers are in the [runbook](../operations/own-machine.md#the-download-routes), the reasons in [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
 
-Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `V2026.12.08.001`, `.002`, `V2026.12.09.001`, `V2026.12.16.001` and `V2026.12.17.001`:
+Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `V2026.12.08.001`, `.002`, `V2026.12.09.001`, `V2026.12.16.001`, `V2026.12.17.001` and `V2026.12.24.001`:
 
 | Table | Holds | Index |
 |---|---|---|
@@ -196,6 +196,7 @@ Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `
 | `loaded_model` | one line for each connect: repository, revision, `connected_at`, `stopped_at` and, for the meter, `price_per_hour_micro_brl`, `slice_ms` and `billed_until` (null with no meter) and `billed_micro_brl` (never null), under five checks named in the migration | `(deployment_id, connected_at DESC)`, and a unique index that allows one open line for each deployment; the meter's columns have no index of their own |
 | `rental_run` | one row for each run of a deployment that rents a machine, written before the provider is called: the machine and pod, the price, the ends asked, and when the pod was deleted and proven gone, with the address and the pin of its agent once that has [proved itself](../operations/rented-machines.md#the-agent-of-a-rented-machine) | `(deployment_id, run)` primary key; `executor_id` and `agent_host` among the rows that are not gone |
 | `deployment_event` | one row for each move and note: `seq`, `happened_at`, `run`, `state`, `code`, `detail` | `(deployment_id, seq)` |
+| `machine_speed` | one row for each rented machine: how fast it last downloaded a model, when, and whether it was [given back for it](../operations/rented-machines.md#the-limits-of-a-run) | `offer_id` primary key |
 
 | Setting | Default | Meaning |
 |---|---|---|
