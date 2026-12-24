@@ -136,7 +136,9 @@ whole non-streamed answer.</figcaption>
 7. **Between tokens there is a second thirty-second deadline.** A stream that has gone silent is treated as
    a failed one, so a hung engine ends the request instead of holding the connection open.
 8. **After the first byte, an error ends the stream instead of changing the status**: an OpenAI-shaped error
-   event, then `[DONE]`.
+   event, then `[DONE]`. An engine that fails a generation after its 200 says so in an event of its own, an `error`
+   object with no `choices`. After a part of the answer it ends the stream in the same way, whatever code it carries:
+   the caller gets the `engine_error` event and not the engine's text, and nothing is billed.
 9. **A non-streamed answer gets one whole-answer deadline of 600 s**, because it has no intermediate events
    to prove the engine is still working.
 10. **A non-streamed answer has to be an answer.** With status 200 and an empty body, a body that is not JSON, or a
