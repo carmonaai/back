@@ -114,7 +114,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.0.2.10:8000/version
 
 Run them from `docker/secrets/` on the computer that runs the stack, where `agent_key` is. The first answers `{"version":"2","images":[...],"engine":null,"download":true}`: the allowed image, no engine, and the member `download`, which an agent from before the download routes does not have. The second answers `401` with no body. The third answers `404`: [the agent's door](#the-engines-port) on the engine's port passes no such path, with or without an engine.
 
-**Update.** When a new digest is published, verify it as in step 2 and pull it on the machine. Then replace the container: `docker rm -f carmona-machine-agent`, and run step 5 again with the new `AGENT_IMAGE`. An engine that is running keeps running, because it is a container of its own that the new agent finds by its label. An image pull or a download that is still running is lost; the next `PUT` of the same download continues from the files on disk.
+**Update.** When a new digest is published, verify it as in step 2 and pull it on the machine. Then replace the container: `docker rm -f carmona-machine-agent`, and run step 5 again with the new `AGENT_IMAGE`. An engine that is running keeps running, because it is a container of its own that the new agent finds by its label. Its port is served by the agent, though: the requests in flight are cut, and port 8000 answers nothing until the new agent listens (an engine of an older agent is the exception, below). An image pull or a download that is still running is lost; the next `PUT` of the same download continues from the files on disk.
 
 An agent that was started with `-p` (from before the door on the engine's port) does not start with that command any more: run step 5 as it is written now. An engine that such an agent started is published on `AGENT_ENGINE_BIND` itself and keeps serving there, every route open, until it is started again (stop the deployment and resume it). Until then the agent logs that the port is taken, and it opens its door as soon as the port is free.
 
@@ -177,7 +177,7 @@ It frees the hold of a deployment that has already landed in `stopped`, `failed`
 
 - The offer of the machine stays `"available": true` for up to 60 seconds after the last good answer.
 - A launch that races a machine going off fails after 2 minutes with the reason `machine_unreachable`.
-- A deployment that is `serving` stays `serving` while the engine answers `/health`, even if the agent does not. It becomes `failed` after ten misses in a row, five minutes.
+- A deployment that is `serving` is asked for its `/health` through [the agent's door](#the-engines-port), so an agent that is down counts as misses, like an engine that is down. The deployment becomes `failed` after ten misses in a row, five minutes. An engine that [an older agent started](#install-the-agent-on-the-machine) is the exception: it is reached without the agent.
 - A stop that cannot be confirmed lands after 12 minutes with the hold still set, and the platform keeps asking every minute. When the machine comes back, the hold is freed within a minute.
 - The 10 second stop of a deployment that never reached the registry (see [deployment](../services/deployment.md)) is skipped by an agent image built before the short stop: it ignores the grace and takes the full 660 seconds; [update the agent](#install-the-agent-on-the-machine).
 
