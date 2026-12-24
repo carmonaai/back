@@ -24,7 +24,7 @@ runs:
           echo "$repo: $code"
           [ "$code" = 200 ] && continue
           if [[ $code = 403 || $code = 429 ]] && grep -q -i 'rate limit' <<< "$answer"; then
-            echo "::error::the API limit of the token's account is used up (HTTP $code): the token is not broken, run the job again later"
+            echo "::error::the clone failed and the API limit of the token's account is used up (HTTP $code), so the token's access could not be checked: run the job again later"
           else
             echo "::error::CARMONAI_TOKEN cannot read $repo (HTTP $code)"
           fi

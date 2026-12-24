@@ -198,7 +198,7 @@ which has `"choices": []` and the usage.
 | Status | Meaning |
 |---|---|
 | 200 | Done (or streaming started) |
-| 400 | The request is not valid: see the field rules above, and `invalid_json` for a body that is not a JSON object |
+| 400 | The request is not valid: see the field rules above, `invalid_json` for a body that is not a JSON object, and `context_length_exceeded` for a prompt that does not fit the model's context window with the answer |
 | 401, 402, 403, 503 | Credential errors, in the [overview](index.md#what-a-bad-credential-gets) |
 | 404 | `model_not_found` |
 | 411 | `length_required`: a POST with no `Content-Length` |

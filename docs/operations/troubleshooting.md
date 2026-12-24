@@ -16,8 +16,10 @@ allowed to read that repository. This happens when a module was added after the 
 token's list in the token's settings on GitHub, with `Contents: read-only`. The token must not be given `back` itself. See
 [the token for the modules](ci.md#the-token-for-the-modules).
 
-If the step says instead that the API limit of the token's account is used up, the token is not broken: run the job again
-later.
+If the step says instead that the clone failed and the API limit of the token's account is used up, the token's access could
+not be checked: run the job again later. If it says `the clone of the modules failed, yet the token can read every
+repository in .gitmodules`, read git's message above that line: the check only shows that the token sees each repository,
+not that it has `Contents: read-only`.
 
 ### `check-copies.sh`: "found N file, expected at least two (are the submodules checked out?)"
 

@@ -175,8 +175,8 @@ Two habits follow from that, and they are the reason this section can be trusted
 parts:
 
 - **Honesty is cheaper than optimism.** A gap described as "future work" when it blocks launch is a lie with
-  a polite name, so the gaps page ranks by customer impact and says plainly that there is no payment rail and
-  no console. The same voice describes the parts that work.
+  a polite name, so the gaps page ranks by customer impact and says plainly that there is no payment rail. The customer console
+  is a website in a private repository of its own. The same voice describes the parts that work.
 - **Open questions are shown as open.** The payment provider, the retention periods and the legal questions
   are marked undecided in the decision record, not resolved by whichever default happened to be convenient.
 
