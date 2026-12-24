@@ -1949,3 +1949,72 @@ tests:
       - {series: 'carmona_inference_refusal_records_left_out_total{job="inference", instance="10.0.0.2:8081", model="org-1/m1", reason="buffer_full"}', values: '3x200'}
     alert_rule_test:
       - {eval_time: 30m, alertname: RefusalRecordsLost, exp_alerts: []}
+
+  # --- Pipelines that fail with every service up: a launched deployment that fails and the machine meter ------------------------
+  # deployment-service creates a counter series at its first event, not at start. A launch fails once, so the first failure of a reason is a series that did not exist
+  # and increase() reads nothing on it.
+  - name: DeploymentFailed fires on the first failure of a reason, which creates its series, and resolves after ten minutes
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_failed"}', values: '_x20 1x80'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: DeploymentFailed, exp_alerts: []}
+      - eval_time: 6m
+        alertname: DeploymentFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, reason: engine_failed}
+            exp_annotations:
+              summary: "a launched deployment failed (engine_failed) in the last 10m"
+              description: &deployment-failed-text >-
+                deployment-service failed a launched deployment, and the pipeline then retires its model, stops its engine and releases
+                its machine by itself. reason is the word kept on the deployment. One failure can be the customer's own (an engine flag
+                the machine refuses); the same reason again and again is the platform's, a provider's or the model registry's. The events
+                of the deployment say what happened, with the tail of the engine's log when the engine failed; then the deployment
+                container's log.
+      - {eval_time: 16m, alertname: DeploymentFailed, exp_alerts: []}
+
+  # A further failure moves a series that is already there. A counter that does not move is not a failure.
+  - name: DeploymentFailed fires on a further failure of a reason and stays quiet while the counter does not move
+    interval: 15s
+    input_series:
+      - {series: 'carmona_deployment_pipeline_failures_total{job="deployment", instance="deployment:8081", reason="engine_lost"}', values: '3x79 4x80'}
+    alert_rule_test:
+      - {eval_time: 19m, alertname: DeploymentFailed, exp_alerts: []}
+      - eval_time: 21m
+        alertname: DeploymentFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, reason: engine_lost}
+            exp_annotations:
+              summary: "a launched deployment failed (engine_lost) in the last 10m"
+              description: *deployment-failed-text
+      - {eval_time: 31m, alertname: DeploymentFailed, exp_alerts: []}
+
+  # The meter passes every 30 s and a pass that cannot post a slice tries the same one again, so a failure that lasts moves the counter at every pass.
+  - name: MeterFailing fires after 5m of failed passes and resolves when they stop
+    interval: 30s
+    input_series:
+      - {series: 'carmona_deployment_meter_failures_total{job="deployment", instance="deployment:8081", reason="charge_refused"}', values: '1+1x20 21x20'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: MeterFailing, exp_alerts: []}
+      - eval_time: 7m
+        alertname: MeterFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, reason: charge_refused}
+            exp_annotations:
+              summary: "the machine meter has been failing (charge_refused) for 5m"
+              description: >-
+                deployment-service's meter has failed pass after pass, so machine time is served and not debited. billing_unavailable:
+                billing-service does not answer; the slice keeps its key and is posted when billing is back. charge_refused: billing
+                answered a slice with a 400 or a 422 and that line waits for a person (docs/data/money.md, a machine-hour line that
+                will not advance); the other lines go on. clock_drift: the clocks of the database and of the service are over 5 s apart,
+                the whole pass is skipped and the unbilled gauge is not updated.
+      - {eval_time: 13m, alertname: MeterFailing, exp_alerts: []}
+
+  # One failed pass (billing restarting) moves the counter once.
+  - name: MeterFailing stays quiet for one failed pass
+    interval: 30s
+    input_series:
+      - {series: 'carmona_deployment_meter_failures_total{job="deployment", instance="deployment:8081", reason="billing_unavailable"}', values: '1x19 2x40'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: MeterFailing, exp_alerts: []}
+      - {eval_time: 16m, alertname: MeterFailing, exp_alerts: []}

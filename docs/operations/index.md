@@ -13,7 +13,7 @@ is already running.
   stack and waits for their health checks. The smoke test drives the whole stack through the gateway.
   Two further checks run against the same stack: a load bench on the GPU and a check of the books. Prometheus
   scrapes every service's management port and the engine's own metrics endpoint every fifteen seconds, Grafana
-  draws the provisioned dashboards, and twenty-four alert rules are evaluated with nowhere to send them.</desc>
+  draws the provisioned dashboards, and twenty-six alert rules are evaluated with nowhere to send them.</desc>
 
   <defs>
     <marker id="dops-arrow-flow" viewBox="0 0 10 10" refX="9" refY="5"
@@ -85,7 +85,7 @@ is already running.
   <g class="cmn-node cmn-node--accent" id="dops-rules" aria-labelledby="dops-rules-label">
     <rect x="530" y="176" width="110" height="56" rx="10"/>
     <text id="dops-rules-label" x="585" y="196">rules.yml</text>
-    <text class="cmn-sub" x="585" y="214">24 alerts</text>
+    <text class="cmn-sub" x="585" y="214">26 alerts</text>
   </g>
 
   <!-- Payloads -->
@@ -126,7 +126,7 @@ images, starts the stack and waits for their health checks before returning. Ste
 driving the running stack through the gateway. Steps 4 and 5 are the two checks that need a running stack and
 a reason to run them — the GPU load bench and the books. Step 6 is the metrics flow, which is asynchronous and
 independent of every check: Prometheus scrapes each service's management port and the engine's own <code>/metrics</code>
-every 15 s. Step 7 is Grafana drawing the provisioned dashboards, and <code>rules.yml</code> evaluating twenty-four alert rules
+every 15 s. Step 7 is Grafana drawing the provisioned dashboards, and <code>rules.yml</code> evaluating twenty-six alert rules
 with nowhere to send them.</figcaption>
 </figure>
 
@@ -149,7 +149,7 @@ with nowhere to send them.</figcaption>
    any balance differs from the sum of its ledger.
 6. **Prometheus scrapes** every service's `:8081/actuator/prometheus` and the engine's `/metrics` every 15 s.
    Nothing is published: the metrics stay on the internal network, like the port they come from.
-7. **Grafana draws three provisioned dashboards and lists the twenty-four alert rules** Prometheus evaluates. No
+7. **Grafana draws three provisioned dashboards and lists the twenty-six alert rules** Prometheus evaluates. No
    notification leaves the machine, because no destination has been chosen.
 
 ## What it is
@@ -194,7 +194,7 @@ Both are operator tools on the internal network. Neither publishes a port, which
 management ports follow, and the only host binding in the whole compose file is the gateway's `8080`.
 
 [Observability](observability.md) has the SLI list, the reconciliation tolerance and the gaps; [Alerts](alerts.md) says what each of the
-24 rules means and what to do. [Run it on your machine](../start/run-locally.md#8-open-grafana-prometheus-and-mailpit) shows how to open Grafana.
+26 rules means and what to do. [Run it on your machine](../start/run-locally.md#8-open-grafana-prometheus-and-mailpit) shows how to open Grafana.
 
 ## How work ships
 
@@ -238,7 +238,7 @@ surface to the gateway, at the cost of having to be on the machine to look at a 
 - [CI and shipping](ci.md) — the workflow, the module token and the merge order.
 - [Operate the Batch API](batch-api.md) — check whether it is on, give it a bucket, read a failure.
 - [Configuration reference](configuration.md) — every setting an operator can change, with its default ([inference settings](configuration-inference.md)).
-- [Alerts](alerts.md) — the 24 alert rules: what each means, what to look at first, the fix.
+- [Alerts](alerts.md) — the 26 alert rules: what each means, what to look at first, the fix.
 - [Add a service](add-a-service.md) — what to touch when a new service joins the stack.
 - [Knowledge base](knowledge-base.md) — the working notes in the repository, and which side wins when they differ.
 - [compose.yaml](https://github.com/carmonaai/back/blob/main/docker/compose.yaml) — the 21 services (19 start by default, 18 stay

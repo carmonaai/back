@@ -137,7 +137,7 @@ You set `FLEET=1` on a stack that was not started with `compose.fleet.yaml`. Sta
 
 ### An alert fires while you work
 
-[Alerts](alerts.md) says, for each of the 24 rules, what it means, what to look at first and what to do. [Running it locally](running.md#the-daily-gpu-window) puts the engine ones in the order of a GPU window. If the Docker VM stops answering, see [the memory section](running.md#memory-on-one-host).
+[Alerts](alerts.md) says, for each of the 26 rules, what it means, what to look at first and what to do. [Running it locally](running.md#the-daily-gpu-window) puts the engine ones in the order of a GPU window. If the Docker VM stops answering, see [the memory section](running.md#memory-on-one-host).
 
 ## The docs site
 
