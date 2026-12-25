@@ -154,7 +154,7 @@ The weights are kept in a Docker volume on the machine, `carmona-hf-cache` unles
 
 ## Free a hold that is stuck
 
-A launch holds the machine: the machine row of the deployment has `held` true, and only one row can hold a machine at a time. The platform frees the hold itself, once the agent confirms that no engine runs. It asks again every minute and never gives up. While a hold is set, the offer of the machine shows `"available": false`, and `resume` answers `409 release_pending`.
+A launch holds the machine: the machine row of the deployment has `held` true, and only one row can hold a machine at a time. The platform frees the hold itself, once the agent confirms that no engine runs and, where the run had a [change of model](../services/deployment.md#the-change-of-model), that the download of the newest one is gone. It asks again every minute and never gives up. While a hold is set, the offer of the machine shows `"available": false`, and `resume` answers `409 release_pending`.
 
 A machine that was wiped, switched off for good or removed from the configuration never answers, so its hold stays. Free it by hand, and only then:
 
