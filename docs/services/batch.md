@@ -158,7 +158,8 @@ pass inserts them, 1,000 per statement, in one short transaction. A bad line any
 ## A worker claims a line and holds the lock
 
 The claim is one query: the first `pending` line of an `in_progress` batch that has not expired, ordered by the
-batch's creation time, then batch id, then line number, `FOR UPDATE OF l SKIP LOCKED`. It runs in a transaction
+batch's creation time, then batch id, then line number, `FOR UPDATE OF l SKIP LOCKED`. It passes over the lines of a model
+that is being changed ([below](#batches-wait-while-a-model-is-changed)). It runs in a transaction
 that stays open for the whole call to `inference-service`. The row lock is the lease. A killed worker loses its
 connection, PostgreSQL rolls the transaction back, and the line is `pending` again. `SKIP LOCKED` lets the second
 worker take the next line instead of waiting.
@@ -172,12 +173,36 @@ batch lane by sending it.
 |---|---|
 | `200` | the line is `done`; the answer is its line in the output file |
 | another `4xx` | the line is `failed` with the answer; it goes to the error file |
-| `429`, `402`, `503` | rollback: the line stays `pending`, `attempts` unchanged, and the worker waits |
+| `503` with code `model_switching` | rollback like the next row, but no wait: the worker takes another line at once and [leaves that model alone](#batches-wait-while-a-model-is-changed) |
+| `429`, `402`, any other `503` | rollback: the line stays `pending`, `attempts` unchanged, and the worker waits |
 | `5xx`, or no answer | `attempts` counts up; the third failure makes the line `failed` |
 
 `429`, `402` and `503` are not the line's fault. The model was busy, the organization has no credit, or the
-service was unavailable. The wait is the server's `retry-after-ms` or `retry-after`, clamped to 100 to 5,000 ms,
+service was unavailable. Except after `model_switching`, the wait is the server's `retry-after-ms` or `retry-after`, clamped to 100 to 5,000 ms,
 and 1,000 ms when neither is sent.
+
+## Batches wait while a model is changed
+
+A change of a deployment's model must not put two models into one output file: the batches made before the new
+model was ready to take over are answered by the old one, and the newer ones wait for the new one. batch-service
+has one internal call for that, `PUT /internal/batch-holds` with `{"model", "createdAfter"}`: the model as the
+batch names it, and a time in Unix seconds. It is there for deployment-service; no service of the repository calls
+it yet.
+
+- **The hold.** While it lives, no worker claims a line of a batch of that model created after `createdAfter`.
+  Older batches and other models run as usual.
+- **The count.** The answer, `{"linesLeft": n}`, is the lines still `pending` of the model's `in_progress`, unexpired
+  batches created up to `createdAfter`. A line being answered is still `pending`, so it counts. A cancelled, finished
+  or expired batch counts nothing. A batch whose insert began before `createdAfter` can commit after a count, so one
+  `0` is not proof: ask again.
+- **The end.** A hold ends by itself 2 minutes after the last call. The caller repeats it for as long as it needs
+  it; there is no release, and a caller that stops leaves nothing stuck. A later call deletes the ended rows. A batch
+  keeps its 24 h window while it waits.
+
+Apart from the hold, a worker that is answered `503 model_switching` takes no line of that model until the answer's
+`Retry-After` has passed (held to 5 to 120 s; 5 s without one) and runs other lines in the meantime. Without that,
+two workers on the oldest batch of one such model would stop every batch behind it. Each instance keeps this in
+memory and learns it from its own `503`.
 
 ## Billed once, however often a line runs
 
@@ -266,7 +291,7 @@ another `4xx` is a verdict on the request itself.
 
 ### Endpoints
 
-All seven are behind the gateway's API-key chain, route `batch`. Another organization's file or batch answers
+These seven are behind the gateway's API-key chain, route `batch`. Another organization's file or batch answers
 `404 not_found`. Errors have OpenAI's shape: `{"error": {"message", "type", "code"}}`.
 
 | Method and path | Answers |
@@ -283,6 +308,13 @@ Any of them can answer `503 storage_unavailable` when the bucket does not answer
 identity headers the gateway sets is `401 invalid_api_key`. A batch is `in_progress`, `cancelling`, `completed`,
 `expired` or `cancelled`. Downloads are limited to `max-downloads` at once; the next one is the `503`.
 
+One more route is internal: no gateway route reaches it, and it needs the
+[internal secret](../architecture/hardening.md#7-internal-endpoints-carry-a-shared-secret-override-7).
+
+| Method and path | Answers |
+|---|---|
+| `PUT /internal/batch-holds` `{"model", "createdAfter"}` | `200` `{"linesLeft": n}`, also for a model with no batch; `400 invalid_request` (`model` blank or over 128 characters, `createdAfter` not above 0), `invalid_json`; `401` |
+
 ### Tables (schema `batch`)
 
 | Table | Holds |
@@ -290,12 +322,14 @@ identity headers the gateway sets is `401 invalid_api_key`. A batch is `in_progr
 | `file` | one row per file: `organization_id`, `purpose` (`batch` or `batch_output`), `filename`, `bytes`, `sha256`, `object_key` (unique), `created_at`, `expires_at`. No content. |
 | `batch` | the identity the lines run with (`organization_id`, `api_key_id`, `tier`), `endpoint`, `model`, the three file ids, `status`, `total`, `completed`, `failed`, `created_at`, `expires_at` (24 h later), `cancelling_at`, `finished_at`, `erase` |
 | `batch_line` | the lines of a running batch: `status` (`pending`, `done`, `failed`), `attempts`, `body`, `result`. Deleted when the batch ends. |
+| `batch_hold` | one row per held model: `model`, `created_after`, `until` (2 minutes after the last call) |
 
 ### Settings
 
 | Key | Default | Meaning |
 |---|---|---|
 | `carmona.batch.inference-url` | `http://inference:8080` | where lines run |
+| `carmona.internal.token-file` | `/run/secrets/internal_token` | the secret of the internal route; the service does not start without it |
 | `workers` | `2` | lines in flight per instance |
 | `poll-every` | `500ms` | how often an idle worker looks |
 | `finish-every` | `2s` | the finisher |
