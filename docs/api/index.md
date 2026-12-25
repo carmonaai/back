@@ -176,7 +176,7 @@ engine is called; nothing was generated.
 | 400 | `invalid_json` | The body is not a JSON object |
 | 400 | `invalid_messages` | `messages` is missing, not an array, or empty |
 | 400 | `unsupported_content` | A message part that is not text (an image, audio or file) |
-| 400 | `unsupported_n` | `n` is present and not 1 |
+| 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
 | 400 | `unsupported_parameter` | A bad `response_format`, or JSON output on a model that does not offer it; `logprobs`, `top_logprobs`, `logit_bias`, or a bad `chat_template_kwargs` or thinking switch (see [the request fields](reference.md#request-fields)) |
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
 | 400 | `invalid_reasoning_effort` | A level the model does not list (the word `none` is never one: it is the thinking switch) |
