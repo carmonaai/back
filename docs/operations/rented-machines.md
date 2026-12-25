@@ -48,7 +48,7 @@ A rented machine is offered as `lium:<executor id>:<cards>`, with 1, 2, 4 or 8 c
 
 The first gate is asked a second time before the rent: an organization taken off the list after its launch has its deployment fail `offer_gone`, and nothing is rented.
 
-A launch on a machine of your own goes through the second gate only, beside the check every launch runs that the model fits the machine's cards and their memory: nobody is asked who may rent, a Hugging Face token is taken, and there is no disk test and no rental budget. A resume (**Retomar** on the website) runs no second disk test. It does ask the driver again, for the image the new run would start (the one the deployment keeps, or with `settings` the current one): a machine in the list whose driver does not start it is refused `rental_requirements`, and nothing changes.
+A launch on a machine of your own goes through the second gate only, beside the check every launch runs that the model fits the machine's cards and their memory: nobody is asked who may rent, a Hugging Face token is taken, and there is no disk test and no rental budget. A [`resume`](../api/reference-usage.md#post-organizationsorgdeploymentsnamecancel-stop-resume-and-end) runs no second disk test. It does ask the driver again, for the image the new run would start (the one the deployment keeps, or with `settings` the current one): a machine in the list whose driver does not start it is refused `rental_requirements`, and nothing changes. **Retomar** on the website sends this call, but [is off](#what-can-be-offered) for some deployments that keep an older vLLM image.
 
 ## What can be offered
 
@@ -63,6 +63,8 @@ The list of machines is read from the provider and kept for 30 seconds. When an 
 - it has at least three free ports and the sysbox runtime.
 
 The image in `engine.image`, the one vLLM runs, asks more of the driver: `rental.vllm-min-driver` (595 as shipped, for [that image](own-machine.md#the-driver-the-engine-needs)). This is no rule of the offer, which stays for the other images. A [launch](#the-gates-of-a-launch), a resume and [the rent](#what-a-rental-does) ask it of the image they would start, so a deployment that keeps an older vLLM image asks only `rental.min-driver`.
+
+The website does not get that far, a known limit: **Retomar** and **Alterar** take the machine from the [list of machines](../services/catalog.md#machines) read for the model, and that list judges a vLLM model by `engine.image` alone. So for a deployment made without a preset that keeps an older vLLM image, on a machine below `rental.vllm-min-driver`, **Retomar** is off, and **Alterar** on a serving one pauses it, which gives the machine back, and is then refused. The `resume` call without `settings` is not refused for the driver.
 
 ### The disk a model has to fit in
 
