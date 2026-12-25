@@ -14,7 +14,7 @@ A stopped or failed deployment can be [resumed with a new context, number of slo
 
 ## 2026-12-24, an answer may be as long as the context
 
-A launched deployment now registers its context window as `max-output`, so `max_tokens` may name up to the window; one that was already running keeps its cap until its next start. A request that names none still gets 8,192 at most, and a request's weight in the token budget counts at most 8,192 for the answer. On an organization's own deployment a named number that cannot fit beside the prompt is shortened; when the estimated room is under its margin no number is sent, and the engine gives what is left of the window or refuses a prompt over it as `context_length_exceeded`. A named number of at most 256 (an eighth of a window under 2,048) is always sent as named ([the allowlist](services/inference.md#the-allowlist)).
+A launched deployment now registers its context window as `max-output`, so `max_tokens` may name up to the window; one that was already running keeps its cap until its next start. A request that names none still gets 8,192 at most, except near the end of the window, where no number is sent and the engine gives what is left. A request's weight in the token budget counts at most 8,192 for the answer. On an organization's own deployment a named number that cannot fit beside the prompt is shortened; when the estimated room is under its margin no number is sent, and the engine gives what is left of the window or refuses a prompt over it as `context_length_exceeded`. A named number of at most 256 (an eighth of a window under 2,048) is always sent as named ([the allowlist](services/inference.md#the-allowlist)).
 
 ## 2026-12-24, a launch needs no numbers
 
