@@ -23,7 +23,7 @@ import (
 
 // The tests of the allow list (PLAN 3.6, 3.7). All values are placeholders: examples use the documentation range.
 
-const testImage = "vllm/vllm-openai:v0.30.0@sha256:8a69ffad015f138d7170c4ddc429e230a3bc1c1719f67e14324749df200a4b90"
+const testImage = "vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56"
 const testKey = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG" // 43 characters, like a derived engine key
 
 type goldenRefusal struct {
@@ -303,6 +303,39 @@ func TestLanguageModelOnlyWithAValueIsRefused(t *testing.T) {
 	}
 	if got := goodValidate(goodWith("--language-model-only", "--language-model-only")); got == nil || got.flag != "--language-model-only" {
 		t.Errorf("a repeated flag: got %+v", got)
+	}
+}
+
+// --no-enable-extensible-kv-cache is a switch of the vllm table only: it takes no value, and the status says it for that kind alone.
+func TestOldKVCacheSizingIsAVllmSwitch(t *testing.T) {
+	const flag = "--no-enable-extensible-kv-cache"
+	if got := goodValidate(goodWith(flag)); got != nil {
+		t.Errorf("refused: %+v", *got)
+	}
+	for name, got := range map[string]*refusal{
+		"with a value":  goodValidate(goodWith(flag, "true")),
+		"in the = form": goodValidate(goodWith(flag + "=true")),
+		"twice":         goodValidate(goodWith(flag, flag)),
+		"on basalt":     validateOn(testBasalt, basaltWith(flag)),
+		"on llama.cpp":  validateLlama(append(llamaGood(), flag), llamaEnv()),
+	} {
+		if got == nil || got.status != 422 || got.code != "argument_not_allowed" || got.flag != flag {
+			t.Errorf("%s: got %+v, want 422 argument_not_allowed %s", name, got, flag)
+		}
+	}
+	// the other spelling is the engine's own default, and nothing sends it
+	if got := goodValidate(goodWith("--enable-extensible-kv-cache")); got == nil || got.flag != "--enable-extensible-kv-cache" {
+		t.Errorf("--enable-extensible-kv-cache: got %+v", got)
+	}
+	_, body := callAgent(newTestAgent(newFake()), "GET", "/v1/status", "", agentKey)
+	var status struct{ Flags map[string][]string }
+	if err := json.Unmarshal([]byte(body), &status); err != nil {
+		t.Fatal(err)
+	}
+	for kind := range kinds {
+		if slices.Contains(status.Flags[kind], flag) != (kind == "vllm") {
+			t.Errorf("%s: the status says %v", kind, status.Flags[kind])
+		}
 	}
 }
 
@@ -597,6 +630,8 @@ func (f *fakeDocker) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
+func (f *fakeDocker) RemoveCompiled(ctx context.Context) error { return nil }
+
 func (f *fakeDocker) container() *Container {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -633,7 +668,9 @@ func (s *syncBuf) String() string {
 }
 
 func newTestAgent(f *fakeDocker) *Agent {
-	return newAgent(agentKey, []string{testImage}, f, log.New(io.Discard, "", 0))
+	a := newAgent(agentKey, []string{testImage}, f, log.New(io.Discard, "", 0))
+	a.cpuMax = func() string { return "" } // a CPU limit of the machine that runs the tests is no part of them
+	return a
 }
 
 func callAgent(a *Agent, method, path, body, key string) (int, string) {
@@ -1650,6 +1687,34 @@ func TestTheContainersMemoryLimitWinsWhenItIsSmaller(t *testing.T) {
 	}
 	if got, err := totalMemory("MemAvailable: 1 kB\n", "8589934592\n"); err == nil {
 		t.Errorf("with no MemTotal the memory is not known, got %d", got)
+	}
+}
+
+func TestTheContainersCPUQuotaWinsWhenItIsSmaller(t *testing.T) {
+	for limit, want := range map[string]int{
+		"1500000 100000\n": 15,
+		"150000 100000":    1,
+		"50000 100000":     1,
+		"6400000 100000":   32,
+		"max 100000\n":     32,
+		"":                 32,
+		"abc":              32,
+		"100000":           32,
+		"100000 0":         32,
+		"-100000 100000":   32,
+	} {
+		if got := usableCores(limit, 32); got != want {
+			t.Errorf("%q: got %d cores, want %d", limit, got, want)
+		}
+	}
+}
+
+func TestStatusSaysTheCoresOfTheContainersQuota(t *testing.T) {
+	a := newTestAgent(newFake())
+	a.machine.Cores = 32 // what the Go runtime said
+	a.cpuMax = func() string { return "1500000 100000\n" }
+	if _, body := callAgent(a, "GET", "/v1/status", "", agentKey); !strings.Contains(body, `"machine":{"cores":15,`) {
+		t.Errorf("want 15 cores, got %s", body)
 	}
 }
 

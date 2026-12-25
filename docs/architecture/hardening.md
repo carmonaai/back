@@ -94,7 +94,7 @@ USER app
 ```
 
 Compose pins every image it pulls by digest the same way (`postgres:17.11-bookworm`, `valkey/valkey:9.0.6`,
-`vllm/vllm-openai:v0.30.0` in the GPU overlay, `prom/prometheus:v3.15.0`). The one image it does not pull is
+`vllm/vllm-openai:v0.35.0` in the GPU overlay, `prom/prometheus:v3.15.0`). The one image it does not pull is
 the simulator engine, which is built locally and never pulled. Readiness is a real check: bash opens a socket to
 `127.0.0.1:8081` and greps `/actuator/health/readiness` for `UP`, because the JRE image has no `curl`.
 **The Kubernetes half of this override is not built** — no manifest exists, and the only resource limits are
@@ -235,7 +235,7 @@ until it is marked and the test fails until somebody says which.
   per-request `/auth/solve` and `/<service>/actuator` routed through the gateway are all fine in a classroom
   and all wrong in front of customers. Naming the replacement keeps a reviewer from "fixing" the code back.
 - **Timeouts are per dependency, not global.** Console routes hold 15 s (the catalog reads, the fit of a deployment and the swap check
-  20 s, a launch, the verbs on a deployment and the change of its model 25 s, the deployment request log 30 s), batch 60 s, `/v1` chat 660 s
+  20 s, a launch, the verbs on a deployment and the change of its model 25 s, the deployment request log 30 s), batch and `/mcp` 60 s, `/v1` chat 660 s
   because it waits for a stream to *start*, and a Feign call to organization-service holds 3 s.
 - **A 4xx is not a failure, and a maximum size is a control.** A 404 from organization-service must not count
   toward opening a breaker, and an unbounded read of `/accounts` is a denial of service with extra steps.

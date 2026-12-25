@@ -42,6 +42,29 @@ func totalMemory(meminfo, limit string) (uint64, error) {
 	return total, nil
 }
 
+// cpuMax is the text of cpu.max at the root of the agent container's cgroup (cgroup v2), "" when there is no such file: cgroup v1, Windows, a plain
+// host.
+func cpuMax() string {
+	b, _ := os.ReadFile("/sys/fs/cgroup/cpu.max")
+	return string(b)
+}
+
+// usableCores is n, or the CPUs of the quota in cpu.max ("<quota> <period>") when that is fewer: rounded down, so that one thread per core never
+// asks for more than the quota, and at least 1. "max", no file and a text that does not read are no limit.
+// ponytail: beside what the Go runtime counts, only the root's limit is read (cgroup v2); one on a level between the two is not seen.
+func usableCores(limit string, n int) int {
+	f := strings.Fields(limit)
+	if len(f) != 2 {
+		return n
+	}
+	quota, qerr := strconv.ParseUint(f[0], 10, 64)
+	period, perr := strconv.ParseUint(f[1], 10, 64)
+	if qerr != nil || perr != nil || period == 0 {
+		return n
+	}
+	return int(max(1, min(quota/period, uint64(n))))
+}
+
 // parseMeminfo is the line of /proc/meminfo with this name (kB), in bytes.
 func parseMeminfo(text, name string) (uint64, error) {
 	for _, line := range strings.Split(text, "\n") {

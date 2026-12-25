@@ -4,6 +4,45 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, the fit counts more for vLLM on one card
+
+On one card the [fit rule](services/catalog.md#does-a-model-fit) now counts 1.40 GiB plus 5 % of the weights for the engine's own part, since a large model was called fitting and then did not start. For a model whose weights fill most of the card, the automatic context there can be about half of what it was and the automatic slots can fall too, contexts well below the old limit are refused, and a model that barely fit may now be refused. Several cards and GGUF files are counted as before. What the figure rests on is in [known ceilings](reference/gaps-ceilings.md).
+
+## 2026-12-25, a launch on vLLM sizes its cache as before
+
+The platform now sends `--no-enable-extensible-kv-cache` with every new vLLM engine, at a launch and at a resume with new settings, so that a model that fits its cards tightly still starts on v0.35.0. A deployment made on the older engine and resumed without new settings stays as it was. On a machine whose agent does not know the switch, the engine is started once more without it and without `--reasoning-parser`: update that agent. See [the speed settings](operations/own-machine.md#the-speed-settings).
+
+## 2026-12-25, the vLLM engine image is v0.35.0
+
+A rented GeForce card needs driver 595 or newer for vLLM models; the other engines keep 580. On vLLM a `max_tokens` that does not fit beside the prompt cuts the answer instead of refusing it, and `context_length_exceeded` then speaks of the prompt alone. The list of loadable architectures follows the engine ([own machines](operations/own-machine.md#the-driver-the-engine-needs)).
+
+## 2026-12-25, the agent accepts vLLM's switch for the old cache sizing
+
+The machine agent's table for vLLM has a new switch, `--no-enable-extensible-kv-cache`: with it, a newer vLLM sizes its conversation cache from an estimate, as older versions do, instead of from the memory free after warmup, which can leave less room on a card. The platform does not send it yet, and the agent never adds it, because vLLM 0.30.0 does not know it. It is in [the runbook](operations/own-machine.md#the-speed-settings).
+
+## 2026-12-25, a second start of vLLM reuses what the first one compiled
+
+The machine agent gives the container of a vLLM engine a second Docker volume at `/root/.cache/vllm`, named as the model cache with `-vllm` after it, so a restart, a resume on the same machine and the way back after a model change load what was compiled before. A vLLM engine that ended by itself with an error takes the volume along, because a file cut short there could stop every later start. Nothing removes old entries. It is in [the runbook](operations/own-machine.md#watch-the-cache-volume) and [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
+## 2026-12-25, a failed start on several cards gives the worker's cause
+
+On two or more cards the error of the worker that failed is followed by errors of the engine's core that only say a worker failed, and the [event `engine_log`](services/deployment.md#events) could show one of those. Such a line now gives way to any other exception line of the log. The lines were read in the source of vLLM 0.30.0 and 0.35.0, not in the log of a start that failed on two cards.
+
+## 2026-12-25, a power-limited machine is listed a little later
+
+In the [order of the market's offers](services/catalog.md#machines), a machine whose cards Lium says run under a power limit now counts as if its price were 5 % higher, since such a card is slower. Among nearly equal prices the machine without the limit comes first. No offer is left out, no price shown changes and the answer of the offers has no new field.
+
+## 2026-12-25, a failed engine start gives its cause in more log shapes
+
+The [event `engine_log`](services/deployment.md#events) now takes the engine's exception also from a line with the engine logger's `ERROR` prefix, and from a bare `ValueError: ...` line that is not the wrapper's own. Two failed starts of vLLM 0.35.0, made outside the platform, had only these two shapes: by the old rule the event would have shown the last five lines, which end in `Engine core initialization failed`.
+
+## 2026-12-25, ended processes no longer pile up on a rented machine
+
+In the `agent-rental` image the agent was process 1 of its container and did not collect ended processes that lost their parent, so they stayed as zombies, more with every model change. The entry script now runs the agent under [`docker-init`](operations/own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet), which collects them, and [the publishing workflow](operations/ci.md#the-agent-rental-image-workflow) tests the built image before it pushes it. It takes effect with the next published rental image.
+
+## 2026-12-25, the agent counts the CPU limit at the root of its container
+
+The `machine.cores` of the machine agent's status is now lowered to the CPU quota in `cpu.max` at the root of its container's cgroup, rounded down and at least 1. A rented machine can hold its provider's limit only there, and the agent then said more CPUs than the machine gave it. See [the download routes](operations/own-machine.md#the-download-routes).
+
 ## 2026-12-25, a broken pull of an engine image is tried again
 
 The machine agent tries a pull that breaks up to 5 times, with waits of 2, 4, 8 and 16 seconds, before it answers `image_pull_failed`; one reset connection no longer ends a launch. What a new try cannot help, an image the registry does not have or refuses, or a full disk, still fails at once. See [the image pull](operations/own-machine.md#the-image-pull).

@@ -146,7 +146,8 @@ total limit, only 30 seconds from one event to the next. On an organization's ow
 cannot fit beside the prompt, so it is shortened to the estimated room below. When that room is smaller than its margin, also when the estimate
 alone is over the window, no `max_tokens` goes upstream: the engine gives what is left of the window, or refuses a prompt that is over it, which is
 400 `context_length_exceeded`. The exception is a named number of at most 256 (an eighth of a window under 2,048): it is always sent as named,
-whatever the estimate says, and the engine can refuse it as 400 `context_length_exceeded` when the prompt leaves less than that.
+whatever the estimate says. When the prompt leaves less than that, a basalt engine refuses it as 400 `context_length_exceeded` and a vLLM engine
+cuts the answer at the room left (`finish_reason` `length`).
 
 With neither, the default cap is the model's `max-output`, and at most 8,192 for an organization's own deployment (an id that starts with `org-`).
 The request is given that cap, or the estimated room when that is less: the window, less the input estimate plus 25%, less a margin of 256 tokens
@@ -203,7 +204,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 503 | `engine_unavailable` | no replica may take new work, or the engine could not be reached |
 | 503 | `engine_timeout` | the engine did not answer within the first-event, idle or response timeout |
 | 502 | `engine_error` | the engine answered 5xx, or a 4xx that is not a JSON error, or 401 or 403, or answered 200 with no usable body |
-| 400 | `context_length_exceeded` | the engine refused the prompt and the answer as over its context window; the message is ours |
+| 400 | `context_length_exceeded` | the engine refused the prompt, or the prompt with the answer, as over its context window; the message is ours |
 | 4xx | `engine_rejected` | the engine refused the request with any other 4xx and a JSON error body (also as the first event of a stream), passed on as it was |
 | 500 | `internal_error` | anything else |
 
@@ -215,9 +216,12 @@ ready (the old one, where a change goes back), held from 5 to 120. `engine_error
 
 **A prompt over the context** is recognised in an engine's 400 by vLLM's `error.param` (`input_tokens` or
 `input_text`), by llama.cpp's `error.type` (`exceed_context_size_error`) and, for basalt, which has no such mark, by
-how its message begins (`request exceeds the context window: `). Only numbers are taken from the engine's answer: the
-window and the input tokens, each when it told it, from llama.cpp's fields `n_ctx` and `n_prompt_tokens` and from the
-text of the other two (`ApiError.overContext`).
+how its message begins (`request exceeds the context window: `). A prompt that leaves vLLM no room for one token is
+recognised by how its message begins too (`max_tokens must be at least 1, got 0.`). Only numbers are taken from the
+engine's answer: the window and the input tokens, each when it told it, from llama.cpp's fields `n_ctx` and
+`n_prompt_tokens` and from the text of the others (`ApiError.overContext`). vLLM refuses only over the prompt itself (one
+over the window, or one that leaves no room for one token; beside a shorter prompt, an answer that does not fit is cut),
+so its message says to shorten the messages; for the other two it also says to lower `max_tokens`.
 
 **A request the engine refused with a 4xx** ran nothing. Its usage event is an `error` one with no input tokens, so
 nothing is billed, and the settlement gives the input estimate back to the organization's input bucket; the request

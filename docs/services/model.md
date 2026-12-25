@@ -69,7 +69,7 @@ a 401 before the body is read. `{id}` is the entry's UUID, never the model id, w
 
 | Call | Answers |
 |---|---|
-| `POST /models` registers a model | `201` with the entry, when the model id is new or was retired; `200` when the same content is registered again; `400 invalid_request`; `409 too_many_models`; `422 idempotency_conflict` |
+| `POST /models` registers a model | `201` with the entry, when the model id is new or was retired; `200` when the same content is registered again, or when an entry [marked as changing](#retire-and-register-again) is registered again, whatever the content; `400 invalid_request`; `409 too_many_models`; `422 idempotency_conflict` |
 | `PUT /models/{id}/switching` marks an active entry as [changing its model](#retire-and-register-again); the body is `{"from":"org/old","to":"org/new","readyAt":1794000600}` | `204`, also for the mark it already has; `400 invalid_request`; `404 model_not_found` for an unknown or retired entry |
 | `DELETE /models/{id}` retires it | `204`, also when it was retired already; `404 model_not_found` |
 | `GET /models/{id}` reads one entry | `200`, never the key; `switching` is the mark or `null` (a retired entry has no `spec` and no mark); `404 model_not_found` |
