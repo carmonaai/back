@@ -132,7 +132,7 @@ Content is text only — no `image_url`, no audio, no file parts — so the engi
 request's behalf. A model that also reads images is served as a text chat: its engine starts with
 `--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed.
 
-`max_completion_tokens` wins over the older `max_tokens`, and a named number may be anything from 1 to the model's `max-output`. A deployment
+`max_completion_tokens`, unless it is `null`, wins over the older `max_tokens`, and a named number may be anything from 1 to the model's `max-output`. A deployment
 the platform launches registers its context window as `max-output`, so the longest answer it takes is the window; one that was already running
 keeps the number it registered, at most 8,192, until its next start. A non-streamed answer has 600 seconds, so stream a long one: a stream has no
 total limit, only 30 seconds from one event to the next. On an organization's own deployment a named number above the window less the input estimate
@@ -180,7 +180,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 503 | `server_busy` | the [registry](inference-registered-models.md) is on, its list has not been read since the start, and `model` is not a configured one: it cannot be said not to exist |
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
 | 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes |
-| 400 | `unsupported_n` | `n` is present and not 1 |
+| 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
 | 400 | `unsupported_parameter` | a `response_format` that is not `text`, `json_object` or a `json_schema` with a name and a schema, or JSON output on an engine other than vLLM; `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a `chat_template_kwargs` that is not an object, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |
 | 400 | `invalid_messages` | `messages` missing, not an array, or empty |
 | 400 | `unsupported_content` | a content part that is not text |
