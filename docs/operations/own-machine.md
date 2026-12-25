@@ -189,7 +189,7 @@ The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every rou
 | Route | Answers |
 |---|---|
 | `GET /v1/status` | 200 with `version` (`"3"`), the allowed images, the engine, if any, with its phase, `download` (`true`), the [`flags` it accepts](#the-speed-settings), and the [free disk, the machine's cores and memory and the cached models](#the-download-routes) |
-| `PUT /v1/engine/{id}` | 202 for a new engine, 200 for the same request again; 409 `machine_busy` or `engine_conflict`; 400 or 422 for a body that is not on the allow list |
+| `PUT /v1/engine/{id}` | 202 for a new engine, 200 for the same request again; 409 `machine_busy` or `engine_conflict`; 400 or 422 for a body that is not on the allow list; 422 too for a [cache in RAM](#the-speed-settings) the machine has no room for |
 | `GET /v1/engine/{id}` | 200 with the phase, the exit code, the error code, the last 200 log lines (of an engine that could not be pulled, created or started: what was said) and [`pull`](#the-image-pull); 404 `unknown_engine` |
 | `DELETE /v1/engine/{id}` | 202 while it stops, 200 when there is nothing to stop; with no engine it also cancels a download of the same id |
 | `PUT /v1/download/{id}` | 202 for a new download, 200 for the same request again; 409 `machine_busy` or `download_conflict`; 400 or 422 for a body that is not allowed |
