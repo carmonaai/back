@@ -6,7 +6,7 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 
 ## 2026-12-25, the fit counts more for vLLM on one card
 
-On one card the [fit rule](services/catalog.md#does-a-model-fit) now counts 1.40 GiB plus 5 % of the weights for the engine's own part, since a large model was called fitting and then did not start. The automatic context there is a little smaller, and a context close to the old limit is refused. Several cards and GGUF files are counted as before. What the figure rests on is in [known ceilings](reference/gaps-ceilings.md).
+On one card the [fit rule](services/catalog.md#does-a-model-fit) now counts 1.40 GiB plus 5 % of the weights for the engine's own part, since a large model was called fitting and then did not start. For a model whose weights fill most of the card, the automatic context there can be about half of what it was and the automatic slots can fall too, contexts well below the old limit are refused, and a model that barely fit may now be refused. Several cards and GGUF files are counted as before. What the figure rests on is in [known ceilings](reference/gaps-ceilings.md).
 
 ## 2026-12-25, a launch on vLLM sizes its cache as before
 
