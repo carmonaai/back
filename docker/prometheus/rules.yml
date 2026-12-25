@@ -190,13 +190,15 @@ groups:
             stream or a dead relay is what to look for).
 
   # SLO breaches on the inference path. Both share the 5% line: the phase-4/phase-5 exit check is enterprise
-  # goodput >= 95%, and phase-3's bench counts an error or a refusal as a miss.
+  # goodput >= 95%, and phase-3's bench counts an error or a refusal as a miss. ErrorShareHigh leaves
+  # model_switching out of both sides: a change of model the customer asked for is no failure, and must not
+  # thin out the real ones.
   - name: inference-slo-alerts
     rules:
       - alert: ErrorShareHigh
         expr: |
-          sum(rate(carmona_inference_requests_total{outcome="error"}[5m]))
-            / sum(rate(carmona_inference_requests_total[5m])) > 0.05
+          sum(rate(carmona_inference_requests_total{outcome="error", code!="model_switching"}[5m]))
+            / sum(rate(carmona_inference_requests_total{code!="model_switching"}[5m])) > 0.05
         for: 5m
         labels: {severity: warning}
         annotations:

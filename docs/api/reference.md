@@ -209,10 +209,10 @@ which has `"choices": []` and the usage.
 | 413 | `request_too_large` or `context_length_exceeded` |
 | 429 | A limit: `rate_limit_exceeded`, `model_busy`, `resource_unavailable` or `gateway_busy` |
 | 500, 502 | `internal_error`; `engine_error` (the engine failed or sent no answer) or `bad_gateway` |
-| 503 | `engine_unavailable`, `engine_timeout`, `server_busy`, `inference_unavailable` or `server_draining` |
+| 503 | `engine_unavailable`, `engine_timeout`, `model_switching`, `server_busy`, `inference_unavailable` or `server_draining` |
 | 504 | `upstream_timeout` |
 
-The gateway's own 429 and 503 answers carry `Retry-After` and `Retry-After-Ms`; a 503 from inference-service always carries `Retry-After: 5`, and `Retry-After-Ms` too when no engine replica may take work. The full lists of codes are in the
+The gateway's own 429 and 503 answers carry `Retry-After` and `Retry-After-Ms`; a 503 from inference-service carries `Retry-After: 5`, and `Retry-After-Ms` too when no engine replica may take work; only `model_switching` differs, whose `Retry-After` is the seconds left of the change, from 5 to 120. The full lists of codes are in the
 [overview](index.md#codes-the-gateway-writes) and [here](index.md#codes-inference-service-writes).
 
 ## Where to look
