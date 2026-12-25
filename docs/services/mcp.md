@@ -90,7 +90,10 @@ The tools of scope `manage`:
 A tool that takes `confirm` acts only with the sentence `action_preview` returned for the same account, tool and arguments.
 The sentence ends in a short digest of those, of the facts that define the action and of a 5-minute window; the window
 before still counts. The acting tool reads the facts again, and when anything moved, or the confirmation was already used,
-it answers `confirm_stale` (409) with a new preview and changes nothing (a launch and a resume differ, below). A call without `confirm` is `invalid_arguments`.
+it answers `confirm_stale` (409) with a new preview and changes nothing. A launch and a resume differ (below), and so does a
+change of model: where the API's check of the change no longer says `fits`, also after the confirmation's own change took
+effect, the acting call answers the check's reason as its `code`, with no preview, and changes nothing. A call without
+`confirm` is `invalid_arguments`.
 The text is not signed: it stops a slip, not a model that has been fooled. A `member_add` e-mail with white space, a
 quotation mark or a square bracket is `invalid_arguments`.
 
