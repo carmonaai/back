@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, batches wait for a model change
+
+batch-service has a new internal call, [`PUT /internal/batch-holds`](services/batch.md#batches-wait-while-a-model-is-changed): while it is repeated, the batches of a model made after a given time wait, and the answer counts the lines the older ones still have to run. A worker answered `503 model_switching` now takes other batches until the answer's `Retry-After`, without counting an attempt. batch-service mounts the internal secret from now on and does not start without it.
+
 ## 2026-12-25, a model being changed says so to new chats
 
 While the model of a deployment is being changed, a new chat for it gets [503 `model_switching`](services/inference.md#what-the-service-refuses), which names the old model and the new one and carries a `Retry-After`; requests accepted before, also the queued ones, finish. It is not billed, it leaves a refusal record, and [`ErrorShareHigh`](operations/alerts.md#errorsharehigh) leaves it out. inference-service also answers [`GET /internal/in-flight`](services/inference.md#the-routes), the requests in flight of a registered model over all its replicas.

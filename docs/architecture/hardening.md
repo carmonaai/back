@@ -208,7 +208,7 @@ network (finding every replica of the gateway and inference by DNS), plus the en
 
 ## 7 · Internal endpoints carry a shared secret (override 7)
 
-The calls that mint or move credit (the machine-hour debit among them), change a tier or a status, create verified accounts, end sessions, evict key caches or register a model
+The calls that mint or move credit (the machine-hour debit among them), change a tier or a status, create verified accounts, end sessions, evict key caches, register a model or hold batches
 are internal: no gateway route reaches them, and each is also marked `@InternalToken.Required`. It answers
 401, before the body is read, unless the request carries exactly one `X-Internal-Token` header equal to the secret in the file named
 by `carmona.internal.token-file` (`/run/secrets/internal_token`, one line `X-Internal-Token: <64 hex>`, read at start; the service
@@ -217,9 +217,10 @@ every inbound request; a Feign client adds it only toward a service that guards 
 gateway route", not a replacement for it. The compose network is one network, `internal`; a split into three is
 designed and not built.
 
-Seven services guard endpoints: account-service, auth-service, billing-service, organization-service, deployment-service (the
+Eight services guard endpoints: account-service, auth-service, billing-service, organization-service, deployment-service (the
 create, the engine connect or replace, the stop and the end; its two reads are open behind the gateway's membership check),
-since the model registry, model-service (all five of its calls: register, mark a change of model, retire, read one, and the list inference-service follows)
+since the model registry, model-service (all five of its calls: register, mark a change of model, retire, read one, and the list inference-service follows),
+batch-service (one call, [`PUT /internal/batch-holds`](../services/batch.md#batches-wait-while-a-model-is-changed))
 and inference-service (one read, [`GET /internal/in-flight`](../services/inference.md#the-routes), there only with the registry on; it is
 a route function, so it has no mark and compares the header itself). inference-service also holds the file as a client: it sends the header on its one internal call, the read
 of the registered models, and on no other client. Usage-service guards none. `docker/init-secrets.sh` creates the file once, and the `tools` container mounts it so that `curl -H
