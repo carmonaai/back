@@ -227,7 +227,7 @@ keys removed. The table and every new column carry a `COMMENT` that says what it
 refuses with no `deleted_at`). The same file adds `price_per_hour_micro_usd` to `machine`, and `activity_mark` and `activity_at` to
 `deployment`. [Rented machines](../operations/rented-machines.md) says what the money total does with the rows.
 
-`V2026.12.24.001__machine_speed.sql` makes `machine_speed`, how fast each rented machine last downloaded a model: one row for each machine (`offer_id` is the key),
+`V2026.12.24.001__machine_speed.sql` makes `machine_speed`, how fast each rented machine last downloaded the model of a launch or a resume (the download of a [change of model](../services/deployment.md#the-change-of-model) records nothing): one row for each machine (`offer_id` is the key),
 with no organization in it, and a newer measurement takes its place. The figure ([how it is taken](../services/catalog.md#machines)) is of a download of 12 GiB or more that finished or, for a machine given back as too slow, of what had arrived until then. A row older than 30 days is not shown. The same file adds `measured_bytes_per_second` to
 `deployment`, set only on a run given back as too slow.
 
