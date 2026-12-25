@@ -219,7 +219,7 @@ designed and not built.
 
 Six services guard endpoints: account-service, auth-service, billing-service, organization-service, deployment-service (the
 create, the engine connect or replace, the stop and the end; its two reads are open behind the gateway's membership check) and,
-since the model registry, model-service (all four of its calls: register, retire, read one, and the list inference-service follows).
+since the model registry, model-service (all five of its calls: register, mark a change of model, retire, read one, and the list inference-service follows).
 Usage-service and inference-service guard none. inference-service
 holds the same file as a client only: it sends the header on its one internal call, the read of the registered models, and on no
 other client. `docker/init-secrets.sh` creates the file once, and the `tools` container mounts it so that `curl -H
