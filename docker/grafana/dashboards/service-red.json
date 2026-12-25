@@ -64,7 +64,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Errors — $job",
-      "description": "SLO: below 5% of requests (the line; the ErrorShareHigh alert fires above it for 5m). 5xx only: a 4xx here is a client mistake or a correct business answer (402 out of credit, 429 a refusal) and belongs to the revenue dashboard.",
+      "description": "SLO: below 5% of requests (the line; the ErrorShareHigh alert fires above it for 5m). 5xx only: a 4xx here is a client mistake or a correct business answer (402 out of credit, 429 a refusal) and belongs to the revenue dashboard. The 503 model_switching of a change of model is left out of inference's share, as the alert leaves it out; the gateway cannot tell the ones it relays apart, so its share counts them.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "repeat": "job",
       "repeatDirection": "h",
@@ -82,7 +82,7 @@
       },
       "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
       "targets": [
-        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (uri) (rate(http_server_requests_seconds_count{job=\"$job\", outcome=\"SERVER_ERROR\"}[5m])) / sum by (uri) (rate(http_server_requests_seconds_count{job=\"$job\"}[5m]))", "legendFormat": "{{uri}}", "editorMode": "code", "range": true}
+        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "((sum by (uri) (rate(http_server_requests_seconds_count{job=\"$job\", outcome=\"SERVER_ERROR\"}[5m])) - label_replace(sum(rate(carmona_inference_requests_total{job=\"$job\", code=\"model_switching\"}[5m])), \"uri\", \"/v1/chat/completions\", \"\", \"\")) or sum by (uri) (rate(http_server_requests_seconds_count{job=\"$job\", outcome=\"SERVER_ERROR\"}[5m]))) / ((sum by (uri) (rate(http_server_requests_seconds_count{job=\"$job\"}[5m])) - label_replace(sum(rate(carmona_inference_requests_total{job=\"$job\", code=\"model_switching\"}[5m])), \"uri\", \"/v1/chat/completions\", \"\", \"\")) or sum by (uri) (rate(http_server_requests_seconds_count{job=\"$job\"}[5m])))", "legendFormat": "{{uri}}", "editorMode": "code", "range": true}
       ]
     },
     {

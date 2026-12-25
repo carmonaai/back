@@ -10,6 +10,13 @@ A vLLM engine now gets its tool-call parser from the words of the model's chat t
 ## 2026-12-25, a rented machine's download speed is read past the engine image pull
 
 A rented machine pulls the engine image on the same link while the model downloads, so the average speed read far below the link, and a good machine could be [given back as too slow](operations/rented-machines.md#the-limits-of-a-run). That rule now starts at the eighth minute, not the third, and also needs the speed the agent reports to be below the floor. A finished download now records the [speed said on an offer](services/catalog.md#machines) only from 12 GiB. That floor limits finished downloads only: a machine given back as too slow still records the speed, at any size. Both times the figure is the average, or the agent's last speed where that is higher, at most twice the average.
+## 2026-12-25, a deployment changes its model in place
+
+A serving deployment [changes its model](services/deployment.md#the-change-of-model) on the machine it has, with the same model id and keys ([ADR 0015](decisions/0015-a-deployment-changes-its-model-in-place.md)). A [check](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) says first whether the new model fits, and [`POST` and `DELETE .../swap`](api/reference-usage.md#post-organizationsorgdeploymentsnameswap) start the change and cancel it. The old model answers while the new one is fetched, then finishes its open batches. During the switch the deployment is `switching_model` and new requests get 503 `model_switching`; every accepted answer is finished first. A new model that cannot serve brings the old one back. Nothing is billed from the stop of the old engine to the end of the change, and the settings asked by hand go to the new model where it allows them. A stop or a failure during a change also removes its download from a machine of your own. By chat the tools are `deployment_swap` and `deployment_swap_cancel` ([MCP](services/mcp.md)).
+
+## 2026-12-25, the chat server says what to do next
+
+By chat, `confirm_stale`, `scope_too_small` and `result_too_large` now say what to do next, `action_preview` offers only the tools of the token's scope, the instructions name micro-BRL, micro-USD and reais and say that no tool rents, a text that was cut ends in …, the two models of a change are marked as data, and `offers_list` keeps the cheapest by US dollars ([MCP](services/mcp.md)).
 
 ## 2026-12-25, the fit counts more for vLLM on one card
 

@@ -254,7 +254,7 @@ the combination is still broken.
 1. **The library repository** (`api/account`, `api/auth`, `api/organization`, `api/model`, `api/deployment`, `api/usage`,
    `api/billing`) comes first. It is the contract the service and its callers compile against.
 2. **The service repository** (`api/account-service`, and so on) comes second. It depends on the library at `${project.version}`.
-   `inference-service`, `batch-service` and `gateway-service` have no library.
+   `inference-service`, `batch-service`, `gateway-service` and `mcp-service` have no library.
 3. **The pointer commit in `back`** comes last. It moves the submodule pointers, and nothing else in `back` has to change when a
    module does.
 

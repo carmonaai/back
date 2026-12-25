@@ -254,7 +254,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 **Means:** the last read found entries this replica cannot serve, so a model that model-service accepted answers 404 `model_not_found` to its callers.
 **First look:** the log line of the pass, which names each entry by its id and the rule it broke.
 **Usual cause:** an id that clashes with a model of the configuration, a window above `carmona.inference.registry.max-context-window`, more models than `carmona.inference.registry.max-models`, a number out of range, or a model whose readers could not be prepared. One replica alone showing it is a replica on an older build.
-**Fix:** retire the model and register it again; there is no change in place.
+**Fix:** retire the model and register it again. An entry that was registered by hand has no change in place; a [deployment changes its model in place](../services/deployment.md#the-change-of-model).
 
 ## The request guard
 
