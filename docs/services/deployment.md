@@ -111,14 +111,14 @@ A budget counts from the start of the state. Past one of the first six the deplo
 
 ### The change of model
 
-While a change is open the pipeline looks at it every 5 seconds (`ModelSwap`), under the claim of the row, so one worker at a time.
+While a change is open the pipeline looks at it every 5 seconds (every 30 while reads of the engine or the machine are missed), under the claim of the row, so one worker at a time (`ModelSwap`).
 
 - **`downloading`.** The agent fetches the files of the new model, and its image where the engine changes, beside the old model, which goes on serving and is watched. The time allowed is the budget of `downloading` over the weights and that image, with the same stop after 5 minutes of no progress. A download that cannot be done (failed, refused or out of time) is not sent again: once the machine confirms the cancel, the change ends `failed` with the reason and the event `swap_failed`. The old model was never touched.
 - **`waiting_batch`.** Every look tells batch-service to [hold the batches](batch.md#batches-wait-while-a-model-is-changed) of the deployment made after the first hold it answered: a batch sent while the old model finishes its open batches waits for the new model. When it says on two looks at least 10 seconds apart that no line is left, and the watch has no missed read open, the deployment goes to `switching_model` with the event `swap_switching`.
 - **`draining`.** The registry entry is marked [as changing its model](model.md#retire-and-register-again), so inference-service refuses new requests with `model_switching`. The change then waits until inference-service counts no request of the model and the engine has none running or queued, on looks at least 15 seconds apart. A count that is not known keeps it waiting; only an engine that is gone or does not answer, with no request routed to it, is not waited for.
 - **`stopping_old`.** No step of the pipeline goes further yet.
 
-From `waiting_batch` on the hold goes first at every look, because batch-service drops a hold that is not repeated. In `switching_model` ten looks in a row that the machine does not answer, 30 seconds apart, fail the deployment `machine_lost`, and a machine the provider took away fails it `machine_taken` at once. A change marked to be cancelled is moved no further, and its batches stay held.
+From `waiting_batch` on the hold goes first at every look, because batch-service drops a hold that is not repeated. In `draining` ten looks in a row that the machine does not answer, 30 seconds apart, fail the deployment `machine_lost`, and a machine the provider took away fails it `machine_taken` at once. A change marked to be cancelled is moved no further, and from `waiting_batch` on its batches stay held.
 
 ### Is a machine there
 
