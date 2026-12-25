@@ -143,7 +143,7 @@ appears to pass behind a service rather than through it. The edge to deployment-
 | `model-service` | `models` | `model`, `model_clock` | none: five internal calls, no gateway route |
 | `usage-service` | `usage` | `usage_event` and `refused_request` (daily partitions, 90 days), `usage_window`, `usage_seal` | `/usage/organizations/{id}/summary`, and `/usage/organizations/{organization}/deployments/{name}/requests` and `/window`, and `/usage/organizations/{organization}/deployment-requests` |
 | `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` | `/billing/organizations/{id}/balance`, `/billing/organizations/{id}/ledger` |
-| `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line`, `batch_hold` | `/v1/files/**`, `/v1/batches/**`; one internal route that has no gateway route |
+| `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line`, `batch_hold` | `/v1/files/**`, `/v1/batches/**`; one internal path (the batch hold, set and released) that has no gateway route |
 | `inference-service` | — | nothing durable; usage goes to a Valkey stream | `/v1/chat/completions`, `/v1/models`, `/v1/models/**`; with the registry on, one internal route that has no gateway route |
 | `mcp-service` | — | nothing | `/mcp` |
 
@@ -210,7 +210,7 @@ containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/
 | `usage-service`, `billing-service` | each other | Feign | sealed windows one way, the price history the other |
 | `billing-service`, `batch-service` | `organization-service` | Feign | the balance endpoint's membership check, and the erasure sweep |
 | `deployment-service` | `organization-service`, `model-service` | Feign | tenant and membership checks; registering, marking and retiring the model a deployment serves |
-| `deployment-service` | `batch-service`, `inference-service` | Feign | holding the batches and counting the requests of a model that is being changed |
+| `deployment-service` | `batch-service`, `inference-service` | Feign | holding and releasing the batches and counting the requests of a model that is being changed |
 | `deployment-service` | `billing-service` | Feign `BillingController` | the machine-hour debit and the balance read of launch and resume |
 | `batch-service` | `inference-service` | HTTP | runs each batch line through `/v1/chat/completions` |
 | `model-service` | `organization-service` | Feign `OrganizationController` | `tenant(id)`, to retire the models of a closed organization |

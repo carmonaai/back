@@ -221,7 +221,7 @@ designed and not built.
 Eight services guard endpoints: account-service, auth-service, billing-service, organization-service, deployment-service (the
 create, the engine connect or replace, the stop and the end; its two reads are open behind the gateway's membership check),
 since the model registry, model-service (all five of its calls: register, mark a change of model, retire, read one, and the list inference-service follows),
-batch-service (one call, [`PUT /internal/batch-holds`](../services/batch.md#batches-wait-while-a-model-is-changed))
+batch-service (two calls, [`PUT` and `DELETE /internal/batch-holds`](../services/batch.md#batches-wait-while-a-model-is-changed))
 and inference-service (one read, [`GET /internal/in-flight`](../services/inference.md#the-routes), there only with the registry on; it is
 a route function, so it has no mark and compares the header itself). inference-service also holds the file as a client: it sends the header on its one internal call, the read
 of the registered models, and on no other client. Usage-service guards none. `docker/init-secrets.sh` creates the file once, and the `tools` container mounts it so that `curl -H

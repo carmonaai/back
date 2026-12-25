@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, waiting batches start when a change of model ends
+
+The hold on the batches of a model is now [released](services/batch.md#batches-wait-while-a-model-is-changed) when its change ends (`DELETE /internal/batch-holds`), so a waiting batch starts within seconds and not after 2 minutes, and the batch worker leaves a model that is being changed alone for 10 s at most. The `Retry-After` of [503 `model_switching`](services/inference.md#what-the-service-refuses) is now half of what is left, from 5 to 60 seconds, so a client is not sent away long past the end. `glm`, `glm4`, `glm4v_moe`, `seed_oss` and `jais2` models now [count as having a key bias](services/catalog.md#what-a-launch-runs) unless their config says otherwise.
+
 ## 2026-12-25, a model with a key bias runs with a full-precision cache
 
 A vLLM model whose key projection has a bias, Qwen2.5 among them, now starts with `--kv-cache-dtype auto` instead of `fp8`, which published runs show to ruin its answers ([what a launch runs](services/catalog.md#what-a-launch-runs)). Its cache holds about half the tokens, so its automatic context and slots are smaller, and a model that barely fit may now be refused. A deployment made before keeps `fp8` until it is resumed with new settings or its model is changed. On one card the [fit rule](services/catalog.md#does-a-model-fit) now adds 7 % of the weights instead of 5 %. The ceilings are rows 140 to 143 of [the recorded ceilings](reference/gaps-ceilings.md).

@@ -161,7 +161,7 @@ The claim is one query: the first `pending` line of an `in_progress` batch that 
 batch's creation time, then batch id, then line number, `FOR UPDATE OF l SKIP LOCKED`. It passes over some lines of
 a model that is being changed ([below](#batches-wait-while-a-model-is-changed)): under a hold, only the lines of
 batches created after the hold's `createdAfter`, while older batches are still claimed; after a
-`503 model_switching`, all of the model's lines until the answer's `Retry-After` has passed. It runs in a
+`503 model_switching`, all of the model's lines for 5 to 10 s. It runs in a
 transaction that stays open for the whole call to `inference-service`. The row lock is the lease. A killed worker
 loses its connection, PostgreSQL rolls the transaction back, and the line is `pending` again. `SKIP LOCKED` lets the
 second worker take the next line instead of waiting.
@@ -187,9 +187,10 @@ and 1,000 ms when neither is sent.
 
 A change of a deployment's model must not put two models into one output file: a batch sent while the old
 model finishes its open batches waits for the new model. batch-service
-has one internal call for that, `PUT /internal/batch-holds` with `{"model", "createdAfter"}`: the model as the
-batch names it, and a time in Unix seconds. deployment-service calls it at every look of a
+has one internal path for that, `/internal/batch-holds`. deployment-service sends it a `PUT` with
+`{"model", "createdAfter"}`, the model as the batch names it and a time in Unix seconds, at every look of a
 [change of model](deployment.md#the-change-of-model), from the phase `waiting_batch` on, and no more once a cancel is asked in that phase.
+When the change has ended it sends a `DELETE` with `?model=`.
 
 - **The hold.** While it lives, no worker claims a line of a batch of that model created after `createdAfter`.
   Older batches and other models run as usual.
@@ -197,14 +198,17 @@ batch names it, and a time in Unix seconds. deployment-service calls it at every
   batches created up to `createdAfter`. A line being answered is still `pending`, so it counts. A cancelled, finished
   or expired batch counts nothing. A batch whose insert began before `createdAfter` can commit after a count, so one
   `0` is not proof: ask again.
-- **The end.** A hold ends by itself 2 minutes after the last call. The caller repeats it for as long as it needs
-  it; there is no release, and a caller that stops leaves nothing stuck. A later call deletes the ended rows. A batch
-  keeps its 24 h window while it waits.
+- **The end.** The `DELETE` releases the hold of a model, and the lines that waited are claimed again. deployment-service
+  sends it once a change has ended `done`, `rolled_back`, `cancelled` or `failed`. A hold that is not released ends by
+  itself 2 minutes after the last `PUT`: when the release failed, or the deployment left by a verb or a failure of its
+  own, so nothing stays stuck. A later `PUT` deletes the ended rows. A batch keeps its 24 h window while it waits.
 
-Apart from the hold, a worker that is answered `503 model_switching` takes no line of that model until the answer's
-`Retry-After` has passed (held to 5 to 120 s; 5 s without one) and runs other lines in the meantime. Without that,
-two workers on the oldest batch of one such model would stop every batch behind it. Each instance keeps this in
-memory and learns it from its own `503`.
+Apart from the hold, a worker that is answered `503 model_switching` takes no line of that model for the answer's
+`Retry-After`, held to 5 to 10 s (5 s without one), and runs other lines in the meantime. Without that,
+two workers on the oldest batch of one such model would stop every batch behind it. The wait is short because the
+worker is the platform's own caller: right after a release inference-service can still refuse until its next
+[read of the registry](inference-registered-models.md). Each instance keeps this in memory and learns it from its own
+`503`.
 
 ## Billed once, however often a line runs
 
@@ -310,12 +314,13 @@ Any of them can answer `503 storage_unavailable` when the bucket does not answer
 identity headers the gateway sets is `401 invalid_api_key`. A batch is `in_progress`, `cancelling`, `completed`,
 `expired` or `cancelled`. Downloads are limited to `max-downloads` at once; the next one is the `503`.
 
-One more route is internal: no gateway route reaches it, and it needs the
+One more path is internal: no gateway route reaches it, and it needs the
 [internal secret](../architecture/hardening.md#7-internal-endpoints-carry-a-shared-secret-override-7).
 
 | Method and path | Answers |
 |---|---|
 | `PUT /internal/batch-holds` `{"model", "createdAfter"}` | `200` `{"linesLeft": n}`, also for a model with no batch; `400 invalid_request` (`model` blank or over 128 characters, `createdAfter` not above 0), `invalid_json`; `401` |
+| `DELETE /internal/batch-holds?model=<id>` | `204`, also when the model has no hold; `400 invalid_request` (`model` missing, blank or over 128 characters); `401` |
 
 ### Tables (schema `batch`)
 
@@ -324,7 +329,7 @@ One more route is internal: no gateway route reaches it, and it needs the
 | `file` | one row per file: `organization_id`, `purpose` (`batch` or `batch_output`), `filename`, `bytes`, `sha256`, `object_key` (unique), `created_at`, `expires_at`. No content. |
 | `batch` | the identity the lines run with (`organization_id`, `api_key_id`, `tier`), `endpoint`, `model`, the three file ids, `status`, `total`, `completed`, `failed`, `created_at`, `expires_at` (24 h later), `cancelling_at`, `finished_at`, `erase` |
 | `batch_line` | the lines of a running batch: `status` (`pending`, `done`, `failed`), `attempts`, `body`, `result`. Deleted when the batch ends. |
-| `batch_hold` | one row per held model: `model`, `created_after`, `until` (2 minutes after the last call) |
+| `batch_hold` | one row per held model: `model`, `created_after`, `until` (2 minutes after the last call); the release deletes the row |
 
 ### Settings
 

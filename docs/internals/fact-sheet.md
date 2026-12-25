@@ -38,7 +38,7 @@ the service implements and other services call. A **service** is a Spring Boot a
 Postgres schema (`gateway-service`, `inference-service` and `mcp-service` have none). `gateway-service`, `inference-service`,
 `batch-service` and `mcp-service` have no library. No Java code has a client of `mcp-service` (`gateway-service` proxies `/mcp` to it) or needs a type of
 `gateway-service`, and Java callers pass the OpenAI requests to `inference-service` and `batch-service` on as they are.
-deployment-service alone calls one internal route of each of those two, with its own client and records: one route
+deployment-service alone calls one internal path of each of those two, with its own client and records: one route
 with one caller was not worth a library.
 
 Also in `back`: `docker/` (compose files, `smoke.sh`, `bench.sh`, `batch-bench.sh`, `revenue-check.sh`),
@@ -133,7 +133,7 @@ routed.
 | `Metrics` | The SLIs: TTFT, inter-token latency, queue wait, whole request, request/token counters, in-flight and capacity gauges, engine saturation gauges, `reconcile_mismatch`. Tagged `model` and `tier` only — never an organization. |
 | `Caller` | Reads the identity headers the gateway set (or the `batch-line` marker batch-service sends). |
 
-**`Retry-After` is not one number.** A 503 raised *inside* inference-service carries `Retry-After: 5`, except `model_switching`, whose `Retry-After` is the seconds left of the change (5 to 120); a 503 raised by the *gateway* for an open breaker or an unreachable upstream carries `Retry-After: 30`. Both are `api_error`. An SDK sees the same status and a different wait, so a page that quotes one value for "the 503" is wrong. A bulkhead that sheds a call is not a 503: the gateway answers 429 `gateway_busy` with `Retry-After: 1`.
+**`Retry-After` is not one number.** A 503 raised *inside* inference-service carries `Retry-After: 5`, except `model_switching`, whose `Retry-After` is half of the seconds left of the change (5 to 60); a 503 raised by the *gateway* for an open breaker or an unreachable upstream carries `Retry-After: 30`. Both are `api_error`. An SDK sees the same status and a different wait, so a page that quotes one value for "the 503" is wrong. A bulkhead that sheds a call is not a 503: the gateway answers 429 `gateway_busy` with `Retry-After: 1`.
 
 **Two engine queue numbers disagree.** `docker/compose.gpu.yaml` starts vLLM with `--max-num-seqs 4 --max-num-queued-reqs 8` (an engine backstop of 12), while `application-gpu.yaml` declares `slots: 4, queue: 2` (C+q = 6). Nothing breaks — the service refuses before the engine sees a request — but the engine's stop is looser than the service's and the plan's "C+q as the engine-side backstop" does not hold as written. Recorded as an open item, not silently reconciled.
 
@@ -177,7 +177,7 @@ takes the better of two random replicas that have room, by the used fraction of 
 `api/batch-service/src/main/java/ai/carmona/batch/` (schema `batch`, 4 migrations)
 
 - `BatchResource`: `/v1/files`, `/v1/files/{id}/content`, `/v1/batches`, `/v1/batches/{id}`,
-  `/v1/batches/{id}/cancel`, and the internal `PUT /internal/batch-holds` (no gateway route).
+  `/v1/batches/{id}/cancel`, and the internal `PUT` and `DELETE /internal/batch-holds` (no gateway route).
 - Upload stores the content in S3-compatible object storage (MinIO in compose; `storage.*` in
   `application.yaml` 50-59), deletes it **7 days** after it was written (`file-retention: 7d`, line 60; the
   `expire-cron` sweep, line 49), never logs it, and is capped by the gateway's **4 MB** `/v1` body limit
@@ -187,8 +187,8 @@ takes the better of two random replicas that have room, by the used fraction of 
   model, at most 50,000 lines, a 24 h window.
 - `BatchWorker`: two workers claim a line with `FOR UPDATE SKIP LOCKED` and **hold the row lock for the whole
   call** — the lock is the lease, so a crash just makes the line claimable again.
-- A hold (`batch_hold`, ends 2 minutes after the last call) keeps a model's newer batches waiting while it is
-  changed; a `503 model_switching` leaves that model out of the claim until its `Retry-After`.
+- A hold (`batch_hold`, released when the change ends, else ended 2 minutes after the last call) keeps a model's newer batches waiting while it is
+  changed; a `503 model_switching` leaves that model out of the claim for its `Retry-After`, 10 s at most.
 - A line's usage event id is a name-based UUID of (batch, line) and its `started_at` is the batch's creation
   time, so it is **billed once** however often it runs.
 - `BatchFinisher` completes, cancels or expires batches and writes the output and error files.
