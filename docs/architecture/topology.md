@@ -139,7 +139,7 @@ appears to pass behind a service rather than through it. The edge to deployment-
 | `auth-service` | `auth` | `api_key`, `session`, `personal_token` | `/auth/login`, `/auth/register`, `/auth/whoami`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/auth/personal-tokens`, `/auth/personal-tokens/{id}`, `/organizations/{organization}/api-keys/**` |
 | `account-service` | `accounts` | `account`, `account_token`, `terms_acceptance` | `/accounts/{id}` (read, rename, erase), `/accounts/{id}/export`, `/accounts/{id}/email-change`, the public email endpoints |
 | `organization-service` | `organizations` | `organization`, `membership` | `/organizations`, `/organizations/{id}`, `/organizations/{id}/members`, `/organizations/{id}/members/{idMember}` |
-| `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model`, `deployment_event`, `rental_run`, `machine_speed` | `/organizations/{organization}/deployments/**` |
+| `deployment-service` | `deployments` | `deployment`, `machine`, `loaded_model`, `deployment_event`, `rental_run`, `machine_speed`, `model_swap` | `/organizations/{organization}/deployments/**` |
 | `model-service` | `models` | `model`, `model_clock` | none: four internal calls, no gateway route |
 | `usage-service` | `usage` | `usage_event` and `refused_request` (daily partitions, 90 days), `usage_window`, `usage_seal` | `/usage/organizations/{id}/summary`, and `/usage/organizations/{organization}/deployments/{name}/requests` and `/window`, and `/usage/organizations/{organization}/deployment-requests` |
 | `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` | `/billing/organizations/{id}/balance`, `/billing/organizations/{id}/ledger` |
