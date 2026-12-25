@@ -599,7 +599,7 @@ func TestUnknownMemberIs400(t *testing.T) {
 	good := dlBody(goodToken, "config.json")
 	for name, body := range map[string]string{
 		"an extra member":  strings.Replace(good, "{", `{"extra":1,`, 1),
-		"an engine member": strings.Replace(good, "{", `{"image":"x",`, 1),
+		"an engine member": strings.Replace(good, "{", `{"args":[],`, 1),
 		"two objects":      good + good,
 		"cut off":          good[:len(good)-3],
 		"empty":            "",
@@ -871,6 +871,210 @@ func TestRestartResumesBesideTheEngine(t *testing.T) {
 	cdn := r.hub.seen("cdn")
 	if last := cdn[len(cdn)-1]; last.rng != "bytes=200000-" {
 		t.Errorf("the second transfer asked for %q, want only the missing bytes", last.rng)
+	}
+}
+
+// ---- the image ----
+
+var otherImage = "registry.example/engine@sha256:" + strings.Repeat("0", 64)
+
+// imageBody is dlBody with the member image.
+func imageBody(image string, files ...string) string {
+	return strings.Replace(dlBody("", files...), "{", `{"image":"`+image+`",`, 1)
+}
+
+// roomy gives the machine a disk with room for any image.
+func (d *dlRig) roomy() { d.a.free = func(string) (uint64, error) { return 1 << 40, nil } }
+
+// pulling makes the fake's next pull report what the test sends and end when the gate is closed.
+func (d *dlRig) pulling() (figs chan pullFigures, gate chan struct{}) {
+	figs, gate = make(chan pullFigures), make(chan struct{})
+	d.f.mu.Lock()
+	defer d.f.mu.Unlock()
+	d.f.figs, d.f.gate = figs, gate
+	return
+}
+
+func said(t *testing.T, figs chan pullFigures, f pullFigures) {
+	t.Helper()
+	select {
+	case figs <- f:
+	case <-time.After(5 * time.Second):
+		t.Error("no pull takes the figures")
+	}
+}
+
+// waitFigures waits until the download's answer has this phase and these bytes, every file being done.
+func (d *dlRig) waitFigures(id, phase string, done, total int64) {
+	d.t.Helper()
+	var last dlStatus
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		if last = d.read(id); last.Phase == phase && last.DoneBytes == done && last.TotalBytes == total && last.FilesDone == last.FilesTotal {
+			return
+		}
+	}
+	d.t.Fatalf("want %s %d of %d, got %+v", phase, done, total, last)
+}
+
+func TestADownloadWithAnImageIsDoneOnlyWhenTheImageIsPulled(t *testing.T) {
+	const size = 6 + 600_000 // config.json and model.safetensors
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.roomy()
+	d.runEngine()
+	figs, gate := d.pulling()
+	body := imageBody(testImage, "config.json", "model.safetensors")
+	code, got := d.put("e1-s1", body)
+	wantCall(t, "put", code, got, 202, `{"id":"e1-s1","phase":"CHECKING"}`)
+	eventually(t, "the pull of the download", func() bool { return d.f.count(&d.f.ensured) == 2 }) // the engine's was the first
+	d.waitFigures("e1-s1", "CHECKING", size, 0) // before the first figure
+	code, got = d.put("e1-s1", body)
+	wantCall(t, "the same PUT while the image is pulled", code, got, 200, `{"id":"e1-s1","phase":"CHECKING"}`)
+	said(t, figs, pullFigures{done: 100, layers: 2, left: 2})
+	d.waitFigures("e1-s1", "DOWNLOADING", size+100, 0) // a total nobody knows yet
+	said(t, figs, pullFigures{done: 1000, total: 4000, layers: 2, left: 1})
+	d.waitFigures("e1-s1", "DOWNLOADING", size+1000, size+4000)
+	n := int64(1000)
+	d.wait("e1-s1", "the speed of the pull", func(s dlStatus) bool {
+		n++
+		said(t, figs, pullFigures{done: n, total: 4000, layers: 2, left: 1})
+		return s.BytesPerSecond > 0
+	})
+	said(t, figs, pullFigures{done: 4000, total: 4000, layers: 2}) // Docker unpacks
+	d.waitFigures("e1-s1", "CHECKING", size+4000, size+4000)
+	if s := d.read("e1-s1"); s.BytesPerSecond != 0 {
+		t.Errorf("speed while it unpacks: %+v", s)
+	}
+	close(gate)
+	d.waitPhase("e1-s1", "DONE")
+	d.waitFigures("e1-s1", "DONE", size+4000, size+4000)
+	code, got = d.put("e1-s1", body)
+	wantCall(t, "the same PUT when done", code, got, 200, `{"id":"e1-s1","phase":"DONE"}`)
+}
+
+// The pull at start is under way when the download wants its image. Only a pull of that very image is the download's.
+func TestOnlyThePullOfItsOwnImageCountsForADownload(t *testing.T) {
+	for name, c := range map[string]struct {
+		image, phase string
+		bytes        int64 // of the image, in the end
+	}{
+		"the pull at start brings it":    {testImage, "DOWNLOADING", 4000},
+		"the pull at start is of another": {otherImage, "CHECKING", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDL(t, threeFiles())
+			d.roomy()
+			d.a.entries = append(d.a.entries, otherImage) // a.images[0] stays the one of the pull at start
+			figs, gate := d.pulling()
+			ended := atStart(d.a)
+			said(t, figs, pullFigures{done: 1000, total: 4000, layers: 2, left: 1})
+			d.put("d1", imageBody(c.image, "config.json"))
+			if c.bytes > 0 {
+				d.waitFigures("d1", c.phase, 6+1000, 6+4000)
+				said(t, figs, pullFigures{done: 4000, total: 4000, layers: 2})
+			} else {
+				d.waitFigures("d1", c.phase, 6, 0)
+			}
+			close(gate)
+			awaitEnd(t, ended)
+			d.waitPhase("d1", "DONE")
+			d.waitFigures("d1", "DONE", 6+c.bytes, 6+c.bytes)
+		})
+	}
+}
+
+func TestAnImageThatIsNotAllowedIs422AndAnotherImageIsAConflict(t *testing.T) {
+	d := newDL(t, threeFiles())
+	code, got := d.put("d1", imageBody(otherImage, "config.json"))
+	wantCall(t, "not allowed", code, got, 422, `{"code":"image_not_allowed"}`)
+	if code, _ := d.get("d1"); code != 404 || d.hub.count("tree") != 0 {
+		t.Errorf("a refused image started something: GET %d, %d tree calls", code, d.hub.count("tree"))
+	}
+	d.a.entries = append(d.a.entries, otherImage)
+	d.f.has = true
+	d.put("d1", imageBody(testImage, "config.json"))
+	d.waitPhase("d1", "DONE")
+	for what, body := range map[string]string{"another image": imageBody(otherImage, "config.json"), "no image": dlBody("", "config.json")} {
+		code, got = d.put("d1", body)
+		wantCall(t, what+" on the same id", code, got, 409, `{"code":"download_conflict"}`)
+	}
+}
+
+func TestAFailedImagePullIsImagePullFailedAndTheSamePutStartsAgain(t *testing.T) {
+	for name, c := range map[string]struct{ inspect, pull error }{
+		"the inspect": {inspect: errors.New("docker: 500 no daemon")},
+		"the pull":    {pull: errors.New("docker: pull failed: manifest unknown")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := &syncBuf{}
+			d := dlAgent(t, newRig(t, threeFiles()), log.New(logs, "", 0))
+			d.roomy()
+			d.f.hasErr, d.f.ensureErr = c.inspect, c.pull
+			body := imageBody(testImage, "config.json")
+			d.put("d1", body)
+			if s := d.waitPhase("d1", "FAILED"); s.Error == nil || *s.Error != "image_pull_failed" {
+				t.Errorf("failed: %+v", s)
+			}
+			for _, line := range []string{"pull: " + errors.Join(c.inspect, c.pull).Error() + "\n", "download d1: image_pull_failed\n"} {
+				if !strings.Contains(logs.String(), line) {
+					t.Errorf("the log lacks %q: %s", line, logs.String())
+				}
+			}
+			if c.inspect != nil && d.hub.count("tree") != 0 {
+				t.Error("a machine whose images cannot be read fetched files")
+			}
+			d.f.mu.Lock()
+			d.f.hasErr, d.f.ensureErr = nil, nil
+			d.f.mu.Unlock()
+			code, got := d.put("d1", body)
+			wantCall(t, "the same PUT", code, got, 202, `{"id":"d1","phase":"CHECKING"}`)
+			d.waitPhase("d1", "DONE")
+		})
+	}
+}
+
+func TestDeleteDuringTheImagePullIsCancelled(t *testing.T) {
+	logs := &syncBuf{}
+	d := dlAgent(t, newRig(t, threeFiles()), log.New(logs, "", 0))
+	d.roomy()
+	d.pulling()
+	d.put("d1", imageBody(testImage, "config.json"))
+	eventually(t, "the pull", func() bool { return d.f.count(&d.f.ensured) == 1 })
+	code, got := d.del("d1", "")
+	wantCall(t, "delete", code, got, 200, `{"id":"d1","phase":"CANCELLED"}`)
+	if s := d.read("d1"); s.Error != nil || strings.Contains(logs.String(), "pull:") {
+		t.Errorf("a cancel is no failed pull: %+v, log %s", s, logs.String())
+	}
+}
+
+func TestNoRoomForTheImageMovesNoByte(t *testing.T) {
+	d := newDL(t, threeFiles())
+	d.a.free = func(string) (uint64, error) { return 30 << 30, nil }
+	short := func(id string, need int64) {
+		t.Helper()
+		d.put(id, imageBody(testImage, "config.json"))
+		s := d.waitPhase(id, "FAILED")
+		if s.Error == nil || *s.Error != "disk_short" || s.NeedBytes != need || s.FreeBytes != 30<<30 {
+			t.Errorf("%s: %+v, want disk_short with needBytes %d", id, s, need)
+		}
+		if d.f.count(&d.f.ensured) != 0 {
+			t.Errorf("%s: an image was pulled into a disk that has no room for it", id)
+		}
+	}
+	short("d1", 6+40<<30+1<<30) // the file, the image and the margin
+	if n := d.hub.count("resolve"); n != 0 {
+		t.Errorf("%d file requests before the room was there", n)
+	}
+	d.put("d2", dlBody("", "config.json"))
+	d.waitPhase("d2", "DONE")
+	short("d3", 40<<30+1<<30) // every file is cached: the image still needs its room
+	d.f.mu.Lock()
+	d.f.has = true
+	d.f.mu.Unlock()
+	d.put("d4", imageBody(testImage, "config.json")) // the image is there: no extra room
+	d.waitPhase("d4", "DONE")
+	d.waitFigures("d4", "DONE", 6, 6)
+	if d.f.count(&d.f.ensured) != 0 {
+		t.Error("an image that is there was pulled")
 	}
 }
 

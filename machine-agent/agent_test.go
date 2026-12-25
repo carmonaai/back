@@ -414,6 +414,9 @@ type fakeDocker struct {
 	onCreate                                func()
 	stopGate                                chan struct{} // Stop waits for it to close (nil: no wait)
 	logs                                    []string
+	has                                     bool             // what HasImage answers
+	hasErr                                  error
+	figs                                    chan pullFigures // EnsureImage reports what the test sends here while it waits for the gate
 
 	// the exec calls of the GPU read
 	execs, runningCalls int
@@ -459,20 +462,31 @@ func (f *fakeDocker) ExecRunning(ctx context.Context, id string) (bool, error) {
 	return f.running, f.runningErr
 }
 
-func (f *fakeDocker) EnsureImage(ctx context.Context, image string, _ func(pullFigures)) error {
+func (f *fakeDocker) HasImage(ctx context.Context, image string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.has, f.hasErr
+}
+
+func (f *fakeDocker) EnsureImage(ctx context.Context, image string, report func(pullFigures)) error {
 	f.mu.Lock()
 	f.ensured++
-	gate, ignore, err := f.gate, f.ignoreCtx, f.ensureErr
+	gate, ignore, err, figs := f.gate, f.ignoreCtx, f.ensureErr, f.figs
 	f.mu.Unlock()
 	f.entered <- struct{}{}
 	if gate != nil {
 		if ignore {
 			<-gate
 		} else {
-			select {
-			case <-gate:
-			case <-ctx.Done():
-				return ctx.Err()
+			for waiting := true; waiting; {
+				select {
+				case fig := <-figs: // never with a nil channel
+					report(fig)
+				case <-gate:
+					waiting = false
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 			}
 		}
 	}

@@ -494,6 +494,23 @@ func TestMissingImageIsPulledThenCreated(t *testing.T) {
 	})
 }
 
+func TestHasImage(t *testing.T) {
+	d := newDaemon(t)
+	c := daemonClient(d)
+	for _, want := range []bool{false, true} { // 404, then 200
+		d.with(func() { d.hasImage = want })
+		if has, err := c.HasImage(context.Background(), testImage); has != want || err != nil {
+			t.Errorf("got %v %v, want %v", has, err, want)
+		}
+	}
+	d.with(func() { d.fail = 500 })
+	if has, err := c.HasImage(context.Background(), testImage); has || err == nil {
+		t.Errorf("a daemon error: got %v %v", has, err)
+	}
+	call := "GET /images/" + testImage + "/json"
+	sameLines(t, "calls", d.seen("GET /images/"), []string{call, call, call})
+}
+
 func TestFailedPullInsideA200IsFailedImagePullFailed(t *testing.T) {
 	d := newDaemon(t)
 	d.with(func() {

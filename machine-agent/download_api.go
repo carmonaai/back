@@ -41,6 +41,7 @@ type dlRequest struct {
 	Files       []string `json:"files"`
 	HFToken     string   `json:"hfToken"`
 	MemoryBytes int64    `json:"memoryBytes"`
+	Image       string   `json:"image,omitempty"` // of the allow list; the download is done only when it is on the machine too
 }
 
 // check answers nil or the refusal of the first member that is wrong: the member's name for a value, never the value.
