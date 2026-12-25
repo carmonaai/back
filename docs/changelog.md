@@ -11,6 +11,10 @@ The machine agent's table for vLLM has a new switch, `--no-enable-extensible-kv-
 ## 2026-12-25, a second start of vLLM reuses what the first one compiled
 
 The machine agent gives the container of a vLLM engine a second Docker volume at `/root/.cache/vllm`, named as the model cache with `-vllm` after it, so a restart, a resume on the same machine and the way back after a model change load what was compiled before. A vLLM engine that ended by itself with an error takes the volume along, because a file cut short there could stop every later start. Nothing removes old entries. It is in [the runbook](operations/own-machine.md#watch-the-cache-volume) and [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
+## 2026-12-25, a failed start on several cards gives the worker's cause
+
+On two or more cards the error of the worker that failed is followed by errors of the engine's core that only say a worker failed, and the [event `engine_log`](services/deployment.md#events) could show one of those. Such a line now gives way to any other exception line of the log. The lines were read in the source of vLLM 0.30.0 and 0.35.0, not in the log of a start that failed on two cards.
+
 ## 2026-12-25, a power-limited machine is listed a little later
 
 In the [order of the market's offers](services/catalog.md#machines), a machine whose cards Lium says run under a power limit now counts as if its price were 5 % higher, since such a card is slower. Among nearly equal prices the machine without the limit comes first. No offer is left out, no price shown changes and the answer of the offers has no new field.
