@@ -301,8 +301,9 @@ type Agent struct {
 	speedTick time.Duration // the gap of the samples behind bytesPerSecond (the download's and the pull's)
 	stopWait  time.Duration // how long DELETE /v1/download waits for the transfer to end
 
-	free func(dir string) (uint64, error) // free bytes under dir (space_linux.go); tests replace it
-	mem  func() (uint64, error)           // available memory in bytes (space_linux.go); tests replace it
+	free   func(dir string) (uint64, error) // free bytes under dir (space_linux.go); tests replace it
+	mem    func() (uint64, error)           // available memory in bytes (space_linux.go); tests replace it
+	cpuMax func() string                    // the text of the cgroup's cpu.max (space.go); tests replace it
 
 	pullBackoff func(try int) time.Duration // the wait after try number try of a pull that broke (pullImage)
 
@@ -322,7 +323,7 @@ func newAgent(key string, entries []string, d Docker, l *log.Logger) *Agent {
 	}
 	return &Agent{key: key, images: images, entries: slices.Clone(entries), docker: d, log: l, gpuTimeout: 5 * time.Second,
 		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second, free: freeBytes, mem: memAvailable,
-		machine: readMachine(memTotal), pullBackoff: pullWait}
+		cpuMax: cpuMax, machine: readMachine(memTotal), pullBackoff: pullWait}
 }
 
 // engine is what is on the machine as an engine, or nil.
@@ -596,7 +597,8 @@ type machineInfo struct {
 }
 
 // readMachine takes the cores from the Go runtime, which counts the CPU affinity and the container's CPU quota (rounded up, and never below 2 on a
-// machine that has 2).
+// machine that has 2). The status lowers that to the quota in cpu.max at the root of the container's cgroup (usableCores): a rented machine can hold
+// its provider's limit only there, with the agent in a child cgroup whose own cpu.max is "max", and then the runtime does not see it.
 func readMachine(mem func() (uint64, error)) machineInfo {
 	m := machineInfo{Cores: runtime.GOMAXPROCS(0)}
 	if n, err := mem(); err == nil {
@@ -617,6 +619,8 @@ func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 		a.unavailable(w, "GET /v1/status", err)
 		return
 	}
+	machine := a.machine
+	machine.Cores = usableCores(a.cpuMax(), machine.Cores)
 	out := struct {
 		Version       string              `json:"version"`
 		Images        []string            `json:"images"`
@@ -626,7 +630,7 @@ func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 		Machine       machineInfo         `json:"machine"`
 		Flags         map[string][]string `json:"flags"`
 		Cached        []cachedModel       `json:"cached"`
-	}{Version: "3", Images: a.images, Download: true, Machine: a.machine, Flags: acceptedFlags(), Cached: a.cached(e, loading)} // the disk is walked outside a.mu
+	}{Version: "3", Images: a.images, Download: true, Machine: machine, Flags: acceptedFlags(), Cached: a.cached(e, loading)} // the disk is walked outside a.mu
 	if e != nil {
 		out.Engine = &engineRef{e.id, e.phase}
 	}

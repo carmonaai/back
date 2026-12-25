@@ -633,7 +633,9 @@ func (s *syncBuf) String() string {
 }
 
 func newTestAgent(f *fakeDocker) *Agent {
-	return newAgent(agentKey, []string{testImage}, f, log.New(io.Discard, "", 0))
+	a := newAgent(agentKey, []string{testImage}, f, log.New(io.Discard, "", 0))
+	a.cpuMax = func() string { return "" } // a CPU limit of the machine that runs the tests is no part of them
+	return a
 }
 
 func callAgent(a *Agent, method, path, body, key string) (int, string) {
@@ -1650,6 +1652,34 @@ func TestTheContainersMemoryLimitWinsWhenItIsSmaller(t *testing.T) {
 	}
 	if got, err := totalMemory("MemAvailable: 1 kB\n", "8589934592\n"); err == nil {
 		t.Errorf("with no MemTotal the memory is not known, got %d", got)
+	}
+}
+
+func TestTheContainersCPUQuotaWinsWhenItIsSmaller(t *testing.T) {
+	for limit, want := range map[string]int{
+		"1500000 100000\n": 15,
+		"150000 100000":    1,
+		"50000 100000":     1,
+		"6400000 100000":   32,
+		"max 100000\n":     32,
+		"":                 32,
+		"abc":              32,
+		"100000":           32,
+		"100000 0":         32,
+		"-100000 100000":   32,
+	} {
+		if got := usableCores(limit, 32); got != want {
+			t.Errorf("%q: got %d cores, want %d", limit, got, want)
+		}
+	}
+}
+
+func TestStatusSaysTheCoresOfTheContainersQuota(t *testing.T) {
+	a := newTestAgent(newFake())
+	a.machine.Cores = 32 // what the Go runtime said
+	a.cpuMax = func() string { return "1500000 100000\n" }
+	if _, body := callAgent(a, "GET", "/v1/status", "", agentKey); !strings.Contains(body, `"machine":{"cores":15,`) {
+		t.Errorf("want 15 cores, got %s", body)
 	}
 }
 
