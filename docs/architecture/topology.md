@@ -185,7 +185,7 @@ a profile, and five overlay files change the set. The tutorial's command adds th
 | `prometheus` | `prom/prometheus:v3.15.0` | scrapes every `:8081/actuator/prometheus`, 15-day retention |
 | `grafana` | `grafana/grafana:13.2.3` | dashboards provisioned from `docker/grafana` — both unpublished |
 
-The overlays are `compose.gpu.yaml` (a `vllm` container, `vllm/vllm-openai:v0.30.0`, and the simulator switched
+The overlays are `compose.gpu.yaml` (a `vllm` container, `vllm/vllm-openai:v0.35.0`, and the simulator switched
 off), `compose.fleet.yaml` (two simulators, `engine-a` and `engine-b`, with the replica health gate on),
 `compose.minio.yaml` (MinIO as the S3 for batch files, and a patch of `batch`), `compose.models.yaml`
 (the model list read from a file) and `compose.machine.yaml` (the two secrets and the settings that point deployment-service at an own machine, which CI does not use; see [Run the stack on an own machine](../operations/own-machine.md)). There is one network, `internal`, and the gateway is on it with everything

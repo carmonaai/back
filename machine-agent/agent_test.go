@@ -23,7 +23,7 @@ import (
 
 // The tests of the allow list (PLAN 3.6, 3.7). All values are placeholders: examples use the documentation range.
 
-const testImage = "vllm/vllm-openai:v0.30.0@sha256:8a69ffad015f138d7170c4ddc429e230a3bc1c1719f67e14324749df200a4b90"
+const testImage = "vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56"
 const testKey = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG" // 43 characters, like a derived engine key
 
 type goldenRefusal struct {

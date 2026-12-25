@@ -94,7 +94,7 @@ USER app
 ```
 
 Compose pins every image it pulls by digest the same way (`postgres:17.11-bookworm`, `valkey/valkey:9.0.6`,
-`vllm/vllm-openai:v0.30.0` in the GPU overlay, `prom/prometheus:v3.15.0`). The one image it does not pull is
+`vllm/vllm-openai:v0.35.0` in the GPU overlay, `prom/prometheus:v3.15.0`). The one image it does not pull is
 the simulator engine, which is built locally and never pulled. Readiness is a real check: bash opens a socket to
 `127.0.0.1:8081` and greps `/actuator/health/readiness` for `UP`, because the JRE image has no `curl`.
 **The Kubernetes half of this override is not built** — no manifest exists, and the only resource limits are

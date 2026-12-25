@@ -25,6 +25,8 @@ registered again. `bash check-init-secrets.sh` runs the script in a scratch fold
 
 ## The GPU overlay
 
+The card's driver has to run the engine image: see [the driver the engine needs](own-machine.md#the-driver-the-engine-needs).
+
 ```bash
 cd docker
 docker compose -f compose.yaml -f compose.minio.yaml -f compose.gpu.yaml up -d --build --wait
@@ -40,7 +42,9 @@ The file sizes the engine for a small card, and the comment block above the comm
 --enable-auto-tool-choice --tool-call-parser hermes`. The queue cap is 6: vLLM counts running plus waiting against it, so it
 is the 4 slots plus the 2 queue places inference-service admits (a cap of 8 would let 4 requests wait where admission lets 2).
 `--shutdown-timeout 600` with `stop_grace_period: 660s` lets vLLM finish the streams it holds on a restart; by default it
-aborts them.
+aborts them. The platform's own vLLM launches also send `--no-enable-extensible-kv-cache`
+([the speed settings](own-machine.md#the-speed-settings)); this file does not, so its engine sizes its conversation cache from
+the memory free after warmup.
 
 The number of concurrent requests, `C`, comes from `--max-num-seqs`. The engine's port is not published, and `smoke.sh`
 asserts that: it curls `localhost:8000` and fails if anything answers.
