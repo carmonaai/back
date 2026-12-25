@@ -399,12 +399,12 @@ func model(repo string, bytes int, inUse bool) string {
 
 func TestStatusVersion3SaysTheFreeDiskAndTheCachedModels(t *testing.T) {
 	d := newDL(t, threeFiles(), "model.safetensors")
-	d.a.free = func(string) (uint64, error) { return 123, nil }
+	d.a.free = func(string) (uint64, error) { return 5_000_000_000, nil } // room for the download below
 	full := func() string {
 		_, body := callAgent(d.a, "GET", "/v1/status", "", agentKey)
 		return body
 	}
-	if got, want := full(), strings.TrimSuffix(idle("null"), "}")+`,"diskFreeBytes":123`+cached(); got != want {
+	if got, want := full(), strings.TrimSuffix(idle("null"), "}")+`,"diskFreeBytes":5000000000`+cached(); got != want {
 		t.Errorf("an empty cache: %s, want %s", got, want)
 	}
 	now := time.Now()
@@ -420,7 +420,7 @@ func TestStatusVersion3SaysTheFreeDiskAndTheCachedModels(t *testing.T) {
 	d.wait("e1-s1", "the first bytes", func(s dlStatus) bool { return s.DoneBytes == 10_000 })
 	chtimes(t, d.dir(), now.Add(-96*time.Hour)) // the order is by use: the one being fetched has no stamp yet
 	chtimes(t, filepath.Join(served, usedStamp), now.Add(-48*time.Hour))
-	want := strings.TrimSuffix(idle(`{"id":"e1","phase":"RUNNING"}`), "}") + `,"diskFreeBytes":123` +
+	want := strings.TrimSuffix(idle(`{"id":"e1","phase":"RUNNING"}`), "}") + `,"diskFreeBytes":5000000000` +
 		cached(model("acme/model-x", 10_000, true), model("old/one", 1500, false), model("org/model", 2000, true), model("new/two", 3000, false))
 	if got := full(); got != want {
 		t.Errorf("served and downloading:\n%s, want\n%s", got, want)
