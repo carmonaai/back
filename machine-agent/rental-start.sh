@@ -1,5 +1,5 @@
 #!/bin/sh
-# The entry of the rental image: start sshd, then dockerd, wait until it answers, then become the agent. Everything the agent needs comes
+# The entry of the rental image: start sshd, then dockerd, wait until it answers, then run the agent under an init. Everything the agent needs comes
 # from the environment of the template (AGENT_*); this script prints no environment and holds no secret.
 set -eu
 
@@ -35,4 +35,6 @@ export AGENT_CACHE_DIR=$data/volumes/carmona-hf-cache/_data
 # pull the engine image now, while the model downloads; the template has exactly one entry in AGENT_ALLOWED_IMAGES
 export AGENT_PULL_AT_START=1
 
-exec /machine-agent
+# Process 1 is an init, not the agent: it collects the ended processes that lost their parent (the helpers of containerd lose theirs by design),
+# which a Go program does not. It is tini, of the docker-ce package (not on PATH); it hands SIGTERM on and ends with the agent's exit code.
+exec /usr/libexec/docker/docker-init -- /machine-agent

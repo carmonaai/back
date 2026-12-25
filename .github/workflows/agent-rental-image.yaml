@@ -88,6 +88,11 @@ jobs:
             --label "org.opencontainers.image.description=The machine agent with its own docker engine, ending TLS itself, for a rented GPU machine." \
             -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:main" machine-agent
 
+      # The image itself, before it is published: its own rental-start.sh with stand-ins for dockerd, docker and the agent. The ssh server as the
+      # provider checks it, no host key in any layer, the init as process 1, SIGTERM through it. It builds the same file again, from the cache.
+      - name: Test the image
+        run: bash machine-agent/rental-ssh-test.sh
+
       - name: Push the image
         run: |
           docker push "$IMAGE:$GITHUB_SHA"

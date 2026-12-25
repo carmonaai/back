@@ -36,6 +36,7 @@ COPY --from=keys /keys/docker.gpg /keys/nvidia.gpg /etc/apt/keyrings/
 # The openssh-server package makes host keys when it installs; they are removed in the same layer, so that no layer of a public
 # image holds a private key.
 # One package per line, each `name=version`. `nvidia-ctk` writes the nvidia runtime into /etc/docker/daemon.json (no daemon needed).
+# `docker-init` (tini, part of docker-ce) is the entry script's process 1; the `test` fails the build if a later package puts it elsewhere.
 # `no-cgroups`: a rented machine is itself a container with a user namespace (Sysbox). There the kernel refuses the device rules that
 # the NVIDIA toolkit writes with BPF, and no container with a GPU starts. With the setting the toolkit mounts the GPU and writes no
 # rule (NVIDIA's guide sets it for rootless Docker). The engine container runs inside this one, so it reaches no device that the
@@ -52,6 +53,7 @@ RUN printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://down
     nvidia-container-toolkit-base=1.20.3-1 \
     nvidia-container-toolkit=1.20.3-1 \
     openssh-server=1:9.6p1-3ubuntu13.20 \
+ && test -x /usr/libexec/docker/docker-init \
  && nvidia-ctk runtime configure --runtime=docker \
  && nvidia-ctk config --set nvidia-container-cli.no-cgroups --in-place \
  && grep -qx 'no-cgroups = true' /etc/nvidia-container-runtime/config.toml \
