@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a second start of vLLM reuses what the first one compiled
+
+The machine agent gives the container of a vLLM engine a second Docker volume at `/root/.cache/vllm`, named as the model cache with `-vllm` after it, so a restart, a resume on the same machine and the way back after a model change load what was compiled before. A vLLM engine that ended by itself with an error takes the volume along, because a file cut short there could stop every later start. Nothing removes old entries. It is in [the runbook](operations/own-machine.md#watch-the-cache-volume) and [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
+
 ## 2026-12-25, ended processes no longer pile up on a rented machine
 
 In the `agent-rental` image the agent was process 1 of its container and did not collect ended processes that lost their parent, so they stayed as zombies, more with every model change. The entry script now runs the agent under [`docker-init`](operations/own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet), which collects them, and [the publishing workflow](operations/ci.md#the-agent-rental-image-workflow) tests the built image before it pushes it. It takes effect with the next published rental image.
