@@ -186,7 +186,7 @@ A refusal is not in that table. `V2026.11.17.001__refused_request.sql` makes `re
 `CHECK` either: the Java side leaves out a record that does not fit. `PartitionJob` makes and drops its partitions on the same
 schedule, in a transaction of its own. It is a new table, so its migration lifts no timeout.
 
-## deployments: six tables, nothing deleted
+## deployments: seven tables, nothing deleted
 
 `V2026.11.15.001__create_tables.sql` of deployment-service makes `deployment` (`UNIQUE (organization_id, name)`; the name
 must match `^[a-z0-9][a-z0-9._-]{0,63}$` and the state is one of a closed set of words, a named `CHECK`),
