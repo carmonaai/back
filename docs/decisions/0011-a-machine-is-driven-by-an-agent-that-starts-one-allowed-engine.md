@@ -45,7 +45,9 @@ The agent has no timer that stops the engine when the backend goes quiet. Such a
 
 > **Update, 2026-12-25.** The agent holds one engine and one download, not one slot for both: a [download](../operations/own-machine.md#the-download-routes) may run beside a running engine, and the model that engine serves is never removed for room. An image of a second list, `AGENT_MORE_IMAGES`, is allowed as well as one of `AGENT_ALLOWED_IMAGES`.
 
-> **Update, 2026-12-25.** The vLLM table has the switch `--no-enable-extensible-kv-cache` ([the speed settings](../operations/own-machine.md#the-speed-settings)), and the platform sends it with every new vLLM engine. When an agent refuses it, the engine is started once more without it and without `--reasoning-parser`.
+> **Update, 2026-12-25.** The vLLM table has the switch `--no-enable-extensible-kv-cache` ([the speed settings](../operations/own-machine.md#the-speed-settings)), and the platform sends it with every new vLLM engine. When an agent refuses it, the engine is started once more without it.
+
+> **Update, 2026-12-25.** `--tool-call-parser` takes `hermes`, `qwen3_xml`, `glm47` or `gemma4`, and `--reasoning-parser` takes `qwen3`, `gemma4` or `glm45` ([what a launch runs](../services/catalog.md#what-a-launch-runs)). A word that an agent refuses is left out alone, and so is the switch.
 
 ## More information
 
