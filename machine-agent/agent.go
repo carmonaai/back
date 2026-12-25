@@ -376,7 +376,7 @@ func (a *Agent) engine(ctx context.Context) (*engine, error) {
 
 // ---- the image pull ----
 
-// pull is the image pull under way. fig and the times are under a.mu.
+// pull is the image pull under way. fig and the times are under a.mu. fig and done are those of the try that runs, start is that of the first.
 type pull struct {
 	image                   string
 	over                    chan struct{} // closed when the pull has ended
@@ -393,12 +393,32 @@ type pullAnswer struct {
 	IdleSeconds    int64 `json:"idleSeconds"`
 }
 
-// pullWait is the wait after a broken try: 2, 4, 8 and 16 s, 30 s together.
+// pullTries is the most tries one pull gets.
+const pullTries = 5
+
+// pullWait is the wait after a broken try: 2, 4, 8 and 16 s, 30 s together. No wait reaches the 30 s without movement after which deployment-service
+// lets the limit of the start run on.
 func pullWait(try int) time.Duration { return time.Second << try }
+
+// hopeless are the words of a pull's error after which a new try cannot help: the registry has no such image, or none for this machine, or refuses it,
+// or the disk is full. The list names the hopeless errors and not the passing ones: an unknown text costs 30 s of waits, giving up costs the rental.
+var hopeless = []string{"manifest unknown", "not found", "denied", "unauthorized", "no matching manifest", "no space left on device"}
+
+// tryAgain says whether a new try of a pull that ended in err may help. A 4xx of Docker says the request is wrong, except a timeout and a rate limit.
+func tryAgain(err error) bool {
+	var ae *apiError
+	if errors.As(err, &ae) && ae.status < 500 && ae.status != 408 && ae.status != 429 {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	return !slices.ContainsFunc(hopeless, func(word string) bool { return strings.Contains(text, word) })
+}
 
 // pullImage makes sure the image is on the machine, one pull at a time. A caller that finds a pull under way (the one at start) waits for its end,
 // or for its own context, and then looks for itself: an image that arrived is only inspected, and after a failed pull it pulls again.
-func (a *Agent) pullImage(ctx context.Context, image string) error {
+// A try that breaks is followed by another (tryAgain, pullTries); the pull stays under way between them. secrets are taken out of the line each such
+// try logs.
+func (a *Agent) pullImage(ctx context.Context, image string, secrets ...string) error {
 	a.mu.Lock()
 	for a.pull != nil {
 		over := a.pull.over
@@ -415,7 +435,7 @@ func (a *Agent) pullImage(ctx context.Context, image string) error {
 	a.pull = p
 	a.mu.Unlock()
 	go sample(p.over, p.done.Load, &p.bps, a.speedTick)
-	err := a.docker.EnsureImage(ctx, image, func(f pullFigures) {
+	report := func(f pullFigures) {
 		p.done.Store(f.done)
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -425,7 +445,23 @@ func (a *Agent) pullImage(ctx context.Context, image string) error {
 		} else if p.downloaded.IsZero() {
 			p.downloaded = p.last
 		}
-	})
+	}
+	var err error
+	for try := 1; ; try++ {
+		if err = a.docker.EnsureImage(ctx, image, report); err == nil || try == pullTries || ctx.Err() != nil || !tryAgain(err) {
+			break
+		}
+		wait := a.pullBackoff(try)
+		a.log.Printf("pull: try %d of %d broke, again in %d s: %s", try, pullTries, int(wait.Seconds()), a.redact(err, secrets...))
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+		}
+		if ctx.Err() != nil { // also when the wait was over at the same moment: no further pull is sent
+			err = ctx.Err()
+			break
+		}
+	}
 	a.mu.Lock()
 	a.pull = nil
 	fig, down := p.fig, p.downloaded
@@ -935,11 +971,11 @@ func (a *Agent) del(w http.ResponseWriter, r *http.Request, id string) {
 func (a *Agent) run(ctx context.Context, r *record, req request) {
 	defer close(r.done)
 	kind, _ := kindOf(a.entries, req.Image) // validate has found it
+	key := req.Env[kinds[kind].keyEnv]      // the one value the request's environment can hold (validate)
 	fail := func(code, step string, err error) {
 		if ctx.Err() != nil { // cancelled: the DELETE owns the end
 			return
 		}
-		key := req.Env[kinds[kind].keyEnv] // the one value the request's environment can hold (validate)
 		a.log.Printf("engine %s: %s: %s", r.id, step, a.redact(err, key))
 		// The record keeps Docker's own words: "docker: 500" says nothing to a customer, and a refusal with no words has no line.
 		var ae *apiError
@@ -951,7 +987,7 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 		r.phase, r.err, r.why = phaseFailed, code, why
 		a.mu.Unlock()
 	}
-	if err := a.pullImage(ctx, req.Image); err != nil {
+	if err := a.pullImage(ctx, req.Image, key); err != nil {
 		fail("image_pull_failed", "pull", err)
 		return
 	}
@@ -983,7 +1019,7 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 }
 
 // bootPull is the pull at start (AGENT_PULL_AT_START, a rented machine): the one image of AGENT_ALLOWED_IMAGES, while the model downloads. A
-// failure is one line of the log and no more: the start of an engine pulls by itself.
+// failure, after the tries of pullImage, is one line of the log and no more: the start of an engine pulls by itself.
 func (a *Agent) bootPull(ctx context.Context) {
 	if err := a.pullImage(ctx, a.images[0]); err != nil && ctx.Err() == nil {
 		a.log.Printf("pull at start: %s", a.redact(err))
