@@ -11,8 +11,11 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -88,6 +91,10 @@ type dlStatus struct {
 	FilesDone, FilesTotal int
 	NeedBytes, FreeBytes  int64
 	Error                 *string
+	Timing                *struct {
+		ElapsedMs, NetworkMs int64
+		Protocol             *string
+	}
 }
 
 func (d *dlRig) wait(id, what string, ok func(dlStatus) bool) dlStatus {
@@ -240,7 +247,7 @@ func TestDownloadBesideARunningEngineIs202AndTheEngineStaysTheAnswer(t *testing.
 	}
 	code, body = callAgent(d.a, "GET", "/v1/engine/e1-s1", "", agentKey)
 	wantCall(t, "the download is not an engine", code, body, 404, `{"code":"unknown_engine"}`)
-	d.f.execLines = []string{"0, 1, 2, 3, 4, 5"}
+	d.f.execLines = []string{"0, 1, 2, 3, 4, 5" + notAsked}
 	if code, body = callAgent(d.a, "GET", "/v1/engine/e1/gpu", "", agentKey); code != 200 {
 		t.Errorf("GPU read beside a download: %d %s", code, body)
 	}
@@ -266,6 +273,7 @@ func TestDownloadBesideAnEngineThatIsNotRunningIs409Busy(t *testing.T) {
 		},
 		"failed": func(d *dlRig) {
 			d.f.ensureErr = errors.New("registry unreachable")
+			d.a.pullBackoff = noBackoff
 			putEngine(d.a, "e1", goodArgs())
 			waitPhase(d.t, d.a, "e1", "FAILED")
 		},
@@ -415,11 +423,14 @@ func model(repo string, bytes int, inUse bool) string {
 func TestStatusVersion3SaysTheFreeDiskAndTheCachedModels(t *testing.T) {
 	d := newDL(t, threeFiles(), "model.safetensors")
 	d.a.free = func(string) (uint64, error) { return 5_000_000_000, nil } // room for the download below
+	d.a.machine = readMachine(func() (uint64, error) { return 8 << 30, nil })
+	listed, _ := json.Marshal(tableFlags())
+	machine := fmt.Sprintf(`,"machine":{"cores":%d,"memoryBytes":8589934592},"flags":%s`, runtime.GOMAXPROCS(0), listed)
 	full := func() string {
 		_, body := callAgent(d.a, "GET", "/v1/status", "", agentKey)
 		return body
 	}
-	if got, want := full(), strings.TrimSuffix(idle("null"), "}")+`,"diskFreeBytes":5000000000`+cached(); got != want {
+	if got, want := full(), strings.TrimSuffix(idle("null"), "}")+`,"diskFreeBytes":5000000000`+machine+cached(); got != want {
 		t.Errorf("an empty cache: %s, want %s", got, want)
 	}
 	now := time.Now()
@@ -435,7 +446,7 @@ func TestStatusVersion3SaysTheFreeDiskAndTheCachedModels(t *testing.T) {
 	d.wait("e1-s1", "the first bytes", func(s dlStatus) bool { return s.DoneBytes == 10_000 })
 	chtimes(t, d.dir(), now.Add(-96*time.Hour)) // the order is by use: the one being fetched has no stamp yet
 	chtimes(t, filepath.Join(served, usedStamp), now.Add(-48*time.Hour))
-	want := strings.TrimSuffix(idle(`{"id":"e1","phase":"RUNNING"}`), "}") + `,"diskFreeBytes":5000000000` +
+	want := strings.TrimSuffix(idle(`{"id":"e1","phase":"RUNNING"}`), "}") + `,"diskFreeBytes":5000000000` + machine +
 		cached(model("acme/model-x", 10_000, true), model("old/one", 1500, false), model("org/model", 2000, true), model("new/two", 3000, false))
 	if got := full(); got != want {
 		t.Errorf("served and downloading:\n%s, want\n%s", got, want)
@@ -647,8 +658,8 @@ func TestGetDownloadShowsCountersAndSpeed(t *testing.T) {
 	if s.Phase != "DOWNLOADING" || s.TotalBytes != total || s.FilesTotal != 3 || s.Error != nil || s.NeedBytes != 0 || s.FreeBytes != 0 || s.DoneBytes <= 0 {
 		t.Errorf("while it runs: %+v (total %d)", s, total)
 	}
-	s = d.wait("d1", "every byte the hub let through", func(s dlStatus) bool { return s.DoneBytes == 200_000+6+70_000 })
-	if s.FilesDone != 2 || s.TotalBytes != total {
+	s = d.wait("d1", "every byte the hub let through and two files counted", func(s dlStatus) bool { return s.DoneBytes == 200_000+6+70_000 && s.FilesDone == 2 })
+	if s.TotalBytes != total {
 		t.Errorf("paused: %+v", s)
 	}
 	d.wait("d1", "the speed to fall to zero", func(s dlStatus) bool { return s.BytesPerSecond == 0 && s.Phase == "DOWNLOADING" })
@@ -1049,6 +1060,32 @@ func TestAFailedImagePullIsImagePullFailedAndTheSamePutStartsAgain(t *testing.T)
 	}
 }
 
+func TestABrokenImagePullOfADownloadIsTriedAgain(t *testing.T) {
+	d := newDL(t, threeFiles())
+	d.roomy()
+	d.a.pullBackoff = noBackoff
+	d.f.ensureErrs = []error{errors.New(resetPull)}
+	d.put("d1", imageBody(testImage, "config.json"))
+	d.waitPhase("d1", "DONE")
+	if n := d.f.count(&d.f.ensured); n != 2 {
+		t.Errorf("%d tries, want 2", n)
+	}
+}
+
+func TestDeleteOfADownloadDuringAWaitEndsItAtOnce(t *testing.T) {
+	d := newDL(t, threeFiles())
+	d.roomy()
+	d.a.pullBackoff = func(int) time.Duration { return time.Hour }
+	d.f.ensureErr = errors.New(resetPull)
+	d.put("d1", imageBody(testImage, "config.json"))
+	eventually(t, "the broken try", func() bool { return d.f.count(&d.f.ensured) == 1 })
+	code, got := d.del("d1", "")
+	wantCall(t, "delete", code, got, 200, `{"id":"d1","phase":"CANCELLED"}`)
+	if n := d.f.count(&d.f.ensured); n != 1 {
+		t.Errorf("%d tries, want the broken one only", n)
+	}
+}
+
 func TestDeleteDuringTheImagePullIsCancelled(t *testing.T) {
 	logs := &syncBuf{}
 	d := dlAgent(t, newRig(t, threeFiles()), log.New(logs, "", 0))
@@ -1257,4 +1294,177 @@ func TestConfigCacheDir(t *testing.T) {
 		t.Errorf("a set value: %q %v", c.cacheDir, err)
 	}
 	refused(t, "AGENT_CACHE_DIR", cfgEnv(t, map[string]string{"AGENT_CACHE_DIR": "CANARY/relative"}))
+}
+
+// ---- the timing: where the time of a download went ----
+
+// slow makes the hub answer path in two halves, each after the test says so. Before the first, only the headers are sent.
+func (d *dlRig) slow(path string) (first, rest chan struct{}) {
+	first, rest = make(chan struct{}), make(chan struct{})
+	d.hub.onFile = func(w http.ResponseWriter, req *http.Request, stage, p string, data []byte) bool {
+		if stage != "cdn" || p != path {
+			return false
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		w.(http.Flusher).Flush()
+		for _, part := range []struct {
+			gate  chan struct{}
+			bytes []byte
+		}{{first, data[:len(data)/2]}, {rest, data[len(data)/2:]}} {
+			select {
+			case <-part.gate:
+			case <-req.Context().Done():
+				return true
+			case <-d.hub.release:
+				return true
+			}
+			w.Write(part.bytes)
+			w.(http.Flusher).Flush()
+		}
+		return true
+	}
+	return first, rest
+}
+
+func TestDownloadTimingSaysWhereTheTimeWent(t *testing.T) {
+	files := threeFiles()
+	d := newDL(t, files, "model.safetensors")
+	first, rest := d.slow("model.safetensors")
+	d.put("d1", dlBody("", "model.safetensors"))
+	d.wait("d1", "the file to be asked", func(s dlStatus) bool { return s.Phase == "DOWNLOADING" && d.hub.count("cdn") == 1 })
+	if _, body := d.get("d1"); !strings.Contains(body, `"timing":null`) {
+		t.Errorf("no byte of a file is here yet: %s", body)
+	}
+	close(first)
+	half := int64(len(files["model.safetensors"]) / 2)
+	s := d.wait("d1", "half of the file", func(s dlStatus) bool { return s.DoneBytes == half })
+	if s.Timing == nil {
+		t.Fatal("bytes are here and there is no timing")
+	}
+	time.Sleep(30 * time.Millisecond) // the wait that the clock and networkMs must show
+	if later := d.read("d1"); later.Timing == nil || later.Timing.ElapsedMs < s.Timing.ElapsedMs+20 {
+		t.Errorf("the clock does not rise while the file is fetched: %+v then %+v", s.Timing, later.Timing)
+	}
+	close(rest)
+	s = d.waitPhase("d1", "DONE")
+	_, body := d.get("d1")
+	if !regexp.MustCompile(`"timing":\{"elapsedMs":\d+,"networkMs":\d+,"writeMs":\d+,"hashMs":\d+,"syncMs":\d+,"protocol":"HTTP/1\.1"\}`).MatchString(body) {
+		t.Errorf("the timing of a finished download: %s", body)
+	}
+	if s.Timing.NetworkMs < 20 || s.Timing.ElapsedMs < s.Timing.NetworkMs {
+		t.Errorf("a hub that answers slowly: %+v", s.Timing)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if later := d.read("d1"); later.Timing.ElapsedMs != s.Timing.ElapsedMs {
+		t.Errorf("the clock still rises after the last file: %d then %d", s.Timing.ElapsedMs, later.Timing.ElapsedMs)
+	}
+	p := d.a.dl.prog
+	for name, c := range map[string]*atomic.Int64{"network": &p.network, "write": &p.write, "hash": &p.hashing, "sync": &p.syncing} {
+		if c.Load() <= 0 {
+			t.Errorf("the time of %s was not counted", name)
+		}
+	}
+}
+
+func TestDownloadTimingClockStandsAfterACancel(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.hold("model.safetensors", 10_000, make(chan struct{}))
+	d.put("d1", dlBody("", "model.safetensors"))
+	d.wait("d1", "the first bytes", func(s dlStatus) bool { return s.DoneBytes == 10_000 })
+	d.del("d1", "")
+	s := d.read("d1")
+	time.Sleep(5 * time.Millisecond)
+	if later := d.read("d1"); s.Timing == nil || later.Timing == nil || later.Timing.ElapsedMs != s.Timing.ElapsedMs {
+		t.Errorf("a cancelled download: %+v then %+v", s.Timing, later.Timing)
+	}
+}
+
+// Every download counts from zero, and one that fetched no byte of a file has no timing.
+func TestDownloadTimingIsNullWithoutAFetch(t *testing.T) {
+	var logs syncBuf
+	d := dlAgent(t, newRig(t, threeFiles(), "model.safetensors"), log.New(&logs, "", 0))
+	d.put("d1", dlBody("", "config.json"))
+	if s := d.waitPhase("d1", "DONE"); s.Timing == nil {
+		t.Error("a fetched file has no timing")
+	}
+	d.put("d2", dlBody("", "config.json"))
+	d.waitPhase("d2", "DONE")
+	if _, body := d.get("d2"); !strings.Contains(body, `"timing":null`) {
+		t.Errorf("the model was in the cache: %s", body)
+	}
+	if n := strings.Count(logs.String(), "timing:"); n != 1 {
+		t.Errorf("%d timing lines, want the one of the download that fetched: %s", n, logs.String())
+	}
+	first, rest := d.slow("model.safetensors")
+	d.put("d3", dlBody("", "model.safetensors"))
+	d.wait("d3", "the file to be asked", func(s dlStatus) bool { return s.Phase == "DOWNLOADING" && d.hub.count("cdn") == 2 })
+	if _, body := d.get("d3"); !strings.Contains(body, `"timing":null`) {
+		t.Errorf("a second download starts at zero: %s", body)
+	}
+	close(first)
+	close(rest)
+	d.waitPhase("d3", "DONE")
+}
+
+func TestDownloadTimingLineNamesNoRepositoryFileOrHost(t *testing.T) {
+	var logs syncBuf
+	d := dlAgent(t, newRig(t, threeFiles(), "model.safetensors"), log.New(&logs, "", 0))
+	d.put("d1", dlBody(goodToken, "config.json", "model.safetensors", "sub/dir/tokenizer.model"))
+	d.waitPhase("d1", "DONE")
+	var lines []string
+	for _, l := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(l, "timing:") {
+			lines = append(lines, l)
+		}
+	}
+	want := regexp.MustCompile(`^download d1: timing: 670006 bytes in [0-9]+\.[0-9] s: network [0-9]+\.[0-9] s, write [0-9]+\.[0-9] s, hash [0-9]+\.[0-9] s, sync [0-9]+\.[0-9] s, 3 files at once, HTTP/1\.1$`)
+	if len(lines) != 1 || !want.MatchString(lines[0]) {
+		t.Fatalf("the timing line: %q", lines)
+	}
+	for _, not := range []string{testRepo, "acme", "model-x", "config", "safetensors", "tokenizer", "sub/", "127.0.0.1", testRev, canarySig, goodToken} {
+		if strings.Contains(lines[0], not) {
+			t.Errorf("the line holds %q: %s", not, lines[0])
+		}
+	}
+}
+
+// The protocol is the last response's: HTTP/1.1 or HTTP/2.0, and any other text is null.
+func TestDownloadTimingProtocol(t *testing.T) {
+	files := map[string][]byte{"config.json": []byte("hello\n")}
+	t.Run("HTTP/2.0", func(t *testing.T) {
+		hub := newHub(files)
+		hub.srv = httptest.NewUnstartedServer(hub)
+		hub.srv.EnableHTTP2 = true
+		hub.srv.StartTLS()
+		t.Cleanup(hub.srv.Close)
+		r := rigFor(t, hub)
+		r.h.http, r.h.allowHTTP = hub.srv.Client(), false
+		d := dlAgent(t, r, log.New(io.Discard, "", 0))
+		d.put("d1", dlBody("", "config.json"))
+		if s := d.waitPhase("d1", "DONE"); s.Timing == nil || s.Timing.Protocol == nil || *s.Timing.Protocol != "HTTP/2.0" {
+			t.Errorf("over TLS with HTTP/2: %+v", s.Timing)
+		}
+	})
+	t.Run("any other text", func(t *testing.T) {
+		d := newDL(t, files)
+		d.hub.onFile = func(w http.ResponseWriter, req *http.Request, stage, p string, data []byte) bool {
+			if stage != "cdn" {
+				return false
+			}
+			c, rw, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				t.Error(err)
+				return true
+			}
+			defer c.Close()
+			fmt.Fprintf(rw, "HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n%s", len(data), data)
+			rw.Flush()
+			return true
+		}
+		d.put("d1", dlBody("", "config.json"))
+		d.waitPhase("d1", "DONE")
+		if _, body := d.get("d1"); !strings.Contains(body, `"protocol":null}`) {
+			t.Errorf("an HTTP/1.0 answer: %s", body)
+		}
+	})
 }

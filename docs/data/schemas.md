@@ -109,7 +109,7 @@ the gateway holds configuration and the access log, and mcp-service holds nothin
 | `models` | model-service | `model`, `model_clock` |
 | `usage` | usage-service | `usage_event`, `usage_window`, `usage_seal`, `refused_request` |
 | `billing` | billing-service | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` |
-| `batch` | batch-service | `file` (metadata; the content is in an S3 bucket), `batch`, `batch_line` |
+| `batch` | batch-service | `file` (metadata; the content is in an S3 bucket), `batch`, `batch_line`, `batch_hold` |
 | `deployments` | deployment-service | `deployment`, `machine`, `loaded_model`, `deployment_event`, `rental_run`, `machine_speed`, `model_swap` |
 
 `spring.flyway.schemas` in each service's `application.yaml` points at its own schema. In the five services that
@@ -125,7 +125,7 @@ unqualified table names work. All eight services cap every statement at 5 s with
 Files live in `src/main/resources/db/migration/` of the owning service and are named
 `V<year>.<month>.<day>.<n>__<description>.sql` — `V2026.10.02.001__create_table.sql` in account-service,
 `V2026.10.05.001__api_key_expiry.sql` in auth-service, `V2026.10.03.002__batch_prices.sql` in billing-service.
-Thirty-six files across the eight services that have a schema today. The date prefix orders migrations by the day they were written,
+Eight services have a schema today. The date prefix orders migrations by the day they were written,
 which survives two branches merging in either order; Flyway's own counter would not. Each service keeps its own
 `flyway_schema_history` inside its own schema, so one service's migrations never see another's.
 
@@ -217,7 +217,7 @@ unique index `machine_one_hold` lets one row hold one machine of a provider at a
 `GENERATED ALWAYS AS IDENTITY`, so no client names it and it rises over the table, and a customer who read up to a `seq` asks for the ones after it
 (`deployment_event_by_deployment` on `(deployment_id, seq)`). A row holds the deployment, the time, the run and the state at that moment, a `code` and a
 `detail` of 500 characters at most. The service writes `detail` through one class that keeps only a reason word, an id, a flag name or, for
-`extended`, the new time limit in compact UTC (`20261220T150000Z`), and stores anything else as `invalid`; the one free text is the engine's own exception line, or else the last lines, of the log of an engine that failed before it served, with control characters and
+`extended`, the new time limit in compact UTC (`20261220T150000Z`), and stores anything else as `invalid`; the one free text is the engine's own exception, for a pydantic error its line and the two after it, or else the last lines, of the log of an engine that failed before it served, with control characters and
 keys removed. The table and every new column carry a `COMMENT` that says what it is for, and the tables say that they hold no personal data.
 
 `V2026.12.09.001__machine_hours.sql` adds four columns to `loaded_model`, the machine time of a run. `price_per_hour_micro_brl` is the run's price, copied from the machine when the line opens. `slice_ms` is the length of one debit, from 10,000 to 3,600,000, copied from the setting at the same moment so that a changed setting never moves a slice already posted. `billed_until` is how far the ledger has been debited (`connected_at` at the start). `billed_micro_brl` is the sum debited so far, `NOT NULL DEFAULT 0` so that a sum over lines needs no `COALESCE`. Three of them carry a named check of their own (`loaded_model_price_not_negative`, `loaded_model_slice_in_range`, `loaded_model_billed_not_negative`; `billed_until` has none of its own), and two checks span columns: `loaded_model_meter_is_whole` (price, slice and `billed_until` are all null or all set; null means the line is not metered, which is the case for the operator's own lines and for lines older than the migration) and `loaded_model_billed_inside_the_line` (`billed_until` lies from `connected_at` to `stopped_at`, so that a close below a debit that was posted is refused by the table as well). That is five checks in all. There is no index: the table holds one row for each run. [Money](money.md) says what the meter does with these columns.
@@ -251,7 +251,9 @@ exists (`billed_at` marks the settled ones; the partial index `unpriced_charge_o
 ## batch_line uses the row lock itself as the lease
 
 ```sql
-WHERE l.status = 'pending' AND b.status = 'in_progress' AND b.expires_at > now()
+WHERE l.status = 'pending' AND b.status = 'in_progress' AND b.expires_at > now() AND b.model <> ALL (?)
+    AND NOT EXISTS (SELECT 1 FROM batch_hold h
+        WHERE h.model = b.model AND h.until > now() AND b.created_at > h.created_after)
 ORDER BY b.created_at, l.batch_id, l.line
 LIMIT 1 FOR UPDATE OF l SKIP LOCKED
 ```
@@ -261,6 +263,9 @@ row lock is the lease. There is no `claimed_at`, no `worker_id`, no heartbeat an
 them are needed: a `SIGKILL` mid-call closes the connection, PostgreSQL rolls the transaction back, the row is
 `pending` again, and the next `SKIP LOCKED` pass finds it. A lock cannot go stale, and a lease with a timeout
 can.
+
+The two other conditions concern a [change of model](../services/batch.md#batches-wait-while-a-model-is-changed):
+the first leaves out the models this instance was told are being changed, the second the batches under a hold.
 
 Two consequences are visible elsewhere. The partial index `batch_line_pending ON batch_line (batch_id, line)
 WHERE status = 'pending'` keeps the claim cheap as a batch drains, and batch-service sets

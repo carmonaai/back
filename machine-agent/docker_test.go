@@ -40,7 +40,8 @@ type daemonCtr struct {
 	env      []string
 	state    string
 	exit     int
-	logs     []byte // the log, already framed
+	logs     []byte           // the log, already framed
+	mounts   []map[string]any // as the inspect says them: the volume's Name and where it is mounted
 }
 
 type fakeDaemon struct {
@@ -63,6 +64,10 @@ type fakeDaemon struct {
 	execRunning         bool          // the exec json says Running
 	startStatus         int           // when set, the start call answers with this status
 	hangStart           bool          // the start call never answers
+
+	first []func(http.ResponseWriter) // what the first pulls answer, one each; a later one gets pull or feed
+
+	volumeStatus int // when set, the removal of a volume answers with this status
 }
 
 // frame is one frame of a container log: stream 1 is stdout, 2 is stderr, then the 8-byte header of the Docker API.
@@ -131,6 +136,12 @@ func (d *fakeDaemon) serve(w http.ResponseWriter, r *http.Request) {
 		d.create(w, r, q.Get("name"))
 	case r.Method == "GET" && path == "containers/json":
 		d.list(w, q)
+	case r.Method == "DELETE" && strings.HasPrefix(path, "volumes/"):
+		if d.volumeStatus != 0 {
+			say(w, d.volumeStatus, daemonText)
+			return
+		}
+		w.WriteHeader(204)
 	case strings.HasPrefix(path, "exec/"):
 		d.exec(w, r, strings.TrimPrefix(path, "exec/"))
 	case strings.HasPrefix(path, "containers/"):
@@ -143,6 +154,12 @@ func (d *fakeDaemon) serve(w http.ResponseWriter, r *http.Request) {
 
 // pullAnswer is the 200 stream of a pull; a pull that fails says so inside it. d.mu is held, and released while the test feeds the stream.
 func (d *fakeDaemon) pullAnswer(w http.ResponseWriter, r *http.Request) {
+	if len(d.first) > 0 {
+		next := d.first[0]
+		d.first = d.first[1:]
+		next(w)
+		return
+	}
 	w.WriteHeader(200)
 	feed := d.feed
 	if feed == nil {
@@ -185,6 +202,10 @@ func (d *fakeDaemon) create(w http.ResponseWriter, r *http.Request, name string)
 	for _, e := range body["Env"].([]any) {
 		c.env = append(c.env, e.(string))
 	}
+	for _, m := range body["HostConfig"].(map[string]any)["Mounts"].([]any) {
+		m := m.(map[string]any)
+		c.mounts = append(c.mounts, map[string]any{"Type": m["Type"], "Name": m["Source"], "Destination": m["Target"]})
+	}
 	d.ctrs[name], d.created = c, body
 	w.WriteHeader(201)
 	json.NewEncoder(w).Encode(map[string]any{"Id": c.id, "Warnings": []string{}})
@@ -223,7 +244,7 @@ func (d *fakeDaemon) container(w http.ResponseWriter, r *http.Request, name, ver
 	case r.Method == "GET" && verb == "json":
 		json.NewEncoder(w).Encode(map[string]any{"Id": c.id, "Name": "/" + c.name,
 			"State":  map[string]any{"Status": c.state, "ExitCode": c.exit},
-			"Config": map[string]any{"Labels": c.labels, "Env": c.env}})
+			"Config": map[string]any{"Labels": c.labels, "Env": c.env}, "Mounts": c.mounts})
 	case r.Method == "GET" && verb == "logs":
 		w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")
 		w.WriteHeader(200)
@@ -454,6 +475,34 @@ func TestCreateBodyHasGpuAndShmAndStopTimeoutAndLabels(t *testing.T) {
 	sameJSON(t, "Cmd", body["Cmd"], string(args))
 }
 
+// The cache in RAM of --kv-offloading-size is a file in /dev/shm: the create call asks for that much more, and no other setting moves.
+func TestShmGrowsWithTheOffloadingSizeAndNoOtherSettingMoves(t *testing.T) {
+	create := func(extra ...string) (body map[string]any, shm any) {
+		d := newDaemon(t)
+		a := agentOver(d)
+		a.machine = readMachine(func() (uint64, error) { return 2 << 40, nil })
+		if code, out := putEngine(a, "e1", goodWith(extra...)); code != 202 {
+			t.Fatalf("PUT: got %d %s, want 202", code, out)
+		}
+		waitPhase(t, a, "e1", "RUNNING")
+		body = d.createdBody()
+		hc := body["HostConfig"].(map[string]any)
+		shm = hc["ShmSize"]
+		delete(hc, "ShmSize")
+		delete(body, "Cmd") // the arguments and their hash differ by the flag itself
+		delete(body, "Labels")
+		return body, shm
+	}
+	plain, shm := create()
+	sameJSON(t, "ShmSize without the flag", shm, `2147483648`)
+	want, _ := json.Marshal(plain)
+	for gib, bytes := range map[string]string{"1": "3221225472", "24": "27917287424"} {
+		body, shm := create("--kv-offloading-size", gib)
+		sameJSON(t, "ShmSize with "+gib+" GiB", shm, bytes)
+		sameJSON(t, "the rest with "+gib+" GiB", body, string(want))
+	}
+}
+
 func TestKeyIsInTheEnvOfTheCreateCallAndInNoArgument(t *testing.T) {
 	d := newDaemon(t)
 	runEngine(t, d)
@@ -466,6 +515,130 @@ func TestKeyIsInTheEnvOfTheCreateCallAndInNoArgument(t *testing.T) {
 	for _, c := range d.seen("") {
 		if strings.Contains(c, testKey) {
 			t.Errorf("the key is in a request line: %q", c)
+		}
+	}
+}
+
+// ---- the volume of what vLLM compiles ----
+
+const compiledGone = "DELETE /volumes/carmona-hf-cache-vllm"
+
+// runKind asks the agent for the engine e1 of one image and waits until it runs.
+func runKind(t *testing.T, a *Agent, image string, args []string, env map[string]string) {
+	t.Helper()
+	b, _ := json.Marshal(request{Image: image, Args: args, Env: env})
+	if code, body := callAgent(a, "PUT", "/v1/engine/e1", string(b), agentKey); code != 202 {
+		t.Fatalf("PUT: got %d %s, want 202", code, body)
+	}
+	waitPhase(t, a, "e1", "RUNNING")
+}
+
+// endAndStartAgain sets the state the engine's container is in, stops the engine by the agent and starts it once more.
+func endAndStartAgain(t *testing.T, a *Agent, d *fakeDaemon, state string, exit int, image string, args []string) {
+	t.Helper()
+	d.with(func() { d.ctrs[engineName].state, d.ctrs[engineName].exit = state, exit })
+	if code, body := callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey); code != 202 {
+		t.Fatalf("DELETE: got %d %s, want 202", code, body)
+	}
+	waitGone(t, a, "e1")
+	runKind(t, a, image, args, map[string]string{keyEnv: testKey})
+}
+
+// vLLM keeps what it compiles at its start in a second volume, named after the model cache's; the other kinds get the model cache only. Nothing about
+// it is in the environment: that is what it was.
+func TestOnlyAVllmEngineMountsTheCompiledVolume(t *testing.T) {
+	const model = `{"Type":"volume","Source":"my-cache","Target":"/root/.cache/huggingface"}`
+	const compiled = `{"Type":"volume","Source":"my-cache-vllm","Target":"/root/.cache/vllm"}`
+	for _, c := range []struct {
+		kind, image, mounts, keyName string
+		args                         []string
+		env                          map[string]string
+	}{
+		{"vllm", testImage, "[" + model + "," + compiled + "]", keyEnv, goodArgs(), map[string]string{keyEnv: testKey}},
+		{"basalt", testBasalt, "[" + model + "]", keyEnv, basaltGood(), map[string]string{keyEnv: testKey}},
+		{"llamacpp", testLlama, "[" + model + "]", llamaKey, llamaGood(), llamaEnv()},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			d := newDaemon(t)
+			a := newAgent(agentKey, threeEntries, newDocker(d.socket, "192.0.2.10", "my-cache"), log.New(io.Discard, "", 0))
+			runKind(t, a, c.image, c.args, c.env)
+			body := d.createdBody()
+			sameJSON(t, "Mounts", body["HostConfig"].(map[string]any)["Mounts"], c.mounts)
+			sameJSON(t, "Env", body["Env"], `["`+c.keyName+`=`+testKey+`"]`)
+		})
+	}
+}
+
+// vLLM reads some of the files it keeps without a try, so one that a kill cut short would stop every later start: the volume of an engine that ended
+// by itself with an error goes with it, before the next create, and a removal that fails is one line of the log and nothing more.
+func TestAnEngineThatEndedWithAnErrorLosesItsCompiledVolume(t *testing.T) {
+	for name, c := range map[string]struct{ status, lines int }{
+		"removed": {0, 0}, "not there": {404, 0}, "in use": {409, 1}, "the daemon fails": {500, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDaemon(t)
+			d.with(func() { d.volumeStatus = c.status })
+			var out syncBuf
+			a := newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(&out, "", 0))
+			runKind(t, a, testImage, goodArgs(), map[string]string{keyEnv: testKey})
+			endAndStartAgain(t, a, d, "exited", 1, testImage, goodArgs())
+			create := "POST /containers/create?name=" + engineName
+			sameLines(t, "calls", d.seen("POST /containers/create", "DELETE "),
+				[]string{create, "DELETE /containers/" + engineName + "?force=1", compiledGone, create})
+			if got := out.String(); strings.Count(got, "\n") != c.lines || strings.Count(got, "compiled cache") != c.lines {
+				t.Errorf("the log: %q, want %d line about the compiled cache", got, c.lines)
+			}
+		})
+	}
+}
+
+// Every other end keeps the volume: the next start is what it is kept for.
+func TestEveryOtherEndKeepsTheCompiledVolume(t *testing.T) {
+	for name, c := range map[string]struct {
+		image, state string
+		exit         int
+		args         []string
+	}{
+		"stopped on request":              {testImage, "running", 0, goodArgs()},
+		"ended with the exit code 0":      {testImage, "exited", 0, goodArgs()},
+		"a start that Docker refused":     {testImage, "created", 128, goodArgs()},
+		"basalt that ended with an error": {testBasalt, "exited", 1, basaltGood()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDaemon(t)
+			a := newAgent(agentKey, threeEntries, daemonClient(d), log.New(io.Discard, "", 0))
+			runKind(t, a, c.image, c.args, map[string]string{keyEnv: testKey})
+			endAndStartAgain(t, a, d, c.state, c.exit, c.image, c.args)
+			if got := d.seen("DELETE /volumes/"); len(got) != 0 {
+				t.Errorf("a volume was removed: %q", got)
+			}
+		})
+	}
+}
+
+// Only the agent names the volume and where it is mounted: a member, a variable or a flag of a request that would is refused, and Docker is not asked.
+func TestNoRequestCanSetTheCompiledVolumeOrItsPath(t *testing.T) {
+	body := func(args []string, env map[string]string, more string) string {
+		b, _ := json.Marshal(request{Image: testImage, Args: args, Env: env})
+		return strings.TrimSuffix(string(b), "}") + more + "}"
+	}
+	key := map[string]string{keyEnv: testKey}
+	for name, c := range map[string]struct {
+		body, want string
+		code       int
+	}{
+		"a volume": {body(goodArgs(), key, `,"volume":"other"`), `{"code":"invalid_request"}`, 400},
+		"mounts":   {body(goodArgs(), key, `,"mounts":[{"Source":"/","Target":"/root/.cache/vllm"}]`), `{"code":"invalid_request"}`, 400},
+		"the variable of the folder": {body(goodArgs(), map[string]string{keyEnv: testKey, "VLLM_CACHE_ROOT": "/tmp/x"}, ""),
+			`{"code":"argument_not_allowed","flag":"VLLM_CACHE_ROOT"}`, 422},
+		"the setting of the folder": {body(goodWith("--compilation-config", `{"cache_dir":"/tmp/x"}`), key, ""),
+			`{"code":"argument_not_allowed","flag":"--compilation-config"}`, 422},
+	} {
+		d := newDaemon(t)
+		code, got := callAgent(agentOver(d), "PUT", "/v1/engine/e1", c.body, agentKey)
+		wantCall(t, name, code, got, c.code, c.want)
+		if calls := d.seen(""); len(calls) != 0 {
+			t.Errorf("%s: Docker was asked: %q", name, calls)
 		}
 	}
 }
@@ -794,7 +967,7 @@ func TestExecBodiesAreFixedAndTheCallsAreThree(t *testing.T) {
 	sameLines(t, "lines", lines, []string{strings.TrimSuffix(gpuLine, "\n")})
 	sameLines(t, "calls", d.seen(""), []string{"POST /containers/" + engineName + "/exec", "POST /exec/exec-1/start", "GET /exec/exec-1/json"})
 	sameJSON(t, "create body", d.execBody, `{"AttachStdout":true,"AttachStderr":false,"Tty":false,"Cmd":["nvidia-smi",
-		"--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw","--format=csv,noheader,nounits"]}`)
+		"--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,driver_version,power.limit,power.max_limit,pcie.link.gen.max,pcie.link.width.current","--format=csv,noheader,nounits"]}`)
 	sameJSON(t, "start body", d.startBody, `{"Detach":false,"Tty":false}`)
 }
 
@@ -914,11 +1087,12 @@ func TestExecOverNoSocketIsADialFailure(t *testing.T) {
 func TestTheGpuReadOverTheRealClient(t *testing.T) {
 	d := newDaemon(t)
 	a := runEngine(t, d)
-	d.with(func() { d.execOut = bytes.Join([][]byte{frame(1, "0, 5123, 8192, 37, 61, 142.31\n"), frame(1, "1, [N/A], 8192, 0, 40, 25.5\n")}, nil) })
+	d.with(func() { d.execOut = bytes.Join([][]byte{frame(1, "0, 5123, 8192, 37, 61, 142.31, 580.65.06, 300.00, 350.00, 4, 16\n"), frame(1, "1, [N/A], 8192, 0, 40, 25.5"+notAsked+"\n")}, nil) })
 	code, body := callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey)
 	wantCall(t, "two cards", code, body, 200, `{"gpus":[`+
-		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31},`+
-		`{"index":1,"memoryUsedMib":null,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":40,"powerWatts":25.5}]}`)
+		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31,`+
+		`"driver":"580.65.06","powerLimitWatts":300,"powerMaxWatts":350,"pcieGen":4,"pcieWidth":16},`+
+		`{"index":1,"memoryUsedMib":null,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":40,"powerWatts":25.5`+nulls+`}]}`)
 	d.with(func() { d.execRunning = true })
 	code, body = callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey)
 	wantCall(t, "an exec that does not end", code, body, 503, noReading)
@@ -1094,6 +1268,29 @@ func TestFailedPullAtStartIsOneLineAndTheEngineStartPullsAgain(t *testing.T) {
 	}
 }
 
+// A pull at start that has failed after its tries does not fail the engine start that waited for it: that start pulls by itself, with tries of its own.
+func TestTheStartThatWaitedForAFailedPullAtStartHasItsOwnTries(t *testing.T) {
+	d := newDaemon(t)
+	b := broke(resetCause)
+	d.with(func() { d.first = []func(http.ResponseWriter){b, b, b, b, b, b} }) // five tries at start, then the first of the engine's own
+	a := agentOver(d)
+	release := make(chan struct{})
+	a.pullBackoff = func(int) time.Duration {
+		<-release
+		return 0
+	}
+	ended := atStart(a)
+	eventually(t, "the broken try", func() bool { return len(d.seen("POST /images/create")) == 1 })
+	putEngine(a, "e1", goodArgs())
+	time.Sleep(anyWait) // the engine start now waits for the pull at start
+	close(release)
+	awaitEnd(t, ended)
+	waitPhase(t, a, "e1", "RUNNING")
+	if n := len(d.seen("POST /images/create")); n != 7 {
+		t.Errorf("%d pulls, want five at start and two of the engine's own", n)
+	}
+}
+
 func TestDeleteOfAnEngineThatWaitsLeavesThePullAtStartRunning(t *testing.T) {
 	d, feed := fedDaemon(t)
 	a := agentOver(d)
@@ -1170,6 +1367,68 @@ func TestEngineAnswerSaysHowFarItsPullIs(t *testing.T) {
 	}
 }
 
+// broke is a pull's answer whose stream ends in this error.
+func broke(text string) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		fmt.Fprintf(w, `{"status":"Pulling from vllm/vllm-openai"}`+"\n"+`{"errorDetail":{"message":%q},"error":%q}`+"\n", text, text)
+	}
+}
+
+func TestABrokenPullIsTriedAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		first func(http.ResponseWriter)
+		said  string // by the log line of the broken try
+	}{
+		"a reset connection":            {broke(resetCause), resetPull},
+		"a stream cut inside a message": {func(w http.ResponseWriter) { io.WriteString(w, `{"status":"Downloading","progr`) }, "unexpected EOF"},
+		"a 500 of Docker":               {func(w http.ResponseWriter) { say(w, 500, "an internal error") }, "docker: 500 an internal error"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDaemon(t)
+			d.with(func() { d.first = []func(http.ResponseWriter){c.first} })
+			logs := &syncBuf{}
+			a := newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(logs, "", 0))
+			a.pullBackoff = noBackoff
+			putEngine(a, "e1", goodArgs())
+			waitPhase(t, a, "e1", "RUNNING")
+			if n := len(d.seen("POST /images/create")); n != 2 {
+				t.Errorf("%d pulls, want the broken one and one more", n)
+			}
+			if got, want := logs.String(), "pull: try 1 of 5 broke, again in 0 s: "+c.said+"\n"; got != want {
+				t.Errorf("log:\n got  %q\n want %q", got, want)
+			}
+		})
+	}
+}
+
+// The engine start that waits for the pull at start goes on waiting while that pull waits for its next try.
+func TestTheWaitAfterABrokenPullKeepsTheOnePull(t *testing.T) {
+	d := newDaemon(t)
+	d.with(func() { d.first = []func(http.ResponseWriter){broke(resetCause)} })
+	a := agentOver(d)
+	release := make(chan struct{})
+	a.pullBackoff = func(int) time.Duration {
+		<-release
+		return 0
+	}
+	ended := atStart(a)
+	eventually(t, "the broken try", func() bool { return len(d.seen("POST /images/create")) == 1 })
+	putEngine(a, "e1", goodArgs())
+	eventually(t, "a second of waiting in the answer", func() bool {
+		body := getE1(a)
+		return strings.Contains(body, `"phase":"PULLING"`) && strings.Contains(body, `"idleSeconds":1}`)
+	})
+	if n := len(d.seen("POST /images/create")); n != 1 {
+		t.Errorf("%d pulls during the wait, want the broken one only", n)
+	}
+	close(release)
+	waitPhase(t, a, "e1", "RUNNING")
+	awaitEnd(t, ended)
+	if n := len(d.seen("POST /images/create")); n != 2 {
+		t.Errorf("%d pulls, want 2", n)
+	}
+}
+
 func TestPullAtStartNeedsExactlyOneImage(t *testing.T) {
 	c, err := loadConfig(cfgEnv(t, map[string]string{"AGENT_PULL_AT_START": "1"}))
 	if err != nil || !c.pullAtStart {
@@ -1235,7 +1494,9 @@ func TestAStartThatDockerRefusesSaysWhyInTheLog(t *testing.T) {
 			}
 		})
 		logs := &syncBuf{}
-		code, lines := failedEngine(t, newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(logs, "", 0)))
+		a := newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(logs, "", 0))
+		a.pullBackoff = noBackoff
+		code, lines := failedEngine(t, a)
 		if code != c.code {
 			t.Errorf("%s: error %q, want %q", name, code, c.code)
 		}

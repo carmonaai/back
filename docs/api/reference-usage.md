@@ -186,7 +186,7 @@ The checks run in this order, and a refusal leaves nothing behind: role, organiz
 
 The steps of a deployment, oldest first. `after` is the last `seq` the client has (default 0, below 0 is a 400); `size` is the most to return (default 50, a larger one is taken as 100, below 1 is a 400).
 
-200: an array of `seq`, `happenedAt`, `run` (1 for the launch, plus one for each resume), `state`, `code` and `detail`. `code` is one of the [event codes](../services/deployment.md#events). `detail` is null, an id, a reason word, a flag name, `settings_changed` (a `resumed` that changed the context, the slots or the queue) or, for `extended`, the new time limit in UTC, as `20261220T150000Z`. `release_pending` of a rented machine has the detail `removal_unconfirmed`: the provider has not proved the machine gone, so it may still bill it. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception line from its log when there is one, otherwise the last lines of the log, 500 characters at most, with the key masked. For an engine that could not be pulled or started, those lines are what Docker answered, or the agent's own error text when Docker gave no answer (a timeout, a dead socket), the cause last. 404 `deployment_not_found` for an unknown name.
+200: an array of `seq`, `happenedAt`, `run` (1 for the launch, plus one for each resume), `state`, `code` and `detail`. `code` is one of the [event codes](../services/deployment.md#events). `detail` is null, an id, a reason word, a flag name, `settings_changed` (a `resumed` that changed the context, the slots or the queue) or, for `extended`, the new time limit in UTC, as `20261220T150000Z`. `release_pending` of a rented machine has the detail `removal_unconfirmed`: the provider has not proved the machine gone, so it may still bill it. The one free text is `engine_log`, for an engine that failed before it served: the engine's own exception from its log (for a pydantic error its line and the two after it), or else the last lines of the log, 500 characters at most, with the key masked. For an engine that could not be pulled or started, those lines are what Docker answered, or the agent's own error text when Docker gave no answer (a timeout, a dead socket), the cause last. 404 `deployment_not_found` for an unknown name.
 
 ### GET /organizations/{org}/deployments/{name}/gpu
 
@@ -216,6 +216,53 @@ curl -s "$G/organizations/$ORG/deployments/$DEP/fit?contextTokens=8192&slots=4" 
 | 409 | `deployment_ended` | the deployment is `ended` |
 | 422 | `offer_unknown` | the machine of your own left the configuration, or a rented deployment has no machine to judge on |
 | 503 | | Hugging Face gave no usable answer, or no place for the read came free: no body |
+
+A call with no `id-account` is a 401 with no body, and a caller who is not a member gets the 404 of the organization first.
+
+### GET /organizations/{org}/deployments/{name}/swap-check
+
+Whether another model could take the place of the one a deployment serves, on the machine it has. Any member reads it, with no body. It only answers: nothing is written, the machine is asked for its status and nothing else, and no call changes the model of a deployment yet. The query takes `model`, the Hugging Face repository, and optionally `revision` and `file` as a [launch](#post-organizationsorgdeploymentslaunch) takes them.
+
+```bash
+curl -s "$G/organizations/$ORG/deployments/$DEP/swap-check?model=Qwen/Qwen3-8B" -H "Authorization: Bearer $TOKEN"
+```
+
+200, also for a model that cannot. A number nobody knows, or that a check ended before it reached, is `null`.
+
+| Member | What it says |
+|---|---|
+| `verdict` | `fits`, `does_not_fit`, or `cannot_tell` when the model's numbers could not be had |
+| `reason` | `null` on `fits`, else one word, below |
+| `model`, `revision`, `file` | what was asked, resolved: the commit, and for a GGUF repository the file judged (the one asked, else the one a launch would pick) |
+| `files` | the files of a GGUF repository, as in the catalog's [fit](../services/catalog.md#does-a-model-fit) |
+| `now`, `then` | `contextTokens`, `slots` and `engine` of what runs and of what would run. The new numbers are all the platform's choice, also for a deployment of a preset |
+| `bytesToDownload` | the weights still to fetch: what the machine's cache already holds of the asked repository is taken off, when that is not the repository that runs now |
+| `diskFreeBytes` | the free bytes of the model cache, as the machine's agent says them |
+| `downloadSeconds` | the weights, and 40 GiB of engine image when the engine changes, at the speed last measured on this rented machine; `null` with no measurement |
+| `switchSeconds` | an estimate of the time with no answers: `basalt` 20, `vllm` 170, `llamacpp` 60 |
+| `minutesLeft` | the whole minutes a rented run has left; `null` on a machine of your own |
+
+The reasons, in the order they are tried. The first that holds is the answer:
+
+| Reason | When |
+|---|---|
+| `swap_running` | a change of model of this deployment is open |
+| `not_serving` | the deployment is not `serving` |
+| `rental_token_refused` | a gated model on a rented machine, to which no token is sent |
+| a word of the catalog's [fit](../services/catalog.md#does-a-model-fit), such as `model_does_not_fit`, `needs_access` or `model_access_denied` | the model cannot run on this machine, or its numbers could not be had. A gated model is read with the token the deployment holds, on a machine of your own only |
+| `same_model` | the repository, the commit and, for GGUF, the file are what runs now |
+| `machine_too_old` | the machine's agent is older than version `3`, or it lists no image of the engine the model needs |
+| `disk_too_small` | the free bytes, with those of the cached models not in use and not the new one, are under the download, the image and 5 GiB. An agent that says no free bytes checks the room itself |
+| `too_little_time` | rented only: download and switch, in whole minutes rounded up, and 10 minutes more, are not under `minutesLeft` |
+| `model_gated` | a gated model on a machine of your own and the deployment holds no token that opens |
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_request` | `model`, `revision` or `file` missing or malformed, a `file` the GGUF repository does not have, or a deployment the operator made |
+| 404 | `deployment_not_found` | the organization has no deployment of this name |
+| 409 | `deployment_ended` | the deployment is `ended` |
+| 422 | `offer_unknown` | the machine of your own left the configuration, or a rented deployment has no machine to judge on |
+| 503 | `model_facts_unavailable`, or no body | Hugging Face or the machine gave nothing usable |
 
 A call with no `id-account` is a 401 with no body, and a caller who is not a member gets the 404 of the organization first.
 

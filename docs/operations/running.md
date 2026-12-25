@@ -14,7 +14,7 @@ file that exists and makes each on its own, so an older stack gets only the miss
 
 | File | Holds | Mounted in |
 |---|---|---|
-| `internal_token` | one line `X-Internal-Token: <64 hex>`, the shared secret of the internal endpoints, so that `curl -H @/run/secrets/internal_token` sends it without the value on a command line | account, auth, organization, billing, model, deployment, inference and tools |
+| `internal_token` | one line `X-Internal-Token: <64 hex>`, the shared secret of the internal endpoints, so that `curl -H @/run/secrets/internal_token` sends it without the value on a command line | account, auth, organization, billing, model, deployment, inference, batch and tools |
 | `model_key` | one line of 64 hex characters, the data key that seals the engine keys of registered models (AES-256-GCM) | model only |
 | `engine_key_seed` | one line of 64 hex characters, the seed the key of each launched engine comes from | deployment only, by the overlay |
 | `agent_key` | one line of 64 hex characters, the machine agent's bearer key, copied to the machine | deployment only, by the overlay |

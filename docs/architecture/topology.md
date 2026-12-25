@@ -143,7 +143,7 @@ appears to pass behind a service rather than through it. The edge to deployment-
 | `model-service` | `models` | `model`, `model_clock` | none: five internal calls, no gateway route |
 | `usage-service` | `usage` | `usage_event` and `refused_request` (daily partitions, 90 days), `usage_window`, `usage_seal` | `/usage/organizations/{id}/summary`, and `/usage/organizations/{organization}/deployments/{name}/requests` and `/window`, and `/usage/organizations/{organization}/deployment-requests` |
 | `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` | `/billing/organizations/{id}/balance`, `/billing/organizations/{id}/ledger` |
-| `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line` | `/v1/files/**`, `/v1/batches/**` |
+| `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line`, `batch_hold` | `/v1/files/**`, `/v1/batches/**`; one internal route that has no gateway route |
 | `inference-service` | — | nothing durable; usage goes to a Valkey stream | `/v1/chat/completions`, `/v1/models`, `/v1/models/**`; with the registry on, one internal route that has no gateway route |
 | `mcp-service` | — | nothing | `/mcp` |
 
@@ -214,7 +214,7 @@ containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/
 | `batch-service` | `inference-service` | HTTP | runs each batch line through `/v1/chat/completions` |
 | `model-service` | `organization-service` | Feign `OrganizationController` | `tenant(id)`, to retire the models of a closed organization |
 | `inference-service` | `model-service` | WebClient | `GET /models/active` on a timer, with the shared secret; no request makes the call, but a chat for a model name not yet read brings the next one forward |
-| `deployment-service` | Hugging Face, the machine agent, an engine | HTTP (JDK client) | a model's facts at launch; renting, starting and stopping the engine; its health and the checks before it goes live |
+| `deployment-service` | Hugging Face, the machine agent, an engine, the GPU rental provider, the public price lists and the central bank's rate | HTTP (JDK client) | a model's facts, for a launch and the catalog; what a machine holds, its downloads and starting and stopping the engine; the engine's health and the checks before it goes live; renting and ending a rented machine; the market's prices |
 | `inference-service` | engine | WebClient | every customer request to an engine |
 
 Five pairs are mutual: account ↔ auth, usage ↔ billing, and organization ↔ each of account, auth and billing.

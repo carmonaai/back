@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rental-ssh-test.sh: the ssh server of the rental image. It builds the image, puts stand-ins for dockerd, docker and the agent over it and runs the real
+# rental-ssh-test.sh: the ssh server and process 1 of the rental image. It builds the image, puts stand-ins for dockerd, docker and the agent over it and runs the real
 # rental-start.sh in two containers with no --privileged and no network. It needs Docker and removes what it made, also on failure.
 #   bash machine-agent/rental-ssh-test.sh
 set -euo pipefail
@@ -14,6 +14,7 @@ fail() { echo "FAIL: $1"; exit 1; }
 
 docker build -t "$img" -f Dockerfile.rental .
 # sshd is wrapped, under its own name, to record the environment it is given: it writes its process title over its own /proc environ, so that says nothing.
+# The stand-in agent (sleep) ends on SIGTERM, as the agent does.
 docker build -t "$stand" - <<'EOF'
 FROM ms42b:check
 RUN printf '#!/bin/sh\nexec sleep 600\n' > /usr/bin/dockerd \
@@ -64,4 +65,17 @@ hostkeys() { docker exec "$1" sh -c 'cat /etc/ssh/ssh_host_*_key.pub' | awk '{pr
 ka=$(hostkeys "$a") kb=$(hostkeys "$b")
 [[ -n $ka && $ka != "$kb" ]] || fail "the two containers have the same host keys"
 
-echo "  SUCCESS: the rental image takes root by public key only, gives the agent key to no session and not to sshd, forwards nothing, and makes its host keys at start"
+# process 1 is an init and not the agent: a process that lost its parent is taken away when it ends and does not stay as a zombie
+[[ $(docker exec "$a" cat /proc/1/comm) == docker-init ]] || fail "process 1 is not docker-init"
+orphan=$(docker exec "$a" sh -c 'sleep 1 >/dev/null 2>&1 & echo $!')
+for _ in $(seq 10); do docker exec "$a" test -e "/proc/$orphan" || break; sleep 1; done
+docker exec "$a" test ! -e "/proc/$orphan" || fail "an ended process that lost its parent stayed: $(docker exec "$a" cat "/proc/$orphan/stat")"
+
+# docker stop: SIGTERM reaches the agent, and its exit code is the container's (143: ended by SIGTERM; 137: killed after the 10 s of grace)
+t=$SECONDS
+docker stop "$b" >/dev/null
+(( SECONDS - t < 8 )) || fail "docker stop took $((SECONDS - t)) s: SIGTERM did not end the agent"
+code=$(docker inspect -f '{{.State.ExitCode}}' "$b")
+[[ $code == 143 ]] || fail "the container ended with $code, not with the agent's 143"
+
+echo "  SUCCESS: the rental image takes root by public key only, gives the agent key to no session and not to sshd, forwards nothing, makes its host keys at start, and its process 1 is an init that collects ended processes and hands SIGTERM to the agent"

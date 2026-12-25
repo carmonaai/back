@@ -208,7 +208,7 @@ network (finding every replica of the gateway and inference by DNS), plus the en
 
 ## 7 · Internal endpoints carry a shared secret (override 7)
 
-The calls that mint or move credit (the machine-hour debit among them), change a tier or a status, create verified accounts, end sessions, evict key caches or register a model
+The calls that mint or move credit (the machine-hour debit among them), change a tier or a status, create verified accounts, end sessions, evict key caches, register a model or hold batches
 are internal: no gateway route reaches them, and each is also marked `@InternalToken.Required`. It answers
 401, before the body is read, unless the request carries exactly one `X-Internal-Token` header equal to the secret in the file named
 by `carmona.internal.token-file` (`/run/secrets/internal_token`, one line `X-Internal-Token: <64 hex>`, read at start; the service
@@ -217,9 +217,10 @@ every inbound request; a Feign client adds it only toward a service that guards 
 gateway route", not a replacement for it. The compose network is one network, `internal`; a split into three is
 designed and not built.
 
-Seven services guard endpoints: account-service, auth-service, billing-service, organization-service, deployment-service (the
+Eight services guard endpoints: account-service, auth-service, billing-service, organization-service, deployment-service (the
 create, the engine connect or replace, the stop and the end; its two reads are open behind the gateway's membership check),
-since the model registry, model-service (all five of its calls: register, mark a change of model, retire, read one, and the list inference-service follows)
+since the model registry, model-service (all five of its calls: register, mark a change of model, retire, read one, and the list inference-service follows),
+batch-service (one call, [`PUT /internal/batch-holds`](../services/batch.md#batches-wait-while-a-model-is-changed))
 and inference-service (one read, [`GET /internal/in-flight`](../services/inference.md#the-routes), there only with the registry on; it is
 a route function, so it has no mark and compares the header itself). inference-service also holds the file as a client: it sends the header on its one internal call, the read
 of the registered models, and on no other client. Usage-service guards none. `docker/init-secrets.sh` creates the file once, and the `tools` container mounts it so that `curl -H
@@ -232,8 +233,8 @@ until it is marked and the test fails until somebody says which.
 - **The overrides exist because the reference is a teaching architecture.** Unsalted SHA-256, HS256 with a
   per-request `/auth/solve` and `/<service>/actuator` routed through the gateway are all fine in a classroom
   and all wrong in front of customers. Naming the replacement keeps a reviewer from "fixing" the code back.
-- **Timeouts are per dependency, not global.** Console routes hold 15 s (the catalog reads and the fit of a deployment
-  20 s, a launch and the verbs on a deployment 25 s, the deployment request log 30 s), batch 60 s, `/v1` chat 660 s
+- **Timeouts are per dependency, not global.** Console routes hold 15 s (the catalog reads, the fit of a deployment and the swap check
+  20 s, a launch and the verbs on a deployment 25 s, the deployment request log 30 s), batch and `/mcp` 60 s, `/v1` chat 660 s
   because it waits for a stream to *start*, and a Feign call to organization-service holds 3 s.
 - **A 4xx is not a failure, and a maximum size is a control.** A 404 from organization-service must not count
   toward opening a breaker, and an unbounded read of `/accounts` is a denial of service with extra steps.

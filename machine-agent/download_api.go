@@ -293,6 +293,29 @@ func sample(over <-chan struct{}, count func() int64, bps *atomic.Int64, tick ti
 	}
 }
 
+// dlTiming is the member timing of GET /v1/download/{id}: where the time of the files went (see progress). The image's pull is not in it.
+type dlTiming struct {
+	ElapsedMs int64   `json:"elapsedMs"`
+	NetworkMs int64   `json:"networkMs"`
+	WriteMs   int64   `json:"writeMs"`
+	HashMs    int64   `json:"hashMs"`
+	SyncMs    int64   `json:"syncMs"`
+	Protocol  *string `json:"protocol"`
+}
+
+// timingOf is nil while no byte of a file has been fetched, and so for a model that was all in the cache.
+func timingOf(p *progress) *dlTiming {
+	if p.fetched.Load() == 0 {
+		return nil
+	}
+	ms := func(v *atomic.Int64) int64 { return time.Duration(v.Load()).Milliseconds() }
+	t := &dlTiming{ElapsedMs: p.elapsed().Milliseconds(), NetworkMs: ms(&p.network), WriteMs: ms(&p.write), HashMs: ms(&p.hashing), SyncMs: ms(&p.syncing)}
+	if s := p.protocol(); s != "" {
+		t.Protocol = &s
+	}
+	return t
+}
+
 func (a *Agent) getDownload(w http.ResponseWriter, id string) {
 	a.mu.Lock()
 	d := a.dl
@@ -326,17 +349,18 @@ func (a *Agent) getDownload(w http.ResponseWriter, id string) {
 	}
 	a.mu.Unlock()
 	out := struct {
-		ID             string  `json:"id"`
-		Phase          string  `json:"phase"`
-		TotalBytes     int64   `json:"totalBytes"`
-		DoneBytes      int64   `json:"doneBytes"`
-		BytesPerSecond int64   `json:"bytesPerSecond"`
-		FilesDone      int32   `json:"filesDone"`
-		FilesTotal     int32   `json:"filesTotal"`
-		NeedBytes      int64   `json:"needBytes"`
-		FreeBytes      int64   `json:"freeBytes"`
-		Error          *string `json:"error"`
-	}{d.id, phase, total, done, bps, d.prog.filesDone.Load(), d.prog.filesTotal.Load(), need, free, nil}
+		ID             string    `json:"id"`
+		Phase          string    `json:"phase"`
+		TotalBytes     int64     `json:"totalBytes"`
+		DoneBytes      int64     `json:"doneBytes"`
+		BytesPerSecond int64     `json:"bytesPerSecond"`
+		FilesDone      int32     `json:"filesDone"`
+		FilesTotal     int32     `json:"filesTotal"`
+		NeedBytes      int64     `json:"needBytes"`
+		FreeBytes      int64     `json:"freeBytes"`
+		Error          *string   `json:"error"`
+		Timing         *dlTiming `json:"timing"`
+	}{d.id, phase, total, done, bps, d.prog.filesDone.Load(), d.prog.filesTotal.Load(), need, free, nil, timingOf(d.prog)}
 	if errCode != "" {
 		out.Error = &errCode
 	}

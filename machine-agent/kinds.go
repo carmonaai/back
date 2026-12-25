@@ -1,9 +1,13 @@
 package main
 
-// The engine kinds of the agent. AGENT_ALLOWED_IMAGES entries are "kind=ref@sha256:..." (bare = vllm); the kind of the image
+// The engine kinds of the agent. Entries of AGENT_ALLOWED_IMAGES and AGENT_MORE_IMAGES are "kind=ref@sha256:..." (bare = vllm); the kind of the image
 // picks the flag table and the command the container gets. The request never says which engine it is for.
 
-import "strings"
+import (
+	"maps"
+	"slices"
+	"strings"
+)
 
 // kindTable is what a kind allows: its flags, the ones every request must carry, and a rule between flags.
 type kindTable struct {
@@ -41,7 +45,7 @@ var basaltTable = kindTable{
 
 // llamacppTable: the arguments of the llama-server image. The first argument is the repository; the agent drops it, --revision and
 // --gguf-file and builds -m from them (engineCmd). The flags that keep the model on the GPU and the probe alive are required: a
-// misfit must fail at load, never spill to the CPU, and the probe reads /metrics. -fa, -ctk and -ctv are optional. No -hf, no
+// misfit must fail at load, never spill to the CPU, and the probe reads /metrics. -fa, -ctk, -ctv and -t (the CPU threads) are optional. No -hf, no
 // --model, no -m, no --timeout: the file is the one the download made. --kv-unified-per-slot is the context of one slot; -c is the whole pool.
 var llamacppTable = kindTable{
 	flags: map[string]rule{
@@ -62,6 +66,7 @@ var llamacppTable = kindTable{
 		"--jinja":               {},
 		"--metrics":             {},
 		"--no-webui":            {},
+		"-t":                    {between(1, 256)}, // b13326 has it (common/arg.cpp)
 	},
 	required: []string{"--revision", "--gguf-file", "--alias", "--host", "--port", "-np", "-c", "--kv-unified", "--kv-unified-per-slot", "-ngl", "--fit", "--jinja", "--metrics", "--no-webui"},
 	keyEnv:   "LLAMA_API_KEY",
@@ -73,7 +78,17 @@ func snapshotFile(repo, rev, file string) string {
 	return cacheTarget + "/hub/" + modelDir(repo) + "/snapshots/" + rev + "/" + file
 }
 
-// parseEntry splits an AGENT_ALLOWED_IMAGES entry: "basalt=ref" is basalt and ref, a bare ref is vllm. A kind that is not in
+// acceptedFlags is every flag of each kind's table, sorted: GET /v1/status answers it, so that a caller sends an optional flag only to an agent that
+// takes it. It is made from the tables, never listed a second time.
+func acceptedFlags() map[string][]string {
+	m := map[string][]string{}
+	for kind, t := range kinds {
+		m[kind] = slices.Sorted(maps.Keys(t.flags))
+	}
+	return m
+}
+
+// parseEntry splits an entry of the two image lists: "basalt=ref" is basalt and ref, a bare ref is vllm. A kind that is not in
 // kinds comes back as written, for the caller to refuse.
 func parseEntry(e string) (kind, ref string) {
 	if k, r, ok := strings.Cut(e, "="); ok && !strings.Contains(k, "@") {

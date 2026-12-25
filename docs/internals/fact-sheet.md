@@ -122,7 +122,7 @@ routed.
 | `InferenceApplication` | The three routes: `GET /v1/models`, `GET /v1/models/{*id}` (an id has a slash in it) and `POST /v1/chat/completions` (`InferenceApplication.java` 22-27). |
 | `ChatRequest` | The untrusted body is reduced to an **allowlist**: `messages`, `temperature`, `top_p`, `stop`, `presence_penalty`, `frequency_penalty`, `seed`, `tools`, `tool_choice`, `parallel_tool_calls`, and `response_format` `json_object` or `json_schema` on a model served by vLLM. `model`, `n=1`, `max_tokens` and `stream_options` are set by the service. `service_tier: "flex"` selects the half-price spare-capacity lane. |
 | `Admission` | Rate buckets in Valkey (one Lua script, `buckets.lua`, keys `rl:{orgId:modelId}:requests|input|output`), then in-flight caps as slot leases in Valkey (`Leases`, ADR 0001), so they hold across every inference-service replica; with Valkey down each replica admits against its share of the slots (`expected-replicas`, `application.yaml` 120). **The tier figure is a shed threshold, not a reservation:** the check compares the tier's ceiling against the *model's total* in-flight count, so `trial = C/2` means "a trial request is admitted only while the whole model is below C/2" (`Admission.java` 331). The per-organization `max-in-flight` (2/4/16) is checked *after* that; read [Admission](../requests/admission.md) for when it binds. A paying tier waits up to `admission-wait` (1.5 s) for a slot; trial, flex and batch lines are refused at once. Waiting requests are ordered by their organization's virtual token counter, kept in memory per replica. |
-| `Engine` | The engine client: its own connection pool (**64**), priority per tier and `cache_salt` = organization id (a vLLM engine only), and the time limits — first token 30 s, silence between tokens 30 s, whole non-streamed answer 600 s. One retry, and only before the first byte (`Engine.java` 28-29, 107). A connection failure becomes 503 `engine_unavailable` with `Retry-After: 5`. `ReplicaHealth` takes a replica nobody answers out of rotation after `dead-after` unanswered scrapes; the gate is `health.enabled`, which defaults to false (`HealthProperties.java` 18) and which `docker/compose.fleet.yaml` 65 turns on. |
+| `Engine` | The engine client: its own connection pool (**64**), priority per tier and `cache_salt` = organization id (a vLLM engine only), and the time limits — first token 30 s, silence between tokens 30 s, whole non-streamed answer 600 s. One retry, and only before the first byte (`Engine.java` 34-36, 152, 158). A connection failure becomes 503 `engine_unavailable` with `Retry-After: 5`. `ReplicaHealth` takes a replica nobody answers out of rotation after `dead-after` unanswered scrapes; the gate is `health.enabled`, which defaults to false (`HealthProperties.java` 18) and which `docker/compose.fleet.yaml` 65 turns on. |
 | `ChatHandler` | Relays the stream, and *how the request ends* (ok / error / cancelled) decides the usage event; the permit is held with `usingWhen` so it is released however the request ends. Settlement of the buckets happens **before** the usage event, deliberately. |
 | `Tracker` | Follows one request without keeping its text: first token, inter-token gaps, usage reported by the engine, and the outcome. Its `event_id` is a random **UUID v4, minted when the request ends** (not at admission); only a batch line's id is fixed in advance, which is what makes a re-run bill once. |
 | `UsageReporter` | Writes usage events to the Valkey stream `usage:events`; a relay delivers batches to usage-service each second and deletes them once stored. A killed instance loses nothing (append-only file; unconfirmed entries are claimed again after 60 s). |
@@ -171,19 +171,21 @@ takes the better of two random replicas that have room, by the used fraction of 
 - `Price` (record + `cost`) lives in the **library**, so both services use one arithmetic.
 
 ### batch-service — Files and Batch API
-`api/batch-service/src/main/java/ai/carmona/batch/` (schema `batch`, 3 migrations)
+`api/batch-service/src/main/java/ai/carmona/batch/` (schema `batch`, 4 migrations)
 
 - `BatchResource`: `/v1/files`, `/v1/files/{id}/content`, `/v1/batches`, `/v1/batches/{id}`,
-  `/v1/batches/{id}/cancel`.
+  `/v1/batches/{id}/cancel`, and the internal `PUT /internal/batch-holds` (no gateway route).
 - Upload stores the content in S3-compatible object storage (MinIO in compose; `storage.*` in
-  `application.yaml` 46-55), deletes it **7 days** after it was written (`file-retention: 7d`, line 56; the
-  `expire-cron` sweep, line 45), never logs it, and is capped by the gateway's **4 MB** `/v1` body limit
+  `application.yaml` 50-59), deletes it **7 days** after it was written (`file-retention: 7d`, line 60; the
+  `expire-cron` sweep, line 49), never logs it, and is capped by the gateway's **4 MB** `/v1` body limit
   (OpenAI allows 200 MB — a known gap). In production the gateway hides the whole API behind a 404
   (`batch-enabled: false`, ADR 0009).
 - `BatchService` validates the whole file at creation: unique `custom_id`s, POST to `/v1/chat/completions`, one
   model, at most 50,000 lines, a 24 h window.
 - `BatchWorker`: two workers claim a line with `FOR UPDATE SKIP LOCKED` and **hold the row lock for the whole
   call** — the lock is the lease, so a crash just makes the line claimable again.
+- A hold (`batch_hold`, ends 2 minutes after the last call) keeps a model's newer batches waiting while it is
+  changed; a `503 model_switching` leaves that model out of the claim until its `Retry-After`.
 - A line's usage event id is a name-based UUID of (batch, line) and its `started_at` is the batch's creation
   time, so it is **billed once** however often it runs.
 - `BatchFinisher` completes, cancels or expires batches and writes the output and error files.
