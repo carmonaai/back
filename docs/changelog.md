@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a rented machine's download speed is read past the engine image pull
+
+A rented machine pulls the engine image on the same link while the model downloads, so the average speed read far below the link, and a good machine could be [given back as too slow](operations/rented-machines.md#the-limits-of-a-run). That rule now starts at the eighth minute, not the third, and also needs the speed the agent reports to be below the floor. The [speed said on an offer](services/catalog.md#machines) is recorded for a finished download of 12 GiB or more only, and is the average, or the agent's last speed where that is higher, at most twice the average.
+
 ## 2026-12-25, the fit counts more for vLLM on one card
 
 On one card the [fit rule](services/catalog.md#does-a-model-fit) now counts 1.40 GiB plus 5 % of the weights for the engine's own part, since a large model was called fitting and then did not start. For a model whose weights fill most of the card, the automatic context there can be about half of what it was and the automatic slots can fall too, contexts well below the old limit are refused, and a model that barely fit may now be refused. Several cards and GGUF files are counted as before. What the figure rests on is in [known ceilings](reference/gaps-ceilings.md).
