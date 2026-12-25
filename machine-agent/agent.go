@@ -103,6 +103,10 @@ var flags = map[string]rule{
 	"--enable-auto-tool-choice":      {},
 	"--language-model-only":          {}, // a model that also reads images is served as a text chat: no image tower is built
 
+	// vLLM's switch back to sizing the KV cache from its estimate (vllm/engine/arg_utils.py of 0.35.0). 0.30.0 does not know it and does not start
+	// with it, so it comes from the request and the agent never adds it.
+	"--no-enable-extensible-kv-cache": {},
+
 	// The speed settings. Each name and value form is the same in vLLM 0.30.0 and 0.35.0 (vllm/engine/arg_utils.py).
 	"--max-num-batched-tokens": {between(2048, 65536)},
 	"--kv-offloading-size":     {between(1, 1024)}, // GiB of the conversation cache in RAM: see offloadGiB
