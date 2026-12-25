@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a failed engine start gives its cause in more log shapes
+
+The [event `engine_log`](services/deployment.md#events) now takes the engine's exception also from a line with the engine logger's `ERROR` prefix, and from a bare `ValueError: ...` line that is not the wrapper's own. Two failed starts of vLLM 0.35.0 had only these two shapes, so the event showed the last five lines, which end in `Engine core initialization failed`.
+
 ## 2026-12-25, ended processes no longer pile up on a rented machine
 
 In the `agent-rental` image the agent was process 1 of its container and did not collect ended processes that lost their parent, so they stayed as zombies, more with every model change. The entry script now runs the agent under [`docker-init`](operations/own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet), which collects them, and [the publishing workflow](operations/ci.md#the-agent-rental-image-workflow) tests the built image before it pushes it. It takes effect with the next published rental image.
