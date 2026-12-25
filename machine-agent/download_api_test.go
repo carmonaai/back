@@ -273,6 +273,7 @@ func TestDownloadBesideAnEngineThatIsNotRunningIs409Busy(t *testing.T) {
 		},
 		"failed": func(d *dlRig) {
 			d.f.ensureErr = errors.New("registry unreachable")
+			d.a.pullBackoff = noBackoff
 			putEngine(d.a, "e1", goodArgs())
 			waitPhase(d.t, d.a, "e1", "FAILED")
 		},
@@ -1056,6 +1057,32 @@ func TestAFailedImagePullIsImagePullFailedAndTheSamePutStartsAgain(t *testing.T)
 			wantCall(t, "the same PUT", code, got, 202, `{"id":"d1","phase":"CHECKING"}`)
 			d.waitPhase("d1", "DONE")
 		})
+	}
+}
+
+func TestABrokenImagePullOfADownloadIsTriedAgain(t *testing.T) {
+	d := newDL(t, threeFiles())
+	d.roomy()
+	d.a.pullBackoff = noBackoff
+	d.f.ensureErrs = []error{errors.New(resetPull)}
+	d.put("d1", imageBody(testImage, "config.json"))
+	d.waitPhase("d1", "DONE")
+	if n := d.f.count(&d.f.ensured); n != 2 {
+		t.Errorf("%d tries, want 2", n)
+	}
+}
+
+func TestDeleteOfADownloadDuringAWaitEndsItAtOnce(t *testing.T) {
+	d := newDL(t, threeFiles())
+	d.roomy()
+	d.a.pullBackoff = func(int) time.Duration { return time.Hour }
+	d.f.ensureErr = errors.New(resetPull)
+	d.put("d1", imageBody(testImage, "config.json"))
+	eventually(t, "the broken try", func() bool { return d.f.count(&d.f.ensured) == 1 })
+	code, got := d.del("d1", "")
+	wantCall(t, "delete", code, got, 200, `{"id":"d1","phase":"CANCELLED"}`)
+	if n := d.f.count(&d.f.ensured); n != 1 {
+		t.Errorf("%d tries, want the broken one only", n)
 	}
 }
 
