@@ -102,7 +102,7 @@ The tools of scope `spend`, all with `confirm`:
 | Tool | Scope | Arguments | What it answers | Calls |
 |---|---|---|---|---|
 | `deployment_launch` | `spend` | `organization_id`, `name`, `offer_id`, `max_brl_per_hour`, `model` or `preset`; `revision`, `context_tokens`, `slots`, `queue`, `file`; `confirm` | `{done, replay, deployment, note}` | `GET /organizations/{id}`, `GET .../offers`, `POST .../deployments/launch` |
-| `deployment_resume` | `spend` | `organization_id`, `name`, `max_brl_per_hour`, `confirm` | `{done, already, deployment}` | the organization, the deployment, the offers, `POST .../deployments/{name}/resume` |
+| `deployment_resume` | `spend` | `organization_id`, `name`, `max_brl_per_hour`; `context_tokens`, `slots`, `queue`; `confirm` | `{done, already, deployment}` | the organization, the deployment, the offers, `POST .../deployments/{name}/resume` |
 | `deployment_stop` | `spend` | `organization_id`, `name`, `confirm` | `{done, already, deployment}` | the organization, the deployment, `POST .../{name}/stop` |
 | `deployment_cancel` | `spend` | the same | the same | `POST .../{name}/cancel` |
 | `deployment_end` | `spend` | the same | the same | `POST .../{name}/end` |
@@ -111,6 +111,10 @@ The tools of scope `spend`, all with `confirm`:
 `deployment_launch` and `deployment_resume` take only a machine the organization owns (offer id `own:...`). Renting a GPU
 is not possible by chat. Both take `max_brl_per_hour`, the most the person accepts to pay per hour, and refuse a machine
 above it.
+
+`context_tokens`, `slots` and `queue` of `deployment_resume` are optional. With any of them the deployment starts with
+new settings, the confirmation names them, and the service chooses the ones left out (`queue` 2). With none it keeps what it
+has. Chat has no way to make all three automatic again.
 
 `chat_test` makes an API key named `mcp-test` that lasts 10 minutes, sends one request of at most 64 tokens with it and
 revokes it. The secret is in no result and no log. The request needs no credit: the deployment's model is the
