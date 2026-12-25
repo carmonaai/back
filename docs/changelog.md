@@ -4,6 +4,14 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a launch on vLLM sizes its cache as before
+
+The platform now sends `--no-enable-extensible-kv-cache` with every new vLLM engine, at a launch and at a resume with new settings, so that a model that fits its cards tightly still starts on v0.35.0. A deployment made on the older engine is resumed as it was. A machine whose agent does not know the switch is started once more without it and without `--reasoning-parser`: update that agent. See [the speed settings](operations/own-machine.md#the-speed-settings).
+
+## 2026-12-25, the vLLM engine image is v0.35.0
+
+A rented GeForce card needs driver 595 or newer for vLLM models; the other engines keep 580. On vLLM a `max_tokens` that does not fit beside the prompt cuts the answer instead of refusing it, and `context_length_exceeded` then speaks of the prompt alone. The list of loadable architectures follows the engine ([own machines](operations/own-machine.md#the-driver-the-engine-needs)).
+
 ## 2026-12-25, the agent accepts vLLM's switch for the old cache sizing
 
 The machine agent's table for vLLM has a new switch, `--no-enable-extensible-kv-cache`: with it, a newer vLLM sizes its conversation cache from an estimate, as older versions do, instead of from the memory free after warmup, which can leave less room on a card. The platform does not send it yet, and the agent never adds it, because vLLM 0.30.0 does not know it. It is in [the runbook](operations/own-machine.md#the-speed-settings).
