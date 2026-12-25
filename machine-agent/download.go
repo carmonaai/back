@@ -99,6 +99,8 @@ type progress struct {
 	filesTotal, filesDone atomic.Int32
 	rehashing             atomic.Int32 // part files whose start is being re-hashed: the phase shows CHECKING meanwhile
 	phase                 atomic.Value // string: dlChecking, dlDownloading, dlDone
+
+	network, write, hashing, syncing atomic.Int64
 }
 
 func (p *progress) setPhase(s string) { p.phase.Store(s) }

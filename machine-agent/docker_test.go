@@ -794,7 +794,7 @@ func TestExecBodiesAreFixedAndTheCallsAreThree(t *testing.T) {
 	sameLines(t, "lines", lines, []string{strings.TrimSuffix(gpuLine, "\n")})
 	sameLines(t, "calls", d.seen(""), []string{"POST /containers/" + engineName + "/exec", "POST /exec/exec-1/start", "GET /exec/exec-1/json"})
 	sameJSON(t, "create body", d.execBody, `{"AttachStdout":true,"AttachStderr":false,"Tty":false,"Cmd":["nvidia-smi",
-		"--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw","--format=csv,noheader,nounits"]}`)
+		"--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,driver_version,power.limit,power.max_limit,pcie.link.gen.max,pcie.link.width.current","--format=csv,noheader,nounits"]}`)
 	sameJSON(t, "start body", d.startBody, `{"Detach":false,"Tty":false}`)
 }
 

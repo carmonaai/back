@@ -278,7 +278,13 @@ type Agent struct {
 	gpu        sync.Mutex    // held by the one GPU read at a time, for its whole exec
 	gpuPending string        // the exec of a read that did not end cleanly; under gpu
 	gpuTimeout time.Duration // the three calls of a read, together
+
+	machine machineInfo
 }
+
+type machineInfo struct{}
+
+func readMachine(func() (uint64, error)) machineInfo { return machineInfo{} }
 
 // newAgent takes the allow list as set: "kind=ref" entries and bare refs (vllm). images keeps the bare references, never nil.
 func newAgent(key string, entries []string, d Docker, l *log.Logger) *Agent {

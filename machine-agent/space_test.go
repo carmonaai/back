@@ -538,11 +538,11 @@ func TestFullDiskAndEvictionThroughTheRoutes(t *testing.T) {
 
 func TestMeminfoParse(t *testing.T) {
 	text := "MemTotal:       32000000 kB\nMemFree:         1000000 kB\nMemAvailable:   16384000 kB\nBuffers:            1 kB\n"
-	if got, err := parseMeminfo(text); err != nil || got != 16_777_216_000 {
+	if got, err := parseMeminfo(text, "MemAvailable"); err != nil || got != 16_777_216_000 {
 		t.Errorf("got %d, %v, want 16777216000", got, err)
 	}
 	for _, bad := range []string{"", "MemTotal: 1 kB\n", "MemAvailable: lots kB\n", "MemAvailable: 5 MB\n", "MemAvailable:\n", "MemAvailable: -1 kB\n"} {
-		if _, err := parseMeminfo(bad); err == nil {
+		if _, err := parseMeminfo(bad, "MemAvailable"); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
 	}

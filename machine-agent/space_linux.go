@@ -20,5 +20,5 @@ func memAvailable() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return parseMeminfo(string(b))
+	return parseMeminfo(string(b), "MemAvailable")
 }
