@@ -30,6 +30,7 @@ const (
 	stopGrace     = 660 // seconds: above the engine's own --shutdown-timeout 600; the default of a stop and the most a DELETE may ask for
 	labelEngine   = "carmona.engine"
 	labelBody     = "carmona.body"
+	labelRepo     = "carmona.repo"
 	lookupTimeout = 10 * time.Second // Find and Logs: the agent's lock is held around Find
 	callTimeout   = 2 * time.Minute  // create, start and remove; a pull has none (the DELETE cancels it)
 )
@@ -234,7 +235,7 @@ func (d *dockerClient) Create(ctx context.Context, s Spec) error {
 		"Image":        s.Image,
 		"Cmd":          s.Args,
 		"Env":          env,
-		"Labels":       map[string]string{labelEngine: s.ID, labelBody: s.Body},
+		"Labels":       map[string]string{labelEngine: s.ID, labelBody: s.Body, labelRepo: s.Repo},
 		"ExposedPorts": map[string]struct{}{port: {}},
 		"StopTimeout":  stopGrace,
 		"Healthcheck":  map[string][]string{"Test": {"NONE"}}, // the image's own check (llama.cpp asks port 8080) is switched off for every engine
@@ -303,7 +304,8 @@ func (d *dockerClient) Find(ctx context.Context) (*Container, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Container{ID: c.Config.Labels[labelEngine], Body: c.Config.Labels[labelBody], State: c.State.Status, ExitCode: c.State.ExitCode}, nil
+	return &Container{ID: c.Config.Labels[labelEngine], Body: c.Config.Labels[labelBody], Repo: c.Config.Labels[labelRepo],
+		State: c.State.Status, ExitCode: c.State.ExitCode}, nil
 }
 
 // Logs returns the last n lines. The engine key is read from the container's own Env and replaced by *** after the lines are

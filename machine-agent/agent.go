@@ -242,6 +242,7 @@ func containerName(id string) string { return "carmona-engine-" + id }
 // Everything else is the container (found by its label), so a restart of the agent loses only a running pull.
 type record struct {
 	id, body string
+	repo     string   // the repository the engine serves, "" when its container has no label
 	phase    string   // PULLING, STARTING or FAILED
 	err      string   // the FAILED code
 	why      []string // FAILED: what the failed call said, as lines, without the secrets; the log of the answer
@@ -250,7 +251,7 @@ type record struct {
 	done     chan struct{} // closed when the goroutine of run has returned
 }
 
-// Agent holds the one slot. ponytail: one mutex, also around the Docker lookup; a hung daemon blocks the handlers until
+// Agent holds one engine and one download. ponytail: one mutex, also around the Docker lookup; a hung daemon blocks the handlers until
 // the client's timeout, which is fine for a machine that runs one engine.
 type Agent struct {
 	key     string
@@ -260,7 +261,7 @@ type Agent struct {
 	log     *log.Logger
 	mu      sync.Mutex
 	rec     *record
-	dl      *dlRecord // the download, active or finished; its slot is the engine's (under mu)
+	dl      *dlRecord // the download, active or finished; it may run beside a running engine (under mu)
 	pull    *pull     // the image pull under way, one at a time (under mu)
 	ident   *identity // TLS mode only (tls.go): the certificate made at start and what GET /v1/identity answers
 
@@ -288,35 +289,42 @@ func newAgent(key string, entries []string, d Docker, l *log.Logger) *Agent {
 		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second, free: freeBytes, mem: memAvailable}
 }
 
-// engine is what is on the machine, or nil. The caller holds a.mu.
+// engine is what is on the machine as an engine, or nil.
 type engine struct {
 	id, body, phase, errCode string
+	repo                     string // the repository it serves, "" when nothing says
 	exit                     *int
 	container                bool
-	download                 bool     // a download holds the slot: no container, no log
+	download                 bool     // there is no engine, and the download shows as one: no container, no log
 	log                      []string // a record's why
 }
 
+// engine answers the record, else the container, else the download that has not ended (a caller that reads only the status
+// then sees a busy machine). The caller holds a.mu.
 func (a *Agent) engine(ctx context.Context) (*engine, error) {
 	if r := a.rec; r != nil {
-		e := &engine{id: r.id, body: r.body, phase: r.phase, errCode: r.err, log: r.why}
+		e := &engine{id: r.id, body: r.body, repo: r.repo, phase: r.phase, errCode: r.err, log: r.why}
 		if r.stopping {
 			e.phase = phaseStopping
 		}
 		return e, nil
 	}
-	if d := a.dl; d != nil && !terminal(d.phase) { // a finished download is not an engine
-		e := &engine{id: d.id, phase: phasePulling, download: true}
+	c, err := a.docker.Find(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		d := a.dl
+		if d == nil || terminal(d.phase) { // a finished download is not an engine
+			return nil, nil
+		}
+		e := &engine{id: d.id, repo: d.repo, phase: phasePulling, download: true}
 		if d.cancelling {
 			e.phase = phaseStopping
 		}
 		return e, nil
 	}
-	c, err := a.docker.Find(ctx)
-	if c == nil || err != nil {
-		return nil, err
-	}
-	e := &engine{id: c.ID, body: c.Body, container: true}
+	e := &engine{id: c.ID, body: c.Body, repo: c.Repo, container: true}
 	switch c.State {
 	case "running", "paused", "restarting":
 		e.phase = phaseRunning
@@ -505,19 +513,28 @@ func causes(text string) []string {
 func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	e, err := a.engine(r.Context())
+	loading := "" // the model folder of a download that has not ended
+	if d := a.dl; d != nil && !terminal(d.phase) {
+		loading = modelDir(d.repo)
+	}
 	a.mu.Unlock()
 	if err != nil {
 		a.unavailable(w, "GET /v1/status", err)
 		return
 	}
 	out := struct {
-		Version  string     `json:"version"`
-		Images   []string   `json:"images"`
-		Engine   *engineRef `json:"engine"`
-		Download bool       `json:"download"`
-	}{"2", a.images, nil, true}
+		Version       string        `json:"version"`
+		Images        []string      `json:"images"`
+		Engine        *engineRef    `json:"engine"`
+		Download      bool          `json:"download"`
+		DiskFreeBytes *uint64       `json:"diskFreeBytes"`
+		Cached        []cachedModel `json:"cached"`
+	}{Version: "3", Images: a.images, Download: true, Cached: a.cached(e, loading)} // the disk is walked outside a.mu
 	if e != nil {
 		out.Engine = &engineRef{e.id, e.phase}
+	}
+	if free, err := a.free(a.cacheDir); err == nil {
+		out.DiskFreeBytes = &free
 	}
 	reply(w, 200, out)
 }
@@ -754,7 +771,7 @@ func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	a.dl = nil // a finished download is not wanted any more: e is nil, so it is not active
 	ctx, cancel := context.WithCancel(context.Background())
-	rec := &record{id: id, body: body, phase: phasePulling, cancel: cancel, done: make(chan struct{})}
+	rec := &record{id: id, body: body, repo: req.Args[0], phase: phasePulling, cancel: cancel, done: make(chan struct{})}
 	a.rec = rec
 	go a.run(ctx, rec, req)
 	reply(w, 202, engineRef{id, phasePulling})
@@ -806,7 +823,7 @@ func (a *Agent) del(w http.ResponseWriter, r *http.Request, id string) {
 	if a.rec == nil { // a container with no record: a record makes the slot busy while it is stopped
 		done := make(chan struct{})
 		close(done)
-		a.rec = &record{id: id, body: e.body, cancel: func() {}, done: done}
+		a.rec = &record{id: id, body: e.body, repo: e.repo, cancel: func() {}, done: done}
 	}
 	if rec := a.rec; !rec.stopping {
 		rec.stopping = true
@@ -852,7 +869,7 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	name := containerName(r.id)
 	a.touchUsed(req.Args[0]) // the model is in use from here: the deletion for room puts it last
 	// An engine whose model is complete in the cache starts offline (the container's environment only; the request and its hash stay).
-	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req)}); err != nil {
+	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req), Repo: req.Args[0]}); err != nil {
 		fail("engine_start_failed", "create", err)
 		return
 	}

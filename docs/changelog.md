@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, the agent downloads beside a running engine
+
+The machine agent accepts a model download while an engine runs, so the files of the next model can come down while the old one answers. It never removes the model the engine serves to make room, and its status answers version `"3"` with the free disk and the models in the cache. See [the download routes](operations/own-machine.md#the-download-routes).
+
 ## 2026-12-25, the fit of new settings before a pause
 
 A new read, [`GET /organizations/{org}/deployments/{name}/fit`](api/reference-usage.md#get-organizationsorgdeploymentsnamefit), says whether the deployment's model fits its machine with another context, number of slots or queue, before a pause; it writes nothing and says nothing about price or whether a rented machine can be had again.

@@ -1,8 +1,9 @@
 package main
 
-// The download routes of the agent: PUT, GET and DELETE /v1/download/{id}. A download is its own resource and shares the one
-// slot with the engine. The Hugging Face token travels in the body of the PUT, lives in the closure of the transfer's goroutine
-// and nowhere else: not in the record, the engine's container, a log line, an answer or an error text.
+// The download routes of the agent: PUT, GET and DELETE /v1/download/{id}. A download is its own resource: one transfer at a
+// time, beside an engine only while its container runs, and no engine starts while one runs. The Hugging Face token travels
+// in the body of the PUT, lives in the closure of the transfer's goroutine and nowhere else: not in the record, the engine's
+// container, a log line, an answer or an error text.
 
 import (
 	"bytes"
@@ -139,24 +140,22 @@ func (a *Agent) putDownload(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	d := a.dl
+	same := d != nil && d.id == id
 	switch {
-	case e != nil && !e.download: // an engine, or the start of one
+	case same && d.body != body:
+		reply(w, 409, refusal{code: "download_conflict"})
+		return
+	case same && d.cancelling && !terminal(d.phase):
 		reply(w, 409, refusal{code: "machine_busy"})
 		return
-	case d != nil && d.id == id:
-		switch {
-		case d.body != body:
-			reply(w, 409, refusal{code: "download_conflict"})
-			return
-		case terminal(d.phase) && d.phase != dlDone: // FAILED or CANCELLED: the same PUT goes on from the part files
-		case d.cancelling && !terminal(d.phase):
-			reply(w, 409, refusal{code: "machine_busy"})
-			return
-		default:
-			reply(w, 200, engineRef{id, a.shown(d)})
-			return
-		}
-	case e != nil: // the download of another id
+	case same && (!terminal(d.phase) || d.phase == dlDone): // it runs or it is done, whatever the engine does
+		reply(w, 200, engineRef{id, a.shown(d)})
+		return
+	// From here on a transfer would start; FAILED or CANCELLED of the same id goes on from the part files.
+	case e != nil && !e.download && !(e.container && e.phase == phaseRunning): // beside an engine only when it runs
+		reply(w, 409, refusal{code: "machine_busy"})
+		return
+	case d != nil && !terminal(d.phase): // another id's: one transfer at a time
 		reply(w, 409, refusal{code: "machine_busy"})
 		return
 	}
