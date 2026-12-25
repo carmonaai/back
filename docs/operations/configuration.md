@@ -198,7 +198,7 @@ Read [Deployment](../services/deployment.md).
 | `carmona.deployment.sweep-every` | `DEPLOYMENT_SWEEP_EVERY` | `1m`; compose `5s` | The wait between two passes that end the deployments of closed organizations. At least 1 s. |
 | `carmona.deployment.pipeline.tick-every` | `CARMONA_DEPLOYMENT_PIPELINE_TICK_EVERY` | `5s` | How often the pipeline looks for a deployment that is due. At least 1 s. |
 | `carmona.deployment.pipeline.lease` | `CARMONA_DEPLOYMENT_PIPELINE_LEASE` | `3m` | How long a deployment that one worker has taken stays that worker's, so a crashed instance is replaced after this long. At least 2 m. |
-| `carmona.deployment.pipeline.watch-every` | `CARMONA_DEPLOYMENT_PIPELINE_WATCH_EVERY` | `30s` | The wait between two health reads of a serving deployment. At least 5 s. |
+| `carmona.deployment.pipeline.watch-every` | `CARMONA_DEPLOYMENT_PIPELINE_WATCH_EVERY` | `30s` | The wait between two health reads of a serving deployment (5 s, fixed, while its model is being changed). At least 5 s. |
 | `carmona.deployment.pipeline.audit-every` | `CARMONA_DEPLOYMENT_PIPELINE_AUDIT_EVERY` | `5m` | How often every machine is asked what it runs, to stop an engine no deployment owns. At least 1 m. |
 | `carmona.deployment.pipeline.timeouts.requested` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_REQUESTED` | `2m` | How long a deployment may stay in `requested` before it fails. At least 10 s. |
 | `carmona.deployment.pipeline.timeouts.renting` | `CARMONA_DEPLOYMENT_PIPELINE_TIMEOUTS_RENTING` | `5m` | The same for `renting`. At least 10 s. |

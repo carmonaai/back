@@ -143,7 +143,8 @@ Feign clients carry explicit timeouts, per dependency, in the service that owns 
 | Service | Client | connect | read |
 |---|---|---|---|
 | every service with a Feign client: `account`, `auth`, `usage`, `billing`, `batch`, `model`, `organization` (three clients), `deployment` (to `organization`) | each of its dependencies | 1000 ms | 3000 ms |
-| `deployment-service` | `model-service` and `billing-service` (client `billing` in `application.yaml`) | 1000 ms | 5000 ms |
+| `deployment-service` | `model-service`, `billing-service` (client `billing` in `application.yaml`) and `batch-service` | 1000 ms | 5000 ms |
+| `deployment-service` | `inference-service` | 1000 ms | 3000 ms |
 | `deployment-service` | Hugging Face (JDK client, a model's facts) | 3000 ms | 6 s for the whole exchange, no redirect, no retry; four checks at once; bodies cut at 2 MiB and 4 MiB (`config.json`), and a body over a cap is `model_not_servable`, never a 503 |
 | `deployment-service` | Hugging Face for the catalog's list and lookup (own JDK client) | 3000 ms | 6 s for the whole exchange, no redirect, no retry; two at a time (a third waits up to 5 s for a place, at most eight wait, then a bare 503), the operations 1 s apart; an API answer cut at 2 MiB and `config.json` at 4 MiB (`HuggingFaceReads.API_CAP`, `ModelFacts.CONFIG_CAP`); a lookup body over a cap is `model_not_servable`, never a 503, and a list page over its cap keeps its whole rows |
 | `deployment-service` | the two public price lists and the central bank's rate (JDK client) | 3000 ms | 15 s for the whole exchange, no redirect, bodies cut at 8 MiB; no retry within a read (a failed source waits 5 minutes); the catalog's own two threads, never in a customer's request (`CatalogSources`) |

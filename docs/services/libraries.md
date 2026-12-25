@@ -103,7 +103,7 @@ the one short edge on the left is the only place where a library uses another li
 6. **Each packet travels the line from a library to the service that implements it** — `api/auth` to
    auth-service, `api/organization` to organization-service, and so on for the other five.
 7. **`api/model` has two users: model-service, which implements it, and deployment-service, which calls it to register
-   and retire an engine.** inference-service reads the registry with a client and records of its own, so no line runs
+   and retire an engine, and to mark a change of model.** inference-service reads the registry with a client and records of its own, so no line runs
    from `api/model` to it.
 
 ## Why a library exists at all

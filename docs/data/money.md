@@ -252,7 +252,7 @@ unmetered line.
   and one move; the loser counts `lost_race`.
 - **The first miss.** When the watch misses the engine's health, the line keeps that moment in `first_miss_at` and the
   meter bills nothing past it. A good read clears it, and the held time is billed then.
-- **The close.** The line closes on every exit from `serving`, never below `billed_until`: at the first miss if no good
+- **The close.** The line closes on every exit from `serving` and `switching_model` (the move of a change of model from the one to the other closes nothing), never below `billed_until`: at the first miss if no good
   read followed it, else at `now`. So a dead engine is not billed while the watch makes up its mind (ten misses 30
   seconds apart, about 5 to 6 minutes). A rented machine is not debited in reais at all, and its cost in US dollars,
   what the provider charges, does not stop when its engine dies: it runs until the delete of its pod is answered.
