@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a model with a key bias runs with a full-precision cache
+
+A vLLM model whose key projection has a bias, Qwen2.5 among them, now starts with `--kv-cache-dtype auto` instead of `fp8`, which published runs show to ruin its answers ([what a launch runs](services/catalog.md#what-a-launch-runs)). Its cache holds about half the tokens, so its automatic context and slots are smaller, and a model that barely fit may now be refused. A deployment made before keeps `fp8` until it is resumed with new settings or its model is changed. On one card the [fit rule](services/catalog.md#does-a-model-fit) now adds 7 % of the weights instead of 5 %. The ceilings are rows 140 to 143 of [the recorded ceilings](reference/gaps-ceilings.md).
+
 ## 2026-12-25, a change of model reads the driver first
 
 Before a change to the image in `engine.image` on a rented machine, the [check](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) now reads the cards and answers `rental_requirements` for a driver that does not start it, so nothing is stopped for an engine that cannot start. A driver that cannot be read refuses nothing ([row 128](reference/gaps-ceilings.md)). By chat, the words of that refusal name the driver too.
