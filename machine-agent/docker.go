@@ -25,14 +25,15 @@ import (
 )
 
 const (
-	enginePort    = "8000" // the engine's port; the flag table accepts --port only as this
-	cacheTarget   = "/root/.cache/huggingface"
-	stopGrace     = 660 // seconds: above the engine's own --shutdown-timeout 600; the default of a stop and the most a DELETE may ask for
-	labelEngine   = "carmona.engine"
-	labelBody     = "carmona.body"
-	labelRepo     = "carmona.repo"
-	lookupTimeout = 10 * time.Second // Find and Logs: the agent's lock is held around Find
-	callTimeout   = 2 * time.Minute  // create, start and remove; a pull has none (the DELETE cancels it)
+	enginePort     = "8000" // the engine's port; the flag table accepts --port only as this
+	cacheTarget    = "/root/.cache/huggingface"
+	compiledTarget = "/root/.cache/vllm" // what vLLM compiles at its start (compiled)
+	stopGrace      = 660                 // seconds: above the engine's own --shutdown-timeout 600; the default of a stop and the most a DELETE may ask for
+	labelEngine    = "carmona.engine"
+	labelBody      = "carmona.body"
+	labelRepo      = "carmona.repo"
+	lookupTimeout  = 10 * time.Second // Find and Logs: the agent's lock is held around Find
+	callTimeout    = 2 * time.Minute  // create, start and remove; a pull has none (the DELETE cancels it)
 )
 
 type dockerClient struct {
@@ -41,6 +42,12 @@ type dockerClient struct {
 }
 
 var _ Docker = (*dockerClient)(nil)
+
+// compiled is the volume of compiledTarget, which a second start of a vLLM engine reuses. Its name is made from the model cache's, so no setting and
+// no request names it, and Docker makes it at the first create that mounts it. Only the engine images of the allow list write there.
+// ponytail: nothing removes an old entry and the size has no ceiling: vLLM adds one per model, settings and engine version until the volume is removed
+// by hand, or with an engine that failed (Agent.remove). A limit needs a rule for which entry is old.
+func (d *dockerClient) compiled() string { return d.volume + "-vllm" }
 
 func newDocker(socket, bind, volume string) *dockerClient {
 	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -239,6 +246,10 @@ func (d *dockerClient) Create(ctx context.Context, s Spec) error {
 		env = append(env, k+"="+s.Env[k])
 	}
 	port := enginePort + "/tcp"
+	mounts := []map[string]string{{"Type": "volume", "Source": d.volume, "Target": cacheTarget}}
+	if s.Compiles {
+		mounts = append(mounts, map[string]string{"Type": "volume", "Source": d.compiled(), "Target": compiledTarget})
+	}
 	body := map[string]any{
 		"Image":        s.Image,
 		"Cmd":          s.Args,
@@ -250,7 +261,7 @@ func (d *dockerClient) Create(ctx context.Context, s Spec) error {
 		"HostConfig": map[string]any{
 			"DeviceRequests": []map[string]any{{"Driver": "nvidia", "Count": -1, "Capabilities": [][]string{{"gpu"}}}},
 			"ShmSize":        int64(2+s.ShmExtraGiB) << 30,
-			"Mounts":         []map[string]string{{"Type": "volume", "Source": d.volume, "Target": cacheTarget}},
+			"Mounts":         mounts,
 			"PortBindings":   map[string][]map[string]string{port: {{"HostIp": d.bind, "HostPort": enginePort}}},
 			"RestartPolicy":  map[string]string{"Name": "no"},
 			"SecurityOpt":    []string{"no-new-privileges"},
@@ -280,6 +291,10 @@ func (d *dockerClient) Remove(ctx context.Context, name string) error {
 	return err
 }
 
+func (d *dockerClient) RemoveCompiled(ctx context.Context) error {
+	return nilIfAbsent(d.send(ctx, callTimeout, "DELETE", "/volumes/"+d.compiled(), nil, nil))
+}
+
 type inspected struct {
 	State struct {
 		Status   string
@@ -289,6 +304,7 @@ type inspected struct {
 		Labels map[string]string
 		Env    []string
 	}
+	Mounts []struct{ Name string }
 }
 
 func (d *dockerClient) inspect(ctx context.Context, name string) (c inspected, err error) {
@@ -313,7 +329,7 @@ func (d *dockerClient) Find(ctx context.Context) (*Container, error) {
 		return nil, err
 	}
 	return &Container{ID: c.Config.Labels[labelEngine], Body: c.Config.Labels[labelBody], Repo: c.Config.Labels[labelRepo],
-		State: c.State.Status, ExitCode: c.State.ExitCode}, nil
+		State: c.State.Status, ExitCode: c.State.ExitCode, Compiles: slices.Contains(c.Mounts, struct{ Name string }{d.compiled()})}, nil
 }
 
 // Logs returns the last n lines. The engine key is read from the container's own Env and replaced by *** after the lines are

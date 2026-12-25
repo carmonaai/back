@@ -103,6 +103,10 @@ var flags = map[string]rule{
 	"--enable-auto-tool-choice":      {},
 	"--language-model-only":          {}, // a model that also reads images is served as a text chat: no image tower is built
 
+	// vLLM's switch back to sizing the KV cache from its estimate (vllm/engine/arg_utils.py of 0.35.0). 0.30.0 does not know it and does not start
+	// with it, so it comes from the request and the agent never adds it.
+	"--no-enable-extensible-kv-cache": {},
+
 	// The speed settings. Each name and value form is the same in vLLM 0.30.0 and 0.35.0 (vllm/engine/arg_utils.py).
 	"--max-num-batched-tokens": {between(2048, 65536)},
 	"--kv-offloading-size":     {between(1, 1024)}, // GiB of the conversation cache in RAM: see offloadGiB
@@ -210,8 +214,8 @@ const (
 	phaseFailed   = "FAILED"
 )
 
-// Spec is what the agent asks Docker to create. The Docker settings of PLAN 3.6 (all GPUs, shm 2 GiB, the cache volume,
-// the engine port published on one host address only (config.bind), stop timeout 660, no restart, no-new-privileges) belong to the
+// Spec is what the agent asks Docker to create. The Docker settings of PLAN 3.6 (all GPUs, shm 2 GiB, the cache volume, for vLLM the volume of what
+// it compiles, the engine port published on one host address only (config.bind), stop timeout 660, no restart, no-new-privileges) belong to the
 // Docker client, never to the request; the one thing a request moves is how far shm grows (ShmExtraGiB).
 type Spec struct {
 	ID    string // the label carmona.engine
@@ -222,7 +226,8 @@ type Spec struct {
 	Env   map[string]string
 	Repo  string // the label carmona.repo: the repository the engine serves
 
-	ShmExtraGiB int // shm over the 2 GiB of every engine: offloadGiB of the arguments
+	ShmExtraGiB int  // shm over the 2 GiB of every engine: offloadGiB of the arguments
+	Compiles    bool // a vLLM engine: it gets the volume of what it compiles
 }
 
 // Container is the one container that carries the label carmona.engine.
@@ -232,6 +237,7 @@ type Container struct {
 	State    string // Docker's State.Status: created, running, paused, restarting, removing, exited, dead
 	ExitCode int
 	Repo     string // the label carmona.repo; "" for a container of an older agent
+	Compiles bool   // the volume of what vLLM compiles is mounted in it
 }
 
 // Docker is the part of the container runtime the agent uses; docker.go implements it over the unix socket. Any error
@@ -254,6 +260,8 @@ type Docker interface {
 	Stop(ctx context.Context, name string, graceSeconds int) error
 	// Remove removes the container, forced.
 	Remove(ctx context.Context, name string) error
+	// RemoveCompiled removes the volume of what vLLM compiled; one that is not there is not an error.
+	RemoveCompiled(ctx context.Context) error
 	// Exec runs cmd in the running container and returns the exec id (also when the call ends in an error after the exec was made),
 	// the lines of its standard output and its exit code. A container that is not running is errNotRunning; an exec that still
 	// runs when its stream has ended is errExecRunning.
@@ -1004,7 +1012,7 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	name := containerName(r.id)
 	a.touchUsed(req.Args[0]) // the model is in use from here: the deletion for room puts it last
 	// An engine whose model is complete in the cache starts offline (the container's environment only; the request and its hash stay).
-	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req), Repo: req.Args[0], ShmExtraGiB: offloadGiB(req.Args)}); err != nil {
+	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req), Repo: req.Args[0], ShmExtraGiB: offloadGiB(req.Args), Compiles: kind == "vllm"}); err != nil {
 		fail("engine_start_failed", "create", err)
 		return
 	}
@@ -1053,5 +1061,16 @@ func (a *Agent) remove(ctx context.Context, id string, grace int) error {
 	if err := a.docker.Stop(ctx, name, grace); err != nil {
 		return err
 	}
-	return a.docker.Remove(ctx, name)
+	if err := a.docker.Remove(ctx, name); err != nil {
+		return err
+	}
+	// A kept volume may never keep an engine from starting: vLLM reads some of its files without a try, and one that a kill cut short would stop every
+	// later start. The agent does not know whether an engine was ever ready, so each one that ended by itself with an error takes the volume along. c is
+	// what Find saw before the stop: an engine stopped on request was still running then.
+	if c.Compiles && c.ExitCode != 0 && (c.State == "exited" || c.State == "dead") {
+		if err := a.docker.RemoveCompiled(ctx); err != nil {
+			a.log.Printf("engine %s: the compiled cache of vLLM stays: %s", id, a.redact(err))
+		}
+	}
+	return nil
 }

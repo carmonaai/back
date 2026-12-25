@@ -306,6 +306,39 @@ func TestLanguageModelOnlyWithAValueIsRefused(t *testing.T) {
 	}
 }
 
+// --no-enable-extensible-kv-cache is a switch of the vllm table only: it takes no value, and the status says it for that kind alone.
+func TestOldKVCacheSizingIsAVllmSwitch(t *testing.T) {
+	const flag = "--no-enable-extensible-kv-cache"
+	if got := goodValidate(goodWith(flag)); got != nil {
+		t.Errorf("refused: %+v", *got)
+	}
+	for name, got := range map[string]*refusal{
+		"with a value":  goodValidate(goodWith(flag, "true")),
+		"in the = form": goodValidate(goodWith(flag + "=true")),
+		"twice":         goodValidate(goodWith(flag, flag)),
+		"on basalt":     validateOn(testBasalt, basaltWith(flag)),
+		"on llama.cpp":  validateLlama(append(llamaGood(), flag), llamaEnv()),
+	} {
+		if got == nil || got.status != 422 || got.code != "argument_not_allowed" || got.flag != flag {
+			t.Errorf("%s: got %+v, want 422 argument_not_allowed %s", name, got, flag)
+		}
+	}
+	// the other spelling is the engine's own default, and nothing sends it
+	if got := goodValidate(goodWith("--enable-extensible-kv-cache")); got == nil || got.flag != "--enable-extensible-kv-cache" {
+		t.Errorf("--enable-extensible-kv-cache: got %+v", got)
+	}
+	_, body := callAgent(newTestAgent(newFake()), "GET", "/v1/status", "", agentKey)
+	var status struct{ Flags map[string][]string }
+	if err := json.Unmarshal([]byte(body), &status); err != nil {
+		t.Fatal(err)
+	}
+	for kind := range kinds {
+		if slices.Contains(status.Flags[kind], flag) != (kind == "vllm") {
+			t.Errorf("%s: the status says %v", kind, status.Flags[kind])
+		}
+	}
+}
+
 // --reasoning-parser takes one value and only one is known: qwen3. A new parser is a new word here and in the recipe's map.
 func TestReasoningParserTakesOnlyQwen3(t *testing.T) {
 	if got := goodValidate(goodWith("--reasoning-parser", "qwen3")); got != nil {
@@ -596,6 +629,8 @@ func (f *fakeDocker) Remove(ctx context.Context, name string) error {
 	f.ctr = nil
 	return nil
 }
+
+func (f *fakeDocker) RemoveCompiled(ctx context.Context) error { return nil }
 
 func (f *fakeDocker) container() *Container {
 	f.mu.Lock()

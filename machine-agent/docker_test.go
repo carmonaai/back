@@ -40,7 +40,8 @@ type daemonCtr struct {
 	env      []string
 	state    string
 	exit     int
-	logs     []byte // the log, already framed
+	logs     []byte           // the log, already framed
+	mounts   []map[string]any // as the inspect says them: the volume's Name and where it is mounted
 }
 
 type fakeDaemon struct {
@@ -65,6 +66,8 @@ type fakeDaemon struct {
 	hangStart           bool          // the start call never answers
 
 	first []func(http.ResponseWriter) // what the first pulls answer, one each; a later one gets pull or feed
+
+	volumeStatus int // when set, the removal of a volume answers with this status
 }
 
 // frame is one frame of a container log: stream 1 is stdout, 2 is stderr, then the 8-byte header of the Docker API.
@@ -133,6 +136,12 @@ func (d *fakeDaemon) serve(w http.ResponseWriter, r *http.Request) {
 		d.create(w, r, q.Get("name"))
 	case r.Method == "GET" && path == "containers/json":
 		d.list(w, q)
+	case r.Method == "DELETE" && strings.HasPrefix(path, "volumes/"):
+		if d.volumeStatus != 0 {
+			say(w, d.volumeStatus, daemonText)
+			return
+		}
+		w.WriteHeader(204)
 	case strings.HasPrefix(path, "exec/"):
 		d.exec(w, r, strings.TrimPrefix(path, "exec/"))
 	case strings.HasPrefix(path, "containers/"):
@@ -193,6 +202,10 @@ func (d *fakeDaemon) create(w http.ResponseWriter, r *http.Request, name string)
 	for _, e := range body["Env"].([]any) {
 		c.env = append(c.env, e.(string))
 	}
+	for _, m := range body["HostConfig"].(map[string]any)["Mounts"].([]any) {
+		m := m.(map[string]any)
+		c.mounts = append(c.mounts, map[string]any{"Type": m["Type"], "Name": m["Source"], "Destination": m["Target"]})
+	}
 	d.ctrs[name], d.created = c, body
 	w.WriteHeader(201)
 	json.NewEncoder(w).Encode(map[string]any{"Id": c.id, "Warnings": []string{}})
@@ -231,7 +244,7 @@ func (d *fakeDaemon) container(w http.ResponseWriter, r *http.Request, name, ver
 	case r.Method == "GET" && verb == "json":
 		json.NewEncoder(w).Encode(map[string]any{"Id": c.id, "Name": "/" + c.name,
 			"State":  map[string]any{"Status": c.state, "ExitCode": c.exit},
-			"Config": map[string]any{"Labels": c.labels, "Env": c.env}})
+			"Config": map[string]any{"Labels": c.labels, "Env": c.env}, "Mounts": c.mounts})
 	case r.Method == "GET" && verb == "logs":
 		w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")
 		w.WriteHeader(200)
@@ -502,6 +515,130 @@ func TestKeyIsInTheEnvOfTheCreateCallAndInNoArgument(t *testing.T) {
 	for _, c := range d.seen("") {
 		if strings.Contains(c, testKey) {
 			t.Errorf("the key is in a request line: %q", c)
+		}
+	}
+}
+
+// ---- the volume of what vLLM compiles ----
+
+const compiledGone = "DELETE /volumes/carmona-hf-cache-vllm"
+
+// runKind asks the agent for the engine e1 of one image and waits until it runs.
+func runKind(t *testing.T, a *Agent, image string, args []string, env map[string]string) {
+	t.Helper()
+	b, _ := json.Marshal(request{Image: image, Args: args, Env: env})
+	if code, body := callAgent(a, "PUT", "/v1/engine/e1", string(b), agentKey); code != 202 {
+		t.Fatalf("PUT: got %d %s, want 202", code, body)
+	}
+	waitPhase(t, a, "e1", "RUNNING")
+}
+
+// endAndStartAgain sets the state the engine's container is in, stops the engine by the agent and starts it once more.
+func endAndStartAgain(t *testing.T, a *Agent, d *fakeDaemon, state string, exit int, image string, args []string) {
+	t.Helper()
+	d.with(func() { d.ctrs[engineName].state, d.ctrs[engineName].exit = state, exit })
+	if code, body := callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey); code != 202 {
+		t.Fatalf("DELETE: got %d %s, want 202", code, body)
+	}
+	waitGone(t, a, "e1")
+	runKind(t, a, image, args, map[string]string{keyEnv: testKey})
+}
+
+// vLLM keeps what it compiles at its start in a second volume, named after the model cache's; the other kinds get the model cache only. Nothing about
+// it is in the environment: that is what it was.
+func TestOnlyAVllmEngineMountsTheCompiledVolume(t *testing.T) {
+	const model = `{"Type":"volume","Source":"my-cache","Target":"/root/.cache/huggingface"}`
+	const compiled = `{"Type":"volume","Source":"my-cache-vllm","Target":"/root/.cache/vllm"}`
+	for _, c := range []struct {
+		kind, image, mounts, keyName string
+		args                         []string
+		env                          map[string]string
+	}{
+		{"vllm", testImage, "[" + model + "," + compiled + "]", keyEnv, goodArgs(), map[string]string{keyEnv: testKey}},
+		{"basalt", testBasalt, "[" + model + "]", keyEnv, basaltGood(), map[string]string{keyEnv: testKey}},
+		{"llamacpp", testLlama, "[" + model + "]", llamaKey, llamaGood(), llamaEnv()},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			d := newDaemon(t)
+			a := newAgent(agentKey, threeEntries, newDocker(d.socket, "192.0.2.10", "my-cache"), log.New(io.Discard, "", 0))
+			runKind(t, a, c.image, c.args, c.env)
+			body := d.createdBody()
+			sameJSON(t, "Mounts", body["HostConfig"].(map[string]any)["Mounts"], c.mounts)
+			sameJSON(t, "Env", body["Env"], `["`+c.keyName+`=`+testKey+`"]`)
+		})
+	}
+}
+
+// vLLM reads some of the files it keeps without a try, so one that a kill cut short would stop every later start: the volume of an engine that ended
+// by itself with an error goes with it, before the next create, and a removal that fails is one line of the log and nothing more.
+func TestAnEngineThatEndedWithAnErrorLosesItsCompiledVolume(t *testing.T) {
+	for name, c := range map[string]struct{ status, lines int }{
+		"removed": {0, 0}, "not there": {404, 0}, "in use": {409, 1}, "the daemon fails": {500, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDaemon(t)
+			d.with(func() { d.volumeStatus = c.status })
+			var out syncBuf
+			a := newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(&out, "", 0))
+			runKind(t, a, testImage, goodArgs(), map[string]string{keyEnv: testKey})
+			endAndStartAgain(t, a, d, "exited", 1, testImage, goodArgs())
+			create := "POST /containers/create?name=" + engineName
+			sameLines(t, "calls", d.seen("POST /containers/create", "DELETE "),
+				[]string{create, "DELETE /containers/" + engineName + "?force=1", compiledGone, create})
+			if got := out.String(); strings.Count(got, "\n") != c.lines || strings.Count(got, "compiled cache") != c.lines {
+				t.Errorf("the log: %q, want %d line about the compiled cache", got, c.lines)
+			}
+		})
+	}
+}
+
+// Every other end keeps the volume: the next start is what it is kept for.
+func TestEveryOtherEndKeepsTheCompiledVolume(t *testing.T) {
+	for name, c := range map[string]struct {
+		image, state string
+		exit         int
+		args         []string
+	}{
+		"stopped on request":              {testImage, "running", 0, goodArgs()},
+		"ended with the exit code 0":      {testImage, "exited", 0, goodArgs()},
+		"a start that Docker refused":     {testImage, "created", 128, goodArgs()},
+		"basalt that ended with an error": {testBasalt, "exited", 1, basaltGood()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDaemon(t)
+			a := newAgent(agentKey, threeEntries, daemonClient(d), log.New(io.Discard, "", 0))
+			runKind(t, a, c.image, c.args, map[string]string{keyEnv: testKey})
+			endAndStartAgain(t, a, d, c.state, c.exit, c.image, c.args)
+			if got := d.seen("DELETE /volumes/"); len(got) != 0 {
+				t.Errorf("a volume was removed: %q", got)
+			}
+		})
+	}
+}
+
+// Only the agent names the volume and where it is mounted: a member, a variable or a flag of a request that would is refused, and Docker is not asked.
+func TestNoRequestCanSetTheCompiledVolumeOrItsPath(t *testing.T) {
+	body := func(args []string, env map[string]string, more string) string {
+		b, _ := json.Marshal(request{Image: testImage, Args: args, Env: env})
+		return strings.TrimSuffix(string(b), "}") + more + "}"
+	}
+	key := map[string]string{keyEnv: testKey}
+	for name, c := range map[string]struct {
+		body, want string
+		code       int
+	}{
+		"a volume": {body(goodArgs(), key, `,"volume":"other"`), `{"code":"invalid_request"}`, 400},
+		"mounts":   {body(goodArgs(), key, `,"mounts":[{"Source":"/","Target":"/root/.cache/vllm"}]`), `{"code":"invalid_request"}`, 400},
+		"the variable of the folder": {body(goodArgs(), map[string]string{keyEnv: testKey, "VLLM_CACHE_ROOT": "/tmp/x"}, ""),
+			`{"code":"argument_not_allowed","flag":"VLLM_CACHE_ROOT"}`, 422},
+		"the setting of the folder": {body(goodWith("--compilation-config", `{"cache_dir":"/tmp/x"}`), key, ""),
+			`{"code":"argument_not_allowed","flag":"--compilation-config"}`, 422},
+	} {
+		d := newDaemon(t)
+		code, got := callAgent(agentOver(d), "PUT", "/v1/engine/e1", c.body, agentKey)
+		wantCall(t, name, code, got, c.code, c.want)
+		if calls := d.seen(""); len(calls) != 0 {
+			t.Errorf("%s: Docker was asked: %q", name, calls)
 		}
 	}
 }
