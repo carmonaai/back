@@ -146,7 +146,8 @@ total limit, only 30 seconds from one event to the next. On an organization's ow
 cannot fit beside the prompt, so it is shortened to the estimated room below. When that room is smaller than its margin, also when the estimate
 alone is over the window, no `max_tokens` goes upstream: the engine gives what is left of the window, or refuses a prompt that is over it, which is
 400 `context_length_exceeded`. The exception is a named number of at most 256 (an eighth of a window under 2,048): it is always sent as named,
-whatever the estimate says, and the engine can refuse it as 400 `context_length_exceeded` when the prompt leaves less than that.
+whatever the estimate says. When the prompt leaves less than that, a basalt engine refuses it as 400 `context_length_exceeded` and a vLLM engine
+cuts the answer at the room left (`finish_reason` `length`).
 
 With neither, the default cap is the model's `max-output`, and at most 8,192 for an organization's own deployment (an id that starts with `org-`).
 The request is given that cap, or the estimated room when that is less: the window, less the input estimate plus 25%, less a margin of 256 tokens
