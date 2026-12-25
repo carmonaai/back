@@ -703,7 +703,7 @@ var (
 
 const maxGPUs = 16
 
-// gpuCard is one card as the agent answers it (the backend reads the first six): a value the card does not report is null.
+// gpuCard is one card as the agent answers it (the backend reads the first seven): a value the card does not report is null.
 type gpuCard struct {
 	Index              int      `json:"index"`
 	MemoryUsedMib      *int     `json:"memoryUsedMib"`
