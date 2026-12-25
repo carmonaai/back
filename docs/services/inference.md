@@ -110,7 +110,7 @@ Exactly these fields are copied through: `messages`, `temperature`, `top_p`, `st
 A field that is not on the list is dropped, with exceptions that are refused instead with
 400 `unsupported_parameter`: a `response_format` the model cannot be given (below), a `logprobs` that is not `false`,
 `top_logprobs`, `logit_bias`, and the refused cases of `chat_template_kwargs` (a member other than `enable_thinking`, a value that is not a boolean, or thinking switched off on a model with no switch; see [Reasoning level](#reasoning-level)). `user`, `metadata`, `top_k` and `min_p` are ignored without an error. The service
-sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in one case, below), and, on every request to a vLLM engine, `priority` and
+sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in two cases, below), and, on every request to a vLLM engine, `priority` and
 `cache_salt` (an engine of another kind, basalt, gets neither). That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
 completions, cannot claim a larger output budget than the model allows, and cannot pass a vLLM extension, a
 `chat_template_kwargs` of its own or a user id through to the engine. The engine settings a client does steer are the
@@ -130,10 +130,26 @@ a hit is 400 `control_token_in_content` in both modes.
 
 Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
 request's behalf. A model that also reads images is served as a text chat: its engine starts with
-`--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed. `max_completion_tokens` wins over the older `max_tokens`. With neither, a model whose output cap is its
-whole window gets no `max_tokens` upstream and the engine uses the room that is left; any other model gets its
-cap, or the estimated room (input estimate plus 25%, minus a margin of up to 256 tokens, at least 1) when the
-prompt is long. Admission sets aside the number sent, or the cap when none is sent.
+`--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed.
+
+`max_completion_tokens` wins over the older `max_tokens`, and a named number may be anything from 1 to the model's `max-output`. A deployment
+the platform launches registers its context window as `max-output`, so the longest answer it takes is the window; one that was already running
+keeps the number it registered, at most 8,192, until its next start. A non-streamed answer has 600 seconds, so stream a long one: a stream has no
+total limit, only 30 seconds from one event to the next. On an organization's own deployment a named number above the window less the input estimate
+cannot fit beside the prompt, so it is shortened to the estimated room below. When that room is smaller than its margin, also when the estimate
+alone is over the window, no `max_tokens` goes upstream: the engine gives what is left of the window, or refuses a prompt that is over it, which is
+400 `context_length_exceeded`. The exception is a named number of at most 256 (an eighth of a window under 2,048): it is always sent as named,
+whatever the estimate says, and the engine can refuse it as 400 `context_length_exceeded` when the prompt leaves less than that.
+
+With neither, the default cap is the model's `max-output`, and at most 8,192 for an organization's own deployment (an id that starts with `org-`).
+The request is given that cap, or the estimated room when that is less: the window, less the input estimate plus 25%, less a margin of 256 tokens
+(an eighth of the window when that is smaller). No `max_tokens` goes upstream, and the engine uses the room that is left, when the default cap is
+the whole window, or when an organization's own deployment has less estimated room than the margin. A model of the configuration with a smaller
+default cap is always sent a number, at least 1. vLLM given no
+number also keeps a `max_new_tokens` of the model's own generation configuration. The output allowance of the rate limits sets aside the number
+sent; when none is sent, the number named or the default cap, on an organization's own deployment no more than the window less the input estimate.
+In a replica's token budget an answer counts 8,192 at most
+([admission](../requests/admission.md)).
 
 Two settings are always the platform's, whatever the client asked:
 

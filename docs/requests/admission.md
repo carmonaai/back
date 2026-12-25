@@ -143,7 +143,7 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    cannot disagree about the same arrival.
 2. **Input is charged on an estimate**: the request body's UTF-8 length ÷ 4. Counting real tokens would mean
    a GPU round trip to `/tokenize`, and that endpoint is not covered by the engine's API key.
-3. **Output is charged at the full `max_tokens`** the request is allowed to generate (for a request that names none, the number the service sends, or the model's cap when it sends none), and the unused part is
+3. **Output is charged at the full `max_tokens`** the request is allowed to generate (the number the service sends; when it sends none, the number named or the model's default cap, on an organization's own deployment no more than the window less the input estimate, and at least 1), and the unused part is
    given back when the request ends. OpenAI counts `max_tokens` toward its limits for the same reason: the
    budget has to be reserved before it is spent.
 4. **A bucket below 1 refuses the request at once** with 429 `rate_limit_exceeded` and the exact wait for the
@@ -157,7 +157,9 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    caps what one customer can take of it. The leases are sorted sets, `lease:{<model id>}:<replica number>`
    for each replica and `lease:{<model id>}:org:<organization id>` for each organization. Last, the script picks the replica: the better of two random ones with a
    free slot and room in its KV token budget ([Which replicas may take work](../inference/replicas.md)). What the request weighs in that budget is
-   its input estimate plus `max_tokens`, at most the model's context window: input and answer together never take more of one sequence.
+   its input estimate plus `max_tokens` counted at 8,192 at most, and never more than the model's context window: input and answer together
+   never take more of one sequence. A larger `max_tokens` is a permission, not a forecast: the engine shares its memory by real use and pauses
+   a request when it runs short.
    The per-minute limits of the three buckets and that `max-in-flight` belong to the tier: the global `tiers`
    unless the model's own entry has a `tiers.<tier>` of its own, which replaces the four limits for that model
    alone. Admitting and settling look the limits up the same way, so a request is refunded against the limits
