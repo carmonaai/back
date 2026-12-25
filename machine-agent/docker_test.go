@@ -429,7 +429,7 @@ func TestLogsMaskTheLlamaKey(t *testing.T) {
 func TestCreateBodyHasGpuAndShmAndStopTimeoutAndLabels(t *testing.T) {
 	d := newDaemon(t)
 	err := daemonClient(d).Create(context.Background(), Spec{ID: "e1", Name: engineName, Body: "abc123", Image: testImage,
-		Args: goodArgs(), Env: map[string]string{keyEnv: testKey}})
+		Args: goodArgs(), Env: map[string]string{keyEnv: testKey}, Repo: "org/model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func TestCreateBodyHasGpuAndShmAndStopTimeoutAndLabels(t *testing.T) {
 	sameJSON(t, "SecurityOpt", hc["SecurityOpt"], `["no-new-privileges"]`)
 	sameJSON(t, "StopTimeout", body["StopTimeout"], `660`)
 	sameJSON(t, "Healthcheck", body["Healthcheck"], `{"Test":["NONE"]}`) // the image's own health check (llama.cpp asks port 8080) must not mark a healthy engine unhealthy
-	sameJSON(t, "Labels", body["Labels"], `{"carmona.engine":"e1","carmona.body":"abc123"}`)
+	sameJSON(t, "Labels", body["Labels"], `{"carmona.engine":"e1","carmona.body":"abc123","carmona.repo":"org/model"}`)
 	sameJSON(t, "ExposedPorts", body["ExposedPorts"], `{"8000/tcp":{}}`)
 	sameJSON(t, "Image", body["Image"], `"`+testImage+`"`)
 	args, _ := json.Marshal(goodArgs())
@@ -592,7 +592,10 @@ func TestRestartFindsTheContainerByLabel(t *testing.T) {
 	same := request{Image: testImage, Args: goodArgs(), Env: map[string]string{keyEnv: testKey}}
 	d.add(&daemonCtr{name: "unrelated", id: "id-0", state: "running"})
 	d.add(&daemonCtr{name: engineName, id: "id-1", state: "exited", exit: 137,
-		labels: map[string]string{"carmona.engine": "e1", "carmona.body": same.hash()}})
+		labels: map[string]string{"carmona.engine": "e1", "carmona.body": same.hash(), "carmona.repo": "org/model"}})
+	if c, err := daemonClient(d).Find(context.Background()); err != nil || c == nil || c.Repo != "org/model" {
+		t.Errorf("the repository label: %+v %v", c, err)
+	}
 	a := agentOver(d) // a fresh agent: nothing in its memory, the container is the truth
 	code, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
 	if code != 200 || !strings.Contains(body, `"phase":"EXITED"`) || !strings.Contains(body, `"exitCode":137`) {

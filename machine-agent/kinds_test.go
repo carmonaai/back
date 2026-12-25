@@ -271,7 +271,7 @@ func TestStatusImagesAreBare(t *testing.T) {
 	second := "registry.example/b@sha256:" + strings.Repeat("2", 64)
 	a := newAgent(agentKey, []string{"vllm=" + testImage, "basalt=" + testBasalt, second}, newFake(), log.New(io.Discard, "", 0))
 	_, body := callAgent(a, "GET", "/v1/status", "", agentKey)
-	if want := `{"version":"2","images":["` + testImage + `","` + testBasalt + `","` + second + `"],"engine":null,"download":true}`; body != want {
+	if want := `{"version":"3","images":["` + testImage + `","` + testBasalt + `","` + second + `"],"engine":null,"download":true}`; statusHead(body) != want {
 		t.Errorf("got %s, want %s", body, want)
 	}
 }

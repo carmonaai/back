@@ -195,6 +195,7 @@ type Spec struct {
 	Image string
 	Args  []string
 	Env   map[string]string
+	Repo  string // the label carmona.repo: the repository the engine serves
 }
 
 // Container is the one container that carries the label carmona.engine.
@@ -203,6 +204,7 @@ type Container struct {
 	Body     string // the label carmona.body
 	State    string // Docker's State.Status: created, running, paused, restarting, removing, exited, dead
 	ExitCode int
+	Repo     string // the label carmona.repo; "" for a container of an older agent
 }
 
 // Docker is the part of the container runtime the agent uses; docker.go implements it over the unix socket. Any error
