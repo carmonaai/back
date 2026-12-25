@@ -185,7 +185,7 @@ looked at.
 
 | Scope needed | Routes and methods |
 |---|---|
-| `read` | `GET` on `auth` (whoami), `personal-tokens`, `account`, `organization`, `organization-members`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `usage-deployment`, `usage-deployment-requests`, `catalog`, `catalog-offers`, `catalog-smaller`, `catalog-presets` |
+| `read` | `GET` on `auth` (whoami), `personal-tokens`, `account`, `organization`, `organization-members`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-fit`, `usage-deployment`, `usage-deployment-requests`, `catalog`, `catalog-offers`, `catalog-smaller`, `catalog-presets` |
 | `manage` | `POST` on `auth-logout-all`, `organization`, `organization-members`, `api-keys`; `PUT` on `account-rename`, `organization-rename`, `organization-member`; `DELETE` on `personal-token`, `organization`, `organization-member`, `api-keys`; `GET` on `account-export` |
 | `spend` | `POST` on `deployment-launch` and `deployment-actions` (cancel, stop, resume, end, extend) |
 
@@ -263,6 +263,7 @@ forgot to declare one.
 | `usage-summary` | `GET` | `/usage/organizations/{id}/summary` | `usage:8080` | 15 s | — |
 | `deployments` | `GET` | `/organizations/{organization}/deployments`, `.../deployments/{name}` | `deployment:8080` | 15 s | — |
 | `deployment-reads` | `GET` | `/organizations/{organization}/deployments/{name}/events`, `/organizations/{organization}/offers`, `/organizations/{organization}/deployments/{name}/gpu` | `deployment:8080` | 15 s | — |
+| `deployment-fit` | `GET` | `/organizations/{organization}/deployments/{name}/fit` | `deployment:8080` | 20 s | — |
 | `deployment-launch` | `POST` | `/organizations/{organization}/deployments/launch` | `deployment:8080` | 25 s | — |
 | `deployment-actions` | `POST` | `/organizations/{organization}/deployments/{name}/{action}`, where `action` is `cancel`, `stop`, `resume`, `end` or `extend` | `deployment:8080` | 25 s | — |
 | `usage-deployment` | `GET` | `/usage/organizations/{organization}/deployments/{name}/requests`, `.../requests/{requestId}`, `.../window` | `usage:8080` | 30 s | — |
