@@ -258,13 +258,14 @@ the agent.
   associated data), under a key it derives from the `engine_key_seed` with a fixed label. A sealed value copied to another row does not open
   there, and no new secret file exists. The seed is read at the first use, not at the start.
 - **Kept until the deployment ends.** The value stays through serving, a stop, a failure and a resume, because a resumed run downloads
-  again and needs it. It is cleared when the row lands in `ended`, and a check constraint of the table refuses an `ended` row that still holds one.
+  again and needs it (a value that no longer opens is the exception, below). It is cleared when the row lands in `ended`, and a check constraint of the table refuses an `ended` row that still holds one.
 - **Opened only to be sent.** Two things open it: the pipeline, for the download request, and a resume with `settings`, which sizes the model
   again and, when the model is gated, sends the token to Hugging Face with that read. Nothing else opens it. It is never an environment value, an
   argument or a mount of the engine, and never part of the idempotency hash, an event, a log line, an error text, an address or an answer.
   A detail that looks like a token is stored as `invalid`, and a line of an engine's log tail that holds one is masked with `***`.
 - **When it cannot be opened**, because the seed was changed after the launch, the run fails with the reason `model_access_denied` and the
-  customer launches again with the token. A different token always needs a new launch.
+  customer launches again with the token. A `resume` with `settings` treats such a value as no token: a gated model is refused 422 `model_gated` and
+  nothing changes, and a public one is resumed and the value is dropped from the row. A different token always needs a new launch.
 
 **What this does not protect:** someone who holds both the database and the seed file, the token in clear in the memory of
 deployment-service and of the agent, and the token on the wire between the two, which is plain `http` over the private network (the first
