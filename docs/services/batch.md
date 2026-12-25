@@ -158,11 +158,13 @@ pass inserts them, 1,000 per statement, in one short transaction. A bad line any
 ## A worker claims a line and holds the lock
 
 The claim is one query: the first `pending` line of an `in_progress` batch that has not expired, ordered by the
-batch's creation time, then batch id, then line number, `FOR UPDATE OF l SKIP LOCKED`. It passes over the lines of a model
-that is being changed ([below](#batches-wait-while-a-model-is-changed)). It runs in a transaction
-that stays open for the whole call to `inference-service`. The row lock is the lease. A killed worker loses its
-connection, PostgreSQL rolls the transaction back, and the line is `pending` again. `SKIP LOCKED` lets the second
-worker take the next line instead of waiting.
+batch's creation time, then batch id, then line number, `FOR UPDATE OF l SKIP LOCKED`. It passes over some lines of
+a model that is being changed ([below](#batches-wait-while-a-model-is-changed)): under a hold, only the lines of
+batches created after the hold's `createdAfter`, while older batches are still claimed; after a
+`503 model_switching`, all of the model's lines until the answer's `Retry-After` has passed. It runs in a
+transaction that stays open for the whole call to `inference-service`. The row lock is the lease. A killed worker
+loses its connection, PostgreSQL rolls the transaction back, and the line is `pending` again. `SKIP LOCKED` lets the
+second worker take the next line instead of waiting.
 
 The call goes to `carmona.batch.inference-url` with `id-organization`, `id-api-key`, `tier` and
 `batch-line: {batchId} {line} {batchCreatedAt}`, and an 11-minute timeout, above `inference-service`'s own

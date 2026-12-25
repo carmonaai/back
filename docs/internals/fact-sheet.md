@@ -176,8 +176,8 @@ takes the better of two random replicas that have room, by the used fraction of 
 - `BatchResource`: `/v1/files`, `/v1/files/{id}/content`, `/v1/batches`, `/v1/batches/{id}`,
   `/v1/batches/{id}/cancel`, and the internal `PUT /internal/batch-holds` (no gateway route).
 - Upload stores the content in S3-compatible object storage (MinIO in compose; `storage.*` in
-  `application.yaml` 46-55), deletes it **7 days** after it was written (`file-retention: 7d`, line 56; the
-  `expire-cron` sweep, line 45), never logs it, and is capped by the gateway's **4 MB** `/v1` body limit
+  `application.yaml` 50-59), deletes it **7 days** after it was written (`file-retention: 7d`, line 60; the
+  `expire-cron` sweep, line 49), never logs it, and is capped by the gateway's **4 MB** `/v1` body limit
   (OpenAI allows 200 MB — a known gap). In production the gateway hides the whole API behind a 404
   (`batch-enabled: false`, ADR 0009).
 - `BatchService` validates the whole file at creation: unique `custom_id`s, POST to `/v1/chat/completions`, one
