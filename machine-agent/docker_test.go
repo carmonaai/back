@@ -914,11 +914,12 @@ func TestExecOverNoSocketIsADialFailure(t *testing.T) {
 func TestTheGpuReadOverTheRealClient(t *testing.T) {
 	d := newDaemon(t)
 	a := runEngine(t, d)
-	d.with(func() { d.execOut = bytes.Join([][]byte{frame(1, "0, 5123, 8192, 37, 61, 142.31\n"), frame(1, "1, [N/A], 8192, 0, 40, 25.5\n")}, nil) })
+	d.with(func() { d.execOut = bytes.Join([][]byte{frame(1, "0, 5123, 8192, 37, 61, 142.31, 580.65.06, 300.00, 350.00, 4, 16\n"), frame(1, "1, [N/A], 8192, 0, 40, 25.5"+notAsked+"\n")}, nil) })
 	code, body := callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey)
 	wantCall(t, "two cards", code, body, 200, `{"gpus":[`+
-		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31},`+
-		`{"index":1,"memoryUsedMib":null,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":40,"powerWatts":25.5}]}`)
+		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31,`+
+		`"driver":"580.65.06","powerLimitWatts":300,"powerMaxWatts":350,"pcieGen":4,"pcieWidth":16},`+
+		`{"index":1,"memoryUsedMib":null,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":40,"powerWatts":25.5`+nulls+`}]}`)
 	d.with(func() { d.execRunning = true })
 	code, body = callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey)
 	wantCall(t, "an exec that does not end", code, body, 503, noReading)

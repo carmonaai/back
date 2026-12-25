@@ -247,7 +247,7 @@ func TestDownloadBesideARunningEngineIs202AndTheEngineStaysTheAnswer(t *testing.
 	}
 	code, body = callAgent(d.a, "GET", "/v1/engine/e1-s1", "", agentKey)
 	wantCall(t, "the download is not an engine", code, body, 404, `{"code":"unknown_engine"}`)
-	d.f.execLines = []string{"0, 1, 2, 3, 4, 5"}
+	d.f.execLines = []string{"0, 1, 2, 3, 4, 5" + notAsked}
 	if code, body = callAgent(d.a, "GET", "/v1/engine/e1/gpu", "", agentKey); code != 200 {
 		t.Errorf("GPU read beside a download: %d %s", code, body)
 	}
