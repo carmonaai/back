@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, the fit counts more for vLLM on one card
+
+On one card the [fit rule](services/catalog.md#does-a-model-fit) now counts 1.40 GiB plus 5 % of the weights for the engine's own part, since a large model was called fitting and then did not start. The automatic context there is a little smaller, and a context close to the old limit is refused. Several cards and GGUF files are counted as before. What the figure rests on is in [known ceilings](reference/gaps-ceilings.md).
+
 ## 2026-12-25, a launch on vLLM sizes its cache as before
 
 The platform now sends `--no-enable-extensible-kv-cache` with every new vLLM engine, at a launch and at a resume with new settings, so that a model that fits its cards tightly still starts on v0.35.0. A deployment made on the older engine and resumed without new settings stays as it was. On a machine whose agent does not know the switch, the engine is started once more without it and without `--reasoning-parser`: update that agent. See [the speed settings](operations/own-machine.md#the-speed-settings).
