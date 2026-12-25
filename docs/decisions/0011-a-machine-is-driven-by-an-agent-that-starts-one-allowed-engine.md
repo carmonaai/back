@@ -43,6 +43,8 @@ The agent has no timer that stops the engine when the backend goes quiet. Such a
 - **The network of the engine is open.** The engine container runs on Docker's default bridge network. From there it can open connections to the machine's local network and, through address translation, to the private network, and the model repository is the customer's choice. The agent does not close that network. The mitigation is a firewall rule on the machine, or a Docker network that has no route to private ranges. The [runbook](../operations/own-machine.md#close-the-network-of-the-engine) names both. Neither is applied for you, and neither has been tried on every kind of machine.
 - The agent is a second program in a second language. It lives in the repository and outside the Maven build, and its tests run in a Docker build stage.
 
+> **Update, 2026-12-25.** The agent holds one engine and one download, not one slot for both: a [download](../operations/own-machine.md#the-download-routes) may run beside a running engine, and the model that engine serves is never removed for room. An image of a second list, `AGENT_MORE_IMAGES`, is allowed as well as one of `AGENT_ALLOWED_IMAGES`.
+
 ## More information
 
 - [Run the stack on an own machine](../operations/own-machine.md) is the runbook: the command, the key, the stuck hold and the network.
