@@ -125,7 +125,8 @@ run has had no change.
 
 `context_tokens`, `slots` and `queue` of `deployment_resume` are optional. With any of them the deployment starts with
 new settings, the confirmation names them, and the service chooses the ones left out (`queue` 2). With none it keeps what it
-has. Chat has no way to make all three automatic again.
+has. A change of model (`deployment_swap`) takes none of the three: the new model runs with context, slots and queue all
+chosen by the service again (`queue` 2).
 
 `chat_test` makes an API key named `mcp-test` that lasts 10 minutes, sends one request of at most 64 tokens with it and
 revokes it. The secret is in no result and no log. The request needs no credit: the deployment's model is the
