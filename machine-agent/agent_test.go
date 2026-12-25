@@ -633,7 +633,9 @@ func (s *syncBuf) String() string {
 }
 
 func newTestAgent(f *fakeDocker) *Agent {
-	return newAgent(agentKey, []string{testImage}, f, log.New(io.Discard, "", 0))
+	a := newAgent(agentKey, []string{testImage}, f, log.New(io.Discard, "", 0))
+	a.cpuMax = func() string { return "" } // a CPU limit of the machine that runs the tests is no part of them
+	return a
 }
 
 func callAgent(a *Agent, method, path, body, key string) (int, string) {
