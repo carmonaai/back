@@ -121,7 +121,7 @@ past `carmona.model.max-active` (32) is `409 too_many_models`.
 The exception is an entry marked with `PUT /models/{id}/switching`. The next registration of its model id writes it again whatever the
 content, the same one included: `200`, the same entry and `created`, a new version, the mark gone, and `max-active` does not stand in
 its way. No call takes the mark off; registering the old content again does. `from` and `to` are a repository, `org/name` or
-`org/name (file.gguf)` with at most 200 characters before the file, and `readyAt` is when the new model is expected, in Unix seconds
+`org/name (file.gguf)` with at most 200 characters before the file, and `readyAt` is when the model `to` is expected, in Unix seconds
 above 0 (a past moment is allowed). A model-service built before the mark cannot read a marked row, so do not roll it back while an entry
 is marked.
 

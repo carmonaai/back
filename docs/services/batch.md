@@ -189,7 +189,7 @@ A change of a deployment's model must not put two models into one output file: a
 model finishes its open batches waits for the new model. batch-service
 has one internal call for that, `PUT /internal/batch-holds` with `{"model", "createdAfter"}`: the model as the
 batch names it, and a time in Unix seconds. deployment-service calls it at every look of a
-[change of model](deployment.md#the-change-of-model), from the phase `waiting_batch` on.
+[change of model](deployment.md#the-change-of-model), from the phase `waiting_batch` on, and no more once a cancel is asked in that phase.
 
 - **The hold.** While it lives, no worker claims a line of a batch of that model created after `createdAfter`.
   Older batches and other models run as usual.
