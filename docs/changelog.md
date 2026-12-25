@@ -6,7 +6,7 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 
 ## 2026-12-25, tool calls and thinking for more model families
 
-A vLLM engine now gets its tool-call parser from the words of the model's chat template: Qwen3.5 to 3.8, Qwen3-Coder (whose calls `hermes` could not read), Qwen3-Next, Qwen3-VL, GLM 4.5 to 5.3, Gemma 4, Nemotron 3, Granite 4, Hermes and SmolLM3 ([what a launch runs](services/catalog.md#what-a-launch-runs)). Qwen3.5 to 3.8, GLM 4.5 and 4.7 and Gemma 4 also get a reasoning parser, so thinking arrives in `reasoning`. Most of these have not run on a card ([row 130](reference/gaps-ceilings.md)). A machine's agent has to be updated to accept the new words; with an older one the engine starts without them.
+A vLLM engine now gets its tool-call parser from the words of the model's chat template: Qwen3.5 to 3.8, Qwen3-Coder (whose calls `hermes` could not read), Qwen3-Next, Qwen3-VL, GLM 4.5 to 5.3, Gemma 4, Nemotron 3, Granite 4, Hermes and SmolLM3 ([what a launch runs](services/catalog.md#what-a-launch-runs)). Qwen3.5 to 3.8, GLM 4.5 and 4.7 and Gemma 4 also get a reasoning parser, so thinking arrives in `reasoning`. Most of these have not run on a card ([row 130](reference/gaps-ceilings.md)). A machine's agent has to be updated to accept the new words. An older one refuses the flag by name and the engine starts without that flag alone: the reasoning parser and the cache-size switch no longer go together.
 
 ## 2026-12-25, the fit counts more for vLLM on one card
 
