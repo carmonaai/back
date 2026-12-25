@@ -99,7 +99,7 @@ A day or hour with no usage is not listed. Requests that ended in `error` are le
 
 ## Deployments
 
-A deployment is a model that an organization runs on a machine. Members read it. An owner or an admin launches, cancels, stops, resumes, ends and extends it. How a launch becomes a running engine is in [Deployment service](../services/deployment.md) and [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md), and the machines are in [Run the stack on an own machine](../operations/own-machine.md) and [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md). The five actions answer 409 `deployment_not_managed` on a deployment the operator made.
+A deployment is a model that an organization runs on a machine. Members read it. An owner or an admin launches, cancels, stops, resumes, ends and extends it, and changes its model. How a launch becomes a running engine is in [Deployment service](../services/deployment.md) and [ADR 0012](../decisions/0012-a-launch-is-a-row-that-a-pull-job-drives.md), and the machines are in [Run the stack on an own machine](../operations/own-machine.md) and [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md). The five actions and the cancel of a change of model answer 409 `deployment_not_managed` on a deployment the operator made.
 
 | Field | Meaning |
 |---|---|
@@ -119,6 +119,7 @@ A deployment is a model that an organization runs on a machine. Members read it.
 | `stateLimitSeconds` | How long the state the deployment is in may last, in whole seconds from `stateSince`: the budget of [the state](../services/deployment.md#a-launch), which for `downloading` follows the size of the model and for `starting_engine` grows while the engine's image comes in. Null for `serving`, for the landed states, on the operator's deployments and in the first answer of a launch (the 202); a replay and every read carry it |
 | `rental` | The money of a rented machine, which stays on a stopped, failed or ended deployment; null on a machine of your own and on the operator's. Amounts are millionths of a US dollar: `pricePerHourMicroUsd` (the whole offer, all its GPUs), `costSoFarMicroUsd` (all the runs of the deployment, each from its rent to its answered delete, or to now) and `maxCostMicroUsd`, the most that comes to: what the deleted runs cost plus what [the platform's own total](../operations/rented-machines.md#the-platforms-own-total) holds for a run not deleted. It is never below the cost; a run not deleted is in it with the grace after its time limit, a margin for the delete; with no run open or to come it equals the cost. The price, `limitAt`, `tier` and `machineRemoved` are the last run's. `limitAt` is when the run [is ended](../operations/rented-machines.md#the-limits-of-a-run). `idleLimitSeconds` is `rental.idle`, the time without a request after which the machine [is stopped](../operations/rented-machines.md#the-limits-of-a-run), and `idleSince` is the time since which a serving deployment has had none (null in every other state). `country` is the offer's, `tier` is `on-demand` or `spot`, `machineRemoved` says whether the provider proved the machine gone, and `extendable` whether the run could be given one more hour by [`extend`](#post-organizationsorgdeploymentsnameextend) (the budget is not asked here). While the deployment is `requested` and its run is not written yet, after a launch or a `resume`, `maxCostMicroUsd` has that run in it, at the last price read, for `rental.limit` and the grace. Before the first run there is the price, a cost of 0, and `limitAt`, `tier` and `machineRemoved` are null; a deployment that left `requested` with no run has a maximum of 0 |
 | `measuredDownloadMbps` | The download speed the platform measured on the machine of a run it [gave back as too slow](../operations/rented-machines.md#the-limits-of-a-run), in Mbps. Absent from every other answer |
+| `swap` | The newest [change of model](#post-organizationsorgdeploymentsnameswap) of the current run, open or ended; null when the run has had none. `phase` is `downloading`, `waiting_batch`, `draining`, `stopping_old`, `starting`, `finishing`, `going_back`, `done`, `failed`, `cancelled`, `rolled_back` or `ended`. `from` and `to` are the two repositories, with ` (file.gguf)` for one GGUF file. `download` is as above, for the new model. `answersRunning` and `batchLinesLeft` are what the old model still has to answer, null while not known. `readyAt` is a guess of when the new model answers, said only while `state` is `switching_model`. `reason` says why it did not end as asked. `startedAt`, and `endedAt`, null while it is open |
 
 The three cost fields (`costSoFarMicroBrl`, `debitedMicroBrl` and `servedSeconds`) are null for a deployment the operator made and 0 for a launched one that never went live. On a machine with a price of 0 the seconds count and both amounts stay 0. There is no figure for a month and no breakdown by run. How the meter debits is in [Deployment service](../services/deployment.md#what-a-deployment-costs).
 
@@ -221,7 +222,7 @@ A call with no `id-account` is a 401 with no body, and a caller who is not a mem
 
 ### GET /organizations/{org}/deployments/{name}/swap-check
 
-Whether another model could take the place of the one a deployment serves, on the machine it has. Any member reads it, with no body. It only answers: nothing is written, the machine is asked for its status and nothing else, and no call changes the model of a deployment yet. The query takes `model`, the Hugging Face repository, and optionally `revision` and `file` as a [launch](#post-organizationsorgdeploymentslaunch) takes them.
+Whether another model could take the place of the one a deployment serves, on the machine it has. Any member reads it, with no body. It only answers: nothing is written, the machine is asked for its status and nothing else; [the change itself](#post-organizationsorgdeploymentsnameswap) runs the same check again. The query takes `model`, the Hugging Face repository, and optionally `revision` and `file` as a [launch](#post-organizationsorgdeploymentslaunch) takes them.
 
 ```bash
 curl -s "$G/organizations/$ORG/deployments/$DEP/swap-check?model=Qwen/Qwen3-8B" -H "Authorization: Bearer $TOKEN"
@@ -249,6 +250,7 @@ The reasons, in the order they are tried. The first that holds is the answer:
 | `swap_running` | a change of model of this deployment is open |
 | `not_serving` | the deployment is not `serving` |
 | `rental_token_refused` | a gated model on a rented machine, to which no token is sent |
+| `rental_requirements` | a model that only one card can serve (a GGUF file) on a rented machine of two or more cards, as a launch refuses it. A full disk is `disk_too_small` |
 | a word of the catalog's [fit](../services/catalog.md#does-a-model-fit), such as `model_does_not_fit`, `needs_access` or `model_access_denied` | the model cannot run on this machine, or its numbers could not be had. A gated model is read with the token the deployment holds, on a machine of your own only |
 | `same_model` | the repository, the commit and, for GGUF, the file are what runs now |
 | `machine_too_old` | the machine's agent is older than version `3`, or it lists no image of the engine the model needs |
@@ -265,6 +267,26 @@ The reasons, in the order they are tried. The first that holds is the answer:
 | 503 | `model_facts_unavailable`, or no body | Hugging Face or the machine gave nothing usable |
 
 A call with no `id-account` is a 401 with no body, and a caller who is not a member gets the 404 of the organization first.
+
+### POST /organizations/{org}/deployments/{name}/swap
+
+Owner or admin. Changes the model of a serving deployment on the machine it has: the model id and the keys stay, and the old model goes on serving while the new one is fetched. The body is `{"model": "Qwen/Qwen3-8B"}`, with `revision` and `file` optional, as in the [check](#get-organizationsorgdeploymentsnameswap-check). The check runs again, and the change is opened only where it says `fits`. 202 with the deployment, whose `swap` is in the phase `downloading`; 200 with it when the open change is of the same model, revision and file. The event is `swap_started`. No step of the pipeline drives a change yet: it stays in `downloading` until the deployment leaves `serving`, which ends it as `ended`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_request` | as in the check |
+| 403 | `manager_required` | the caller is not an owner or an admin |
+| 404 | `deployment_not_found` | the organization has no deployment of this name |
+| 409 | `swap_running`, `not_serving`, `machine_too_old`, `same_model`, `too_little_time` | the check's reason of the same word; `swap_running` also when another change was opened meanwhile |
+| 409 | `organization_not_active` | the organization is not active, as for a `resume` |
+| 409 | `deployment_ended` | the deployment is `ended` |
+| 422 | the other reasons of the check | `disk_too_small`, `rental_token_refused`, `rental_requirements`, `model_gated` and the words of the fit, also those of a `cannot_tell` |
+| 422 | `offer_unknown` | the machine left the configuration, or a rented one on an organization that may no longer rent |
+| 503 | `model_facts_unavailable`, or no body | Hugging Face or the machine gave nothing usable |
+
+### DELETE /organizations/{org}/deployments/{name}/swap
+
+Owner or admin, no body. Asks to cancel the open change while the old engine still runs, in the phases `downloading`, `waiting_batch` and `draining`: 202 with the deployment. 200 when the newest change of the run is `cancelled` already. 409 `swap_too_late` in every other phase, and when the run has had no change. No step of the pipeline acts on the request yet.
 
 ### POST /organizations/{org}/deployments/{name}/cancel, stop, resume and end
 
@@ -316,6 +338,12 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 409 | `deployment_not_managed` | this deployment was made by the operator, so this can be done only by the operator |
 | 409 | `deployment_ended` | the deployment has ended for good |
 | 409 | `price_changed` | the machine costs more per hour than the price that was sent, nothing was rented |
+| 409 | `swap_running` | a change of the model is running already |
+| 409 | `not_serving` | the deployment is not serving |
+| 409 | `machine_too_old` | the machine cannot change to this model, its agent is too old or does not allow the engine |
+| 409 | `same_model` | the deployment runs this model already |
+| 409 | `too_little_time` | the time left on the machine is too short for the change |
+| 409 | `swap_too_late` | there is no change of the model that can still be cancelled |
 | 422 | `offer_unknown` | no machine is offered under this id |
 | 422 | `idempotency_conflict` | this idempotency key was used with another request |
 | 422 | `model_not_found` | the model repository was not found or is private |
@@ -334,6 +362,9 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `rental_token_refused` | a rented machine takes no Hugging Face token |
 | 422 | `rental_budget_short` | the spending limit for rented machines is used up, nothing was rented |
 | 422 | `rental_requirements` | the machine does not meet the requirements for renting (memory, disk, driver, number of cards or price) |
+| 422 | `disk_too_small` | the disk of the machine does not hold the new model |
+| 422 | `needs_access` | the model is gated and the deployment holds no token that can read it |
+| 422 | `architecture_unsupported` | the architecture of the model is not supported by the engine versions the platform runs |
 | 503 | `model_facts_unavailable` | the model information could not be read now, try again later |
 | 503 | `billing_unavailable` | the balance could not be read |
 | 503 | `provider_unavailable` | the provider did not confirm the new end, try again later |

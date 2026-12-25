@@ -123,7 +123,7 @@ a retry would replay tokens the client has — the stream carries the error and 
 
 | Hop | Connect | Read | Set in |
 |---|---|---|---|
-| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions` and `/v1/models` 660 s, files and batches 60 s, `/mcp` 60 s, a deployment launch and the verbs on a deployment 25 s, the catalog reads, the fit of a deployment and the swap check 20 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
+| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions` and `/v1/models` 660 s, files and batches 60 s, `/mcp` 60 s, a deployment launch, the verbs on a deployment and the change of its model 25 s, the catalog reads, the fit of a deployment and the swap check 20 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
 | Feign clients (account, auth, usage, billing, batch, model, organization, deployment services) | 1000 ms | 3 s; 5 s for deployment → model and deployment → billing | `spring.cloud.openfeign.client.config.<name>` |
 | gateway → auth (key lookup, JWKS) | 1000 ms | 2 s | `GatewayApplication` |
 | mcp-service → gateway (a tool's calls) | 2000 ms | 30 s; no redirect, no retry; an answer cut at 8 MiB | `Gateway` |
