@@ -191,7 +191,7 @@ schedule, in a transaction of its own. It is a new table, so its migration lifts
 `V2026.11.15.001__create_tables.sql` of deployment-service makes `deployment` (`UNIQUE (organization_id, name)`; the name
 must match `^[a-z0-9][a-z0-9._-]{0,63}$` and the state is one of a closed set of words, a named `CHECK`),
 `machine` (the computers the operator declared, `UNIQUE (deployment_id, position)`) and `loaded_model` (one line for each
-connect, `stopped_at` null while it serves). A deployment row is never deleted or renamed: an ended deployment keeps its
+connect, launch and change of model that served, `stopped_at` null while it serves). A deployment row is never deleted or renamed: an ended deployment keeps its
 row, and because the key does not look at the state, its name stays taken. A second migration adds a partial unique index,
 `loaded_model_one_open_per_deployment`, so that at most one line of a deployment is open whatever the code above does. A third
 migration adds the nullable `declared_model` column to `deployment`: the Hugging Face repository the operator said the deployment will
@@ -205,7 +205,7 @@ to, and it is null for a deployment of the operator's calls, which that job neve
 makes that a rule of the table, since the new states need a `wanted`. Next to it the row keeps `reason` (why it is not live, a fixed word of the
 service), `run` (1 for the first launch, one more at every resume, 0 for an operator's deployment), `step` and `attempts` (where the job is inside the
 state), `next_run_at` and `lease_until` (when the row is looked at next, and who holds it until when), `spec` (what the customer asked for, as JSON),
-`kv_tokens` (the engine's KV cache, read before it goes live; 0 when the engine states none, as llama.cpp), and `idempotency_key` and `request_hash` (so that a launch sent twice gives back one row).
+`kv_tokens` (the engine's KV cache, read before it serves; 0 when the engine states none, as llama.cpp), and `idempotency_key` and `request_hash` (so that a launch sent twice gives back one row).
 Four more named checks and a key hold the rest: `deployment_managed_has_spec` (a launched row always has its spec),
 `deployment_wanted_known`, `deployment_wanted_matches_state` (a row that has landed in `stopped`, `failed` or `ended` is in the state it wanted),
 `deployment_pipeline_due` (a launched row that has not landed always has a next look, so a step that forgot to set one fails at once and does not freeze the
