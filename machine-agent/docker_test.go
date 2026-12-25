@@ -454,6 +454,34 @@ func TestCreateBodyHasGpuAndShmAndStopTimeoutAndLabels(t *testing.T) {
 	sameJSON(t, "Cmd", body["Cmd"], string(args))
 }
 
+// The cache in RAM of --kv-offloading-size is a file in /dev/shm: the create call asks for that much more, and no other setting moves.
+func TestShmGrowsWithTheOffloadingSizeAndNoOtherSettingMoves(t *testing.T) {
+	create := func(extra ...string) (body map[string]any, shm any) {
+		d := newDaemon(t)
+		a := agentOver(d)
+		a.machine = readMachine(func() (uint64, error) { return 2 << 40, nil })
+		if code, out := putEngine(a, "e1", goodWith(extra...)); code != 202 {
+			t.Fatalf("PUT: got %d %s, want 202", code, out)
+		}
+		waitPhase(t, a, "e1", "RUNNING")
+		body = d.createdBody()
+		hc := body["HostConfig"].(map[string]any)
+		shm = hc["ShmSize"]
+		delete(hc, "ShmSize")
+		delete(body, "Cmd") // the arguments and their hash differ by the flag itself
+		delete(body, "Labels")
+		return body, shm
+	}
+	plain, shm := create()
+	sameJSON(t, "ShmSize without the flag", shm, `2147483648`)
+	want, _ := json.Marshal(plain)
+	for gib, bytes := range map[string]string{"1": "3221225472", "24": "27917287424"} {
+		body, shm := create("--kv-offloading-size", gib)
+		sameJSON(t, "ShmSize with "+gib+" GiB", shm, bytes)
+		sameJSON(t, "the rest with "+gib+" GiB", body, string(want))
+	}
+}
+
 func TestKeyIsInTheEnvOfTheCreateCallAndInNoArgument(t *testing.T) {
 	d := newDaemon(t)
 	runEngine(t, d)
@@ -794,7 +822,7 @@ func TestExecBodiesAreFixedAndTheCallsAreThree(t *testing.T) {
 	sameLines(t, "lines", lines, []string{strings.TrimSuffix(gpuLine, "\n")})
 	sameLines(t, "calls", d.seen(""), []string{"POST /containers/" + engineName + "/exec", "POST /exec/exec-1/start", "GET /exec/exec-1/json"})
 	sameJSON(t, "create body", d.execBody, `{"AttachStdout":true,"AttachStderr":false,"Tty":false,"Cmd":["nvidia-smi",
-		"--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw","--format=csv,noheader,nounits"]}`)
+		"--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,driver_version,power.limit,power.max_limit,pcie.link.gen.max,pcie.link.width.current","--format=csv,noheader,nounits"]}`)
 	sameJSON(t, "start body", d.startBody, `{"Detach":false,"Tty":false}`)
 }
 
@@ -914,11 +942,12 @@ func TestExecOverNoSocketIsADialFailure(t *testing.T) {
 func TestTheGpuReadOverTheRealClient(t *testing.T) {
 	d := newDaemon(t)
 	a := runEngine(t, d)
-	d.with(func() { d.execOut = bytes.Join([][]byte{frame(1, "0, 5123, 8192, 37, 61, 142.31\n"), frame(1, "1, [N/A], 8192, 0, 40, 25.5\n")}, nil) })
+	d.with(func() { d.execOut = bytes.Join([][]byte{frame(1, "0, 5123, 8192, 37, 61, 142.31, 580.65.06, 300.00, 350.00, 4, 16\n"), frame(1, "1, [N/A], 8192, 0, 40, 25.5"+notAsked+"\n")}, nil) })
 	code, body := callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey)
 	wantCall(t, "two cards", code, body, 200, `{"gpus":[`+
-		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31},`+
-		`{"index":1,"memoryUsedMib":null,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":40,"powerWatts":25.5}]}`)
+		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31,`+
+		`"driver":"580.65.06","powerLimitWatts":300,"powerMaxWatts":350,"pcieGen":4,"pcieWidth":16},`+
+		`{"index":1,"memoryUsedMib":null,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":40,"powerWatts":25.5`+nulls+`}]}`)
 	d.with(func() { d.execRunning = true })
 	code, body = callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey)
 	wantCall(t, "an exec that does not end", code, body, 503, noReading)

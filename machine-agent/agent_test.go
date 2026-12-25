@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -215,6 +216,33 @@ func TestValidateEveryFlagRule(t *testing.T) {
 		{"tensor 9", goodWith("--tensor-parallel-size", "9"), "--tensor-parallel-size"},
 		{"the three switches", goodWith("--enable-prompt-tokens-details", "--enable-per-request-metrics", "--enable-auto-tool-choice"), ""},
 		{"a switch with a value", goodWith("--enable-auto-tool-choice", "true"), "--enable-auto-tool-choice"},
+		{"batch budget low", goodWith("--max-num-batched-tokens", "2048"), ""},
+		{"batch budget high", goodWith("--max-num-batched-tokens", "65536"), ""},
+		{"batch budget below", goodWith("--max-num-batched-tokens", "2047"), "--max-num-batched-tokens"},
+		{"batch budget above", goodWith("--max-num-batched-tokens", "65537"), "--max-num-batched-tokens"},
+		{"batch budget twice", goodWith("--max-num-batched-tokens", "4096", "--max-num-batched-tokens", "4096"), "--max-num-batched-tokens"},
+		{"batch budget without a value", goodWith("--max-num-batched-tokens"), "--max-num-batched-tokens"},
+		{"offloading low", goodWith("--kv-offloading-size", "1"), ""},
+		{"offloading high", goodWith("--kv-offloading-size", "1024"), ""},
+		{"offloading below", goodWith("--kv-offloading-size", "0"), "--kv-offloading-size"},
+		{"offloading above", goodWith("--kv-offloading-size", "1025"), "--kv-offloading-size"},
+		{"offloading a fraction", goodWith("--kv-offloading-size", "1.5"), "--kv-offloading-size"},
+		{"offloading twice", goodWith("--kv-offloading-size", "8", "--kv-offloading-size", "8"), "--kv-offloading-size"},
+		{"offloading without a value", goodWith("--kv-offloading-size"), "--kv-offloading-size"},
+		{"drafting 1", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1}`), ""},
+		{"drafting 4", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":4}`), ""},
+		{"drafting 0", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":0}`), "--speculative-config"},
+		{"drafting 5", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":5}`), "--speculative-config"},
+		{"drafting with a model after", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1,"model":"org/other"}`), "--speculative-config"},
+		{"drafting with a model before", goodWith("--speculative-config", `{"model":"org/other","method":"mtp","num_speculative_tokens":1}`), "--speculative-config"},
+		{"drafting with text before", goodWith("--speculative-config", `x{"method":"mtp","num_speculative_tokens":1}`), "--speculative-config"},
+		{"drafting another method", goodWith("--speculative-config", `{"method":"ngram","num_speculative_tokens":1}`), "--speculative-config"},
+		{"drafting with a space", goodWith("--speculative-config", `{"method":"mtp", "num_speculative_tokens":1}`), "--speculative-config"},
+		{"drafting with a further member", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1,"draft_tensor_parallel_size":1}`), "--speculative-config"},
+		{"drafting with a line break after", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1}`+"\n"), "--speculative-config"},
+		{"drafting twice", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1}`, "--speculative-config", `{"method":"mtp","num_speculative_tokens":1}`), "--speculative-config"},
+		{"drafting without a value", goodWith("--speculative-config"), "--speculative-config"},
+		{"the threads of llama.cpp", goodWith("-t", "4"), "-t"},
 		{"revision uppercase", goodSet("--revision", strings.Repeat("A", 40)), "--revision"},
 		{"revision 39", goodSet("--revision", strings.Repeat("a", 39)), "--revision"},
 		{"revision a branch", goodSet("--revision", "main"), "--revision"},
@@ -656,7 +684,7 @@ func wantCall(t *testing.T, what string, code int, body string, wantCode int, wa
 	}
 }
 
-// statusHead is a status body without what it says about the disk and the cache (download_api_test.go asserts those).
+// statusHead is a status body without what it says about the disk, the machine and the cache (tested on their own).
 func statusHead(body string) string {
 	head, _, _ := strings.Cut(body, `,"diskFreeBytes":`)
 	return head + "}"
@@ -1135,7 +1163,14 @@ func TestNoBodyOrKeyIsLogged(t *testing.T) {
 
 // ---- the GPU read: GET /v1/engine/{id}/gpu ----
 
-const wantGpuCmd = "nvidia-smi --query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits"
+const wantGpuCmd = "nvidia-smi --query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw," +
+	"driver_version,power.limit,power.max_limit,pcie.link.gen.max,pcie.link.width.current --format=csv,noheader,nounits"
+
+// notAsked are the five newer fields of a line from a card that reports none of them, and nulls is what the answer then says.
+const (
+	notAsked = ", [N/A], [N/A], [N/A], [N/A], [N/A]"
+	nulls    = `,"driver":null,"powerLimitWatts":null,"powerMaxWatts":null,"pcieGen":null,"pcieWidth":null`
+)
 
 const noReading = `{"code":"gpu_unavailable"}`
 
@@ -1162,11 +1197,12 @@ func getGPU(a *Agent) (int, string) { return callAgent(a, "GET", "/v1/engine/e1/
 
 func TestGpuTwoCardsGiveTwoObjectsAndTheCommandIsFixed(t *testing.T) {
 	f := newFake()
-	a := gpuAgent(t, f, "0, 5123, 8192, 37, 61, 142.31", "1, 0, 8192, 0, 40, 25.5")
+	a := gpuAgent(t, f, "0, 5123, 8192, 37, 61, 142.31, 580.65.06, 300.00, 350.00, 4, 16", "1, 0, 8192, 0, 40, 25.5"+notAsked)
 	code, body := getGPU(a)
 	wantCall(t, "two cards", code, body, 200, `{"gpus":[`+
-		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31},`+
-		`{"index":1,"memoryUsedMib":0,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":40,"powerWatts":25.5}]}`)
+		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31,`+
+		`"driver":"580.65.06","powerLimitWatts":300,"powerMaxWatts":350,"pcieGen":4,"pcieWidth":16},`+
+		`{"index":1,"memoryUsedMib":0,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":40,"powerWatts":25.5`+nulls+`}]}`)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.execName != "carmona-engine-e1" || strings.Join(f.execCmd, " ") != wantGpuCmd || len(f.execCmd) != 3 {
@@ -1179,16 +1215,16 @@ func TestGpuTwoCardsGiveTwoObjectsAndTheCommandIsFixed(t *testing.T) {
 
 func TestGpuNotAvailableFieldsAreNull(t *testing.T) {
 	f := newFake()
-	a := gpuAgent(t, f, "0, [N/A], [Not Supported], , 61, [N/A]")
+	a := gpuAgent(t, f, "0, [N/A], [Not Supported], , 61, [N/A], [N/A], [Not Supported], , [N/A], [N/A]")
 	code, body := getGPU(a)
-	wantCall(t, "nulls", code, body, 200, `{"gpus":[{"index":0,"memoryUsedMib":null,"memoryTotalMib":null,"utilizationPercent":null,"temperatureC":61,"powerWatts":null}]}`)
+	wantCall(t, "nulls", code, body, 200, `{"gpus":[{"index":0,"memoryUsedMib":null,"memoryTotalMib":null,"utilizationPercent":null,"temperatureC":61,"powerWatts":null`+nulls+`}]}`)
 }
 
 func TestGpuSixteenCardsAreRead(t *testing.T) {
 	f := newFake()
 	var lines []string
 	for i := 0; i < 16; i++ {
-		lines = append(lines, strconv.Itoa(i)+", 1, 2, 3, 4, 5")
+		lines = append(lines, strconv.Itoa(i)+", 1, 2, 3, 4, 5"+notAsked)
 	}
 	a := gpuAgent(t, f, lines...)
 	code, body := getGPU(a)
@@ -1205,9 +1241,6 @@ func TestGpuOutputThatIsNotAReadingIs503(t *testing.T) {
 		seventeen = append(seventeen, strconv.Itoa(i)+", 1, 2, 3, 4, 5")
 	}
 	for name, lines := range map[string][]string{
-		"no line":              nil,
-		"five fields":          {"0, 5123, 8192, 37, 61"},
-		"seven fields":         {"0, 5123, 8192, 37, 61, 142.31, 9"},
 		"17 lines":             seventeen,
 		"NaN":                  {"0, NaN, 8192, 37, 61, 142.31"},
 		"NaN power":            {"0, 1, 8192, 37, 61, NaN"},
@@ -1222,21 +1255,35 @@ func TestGpuOutputThatIsNotAReadingIs503(t *testing.T) {
 		"power 7 digits":       {"0, 1, 2, 37, 61, 1234567"},
 		"power hex":            {"0, 1, 2, 37, 61, 0x10"},
 		"a unit left in":       {"0, 5123 MiB, 8192, 37, 61, 5"},
-		"text":                 {"No devices were found"},
 		"index 256":            {"256, 1, 2, 3, 4, 5"},
 		"index not available":  {"[N/A], 1, 2, 3, 4, 5"},
 		"index repeated":       {"0, 1, 2, 3, 4, 5", "0, 1, 2, 3, 4, 5"},
 		"index descending":     {"1, 1, 2, 3, 4, 5", "0, 1, 2, 3, 4, 5"},
 		"a blank line between": {good, "", "1, 1, 2, 3, 4, 5"},
 	} {
+		for i := range lines {
+			if lines[i] != "" {
+				lines[i] += notAsked
+			}
+		}
 		f := newFake()
 		a := gpuAgent(t, f, lines...)
 		code, body := getGPU(a)
 		wantCall(t, name, code, body, 503, noReading)
 	}
+	for name, lines := range map[string][]string{ // as they stand: here the count is what refuses
+		"no line":       nil,
+		"text":          {"No devices were found"},
+		"six fields":    {good},
+		"ten fields":    {good + ", 580.65.06, 300, 350, 4"},
+		"twelve fields": {good + notAsked + ", 16"},
+	} {
+		code, body := getGPU(gpuAgent(t, newFake(), lines...))
+		wantCall(t, name, code, body, 503, noReading)
+	}
 	f := newFake()
 	f.execExit = 1
-	a := gpuAgent(t, f, good)
+	a := gpuAgent(t, f, good+notAsked)
 	code, body := getGPU(a)
 	wantCall(t, "exit code 1 with a good line", code, body, 503, noReading)
 }
@@ -1255,7 +1302,7 @@ func TestGpuAnswersByTheStateOfTheEngine(t *testing.T) {
 	waitPhase(t, a, "e1", "RUNNING")
 	code, body = callAgent(a, "GET", "/v1/engine/e2/gpu", "", agentKey)
 	wantCall(t, "another id", code, body, 404, `{"code":"unknown_engine"}`)
-	f.execLines = []string{"0, 1, 2, 3, 4, 5"}
+	f.execLines = []string{"0, 1, 2, 3, 4, 5" + notAsked}
 	code, _ = getGPU(a)
 	wantCall(t, "running", code, "", 200, "")
 	for _, s := range []string{"exited", "dead", "created", "removing"} {
@@ -1316,7 +1363,7 @@ func TestGpuDockerAnswersAreMappedAndLogged(t *testing.T) {
 
 func TestGpuRoutingAndTheKey(t *testing.T) {
 	f := newFake()
-	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5")
+	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5"+notAsked)
 	code, body := callAgent(a, "GET", "/v1/engine/e1/gpu", "", "")
 	wantCall(t, "no bearer", code, body, 401, "")
 	code, body = callAgent(a, "GET", "/v1/engine/e1/gpu", "", "wrong-key-0123456789-0123456789-0123456789")
@@ -1341,7 +1388,7 @@ func TestGpuRoutingAndTheKey(t *testing.T) {
 func TestGpuReadRunsOutsideTheLockOfTheAgent(t *testing.T) {
 	f := newFake()
 	f.execGate = make(chan struct{})
-	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5")
+	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5"+notAsked)
 	done := make(chan int)
 	go func() { code, _ := getGPU(a); done <- code }()
 	execEntered(t, f)
@@ -1364,7 +1411,7 @@ func TestGpuReadRunsOutsideTheLockOfTheAgent(t *testing.T) {
 func TestGpuASecondReadDuringAnExecIs503AtOnce(t *testing.T) {
 	f := newFake()
 	f.execGate = make(chan struct{})
-	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5")
+	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5"+notAsked)
 	done := make(chan int)
 	go func() { code, _ := getGPU(a); done <- code }()
 	execEntered(t, f)
@@ -1386,7 +1433,7 @@ func TestGpuAfterATimeoutNoNewExecUntilTheOldOneEnds(t *testing.T) {
 	f := newFake()
 	f.execGate = make(chan struct{}) // never closed: nvidia-smi hangs
 	f.execID, f.running = "x9", true
-	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5")
+	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5"+notAsked)
 	a.gpuTimeout = 50 * time.Millisecond
 	code, body := getGPU(a)
 	wantCall(t, "the timeout", code, body, 503, noReading)
@@ -1421,7 +1468,7 @@ func TestGpuAfterATimeoutNoNewExecUntilTheOldOneEnds(t *testing.T) {
 func TestGpuReadDoesNotDelayAStop(t *testing.T) {
 	f := newFake()
 	f.execGate = make(chan struct{})
-	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5")
+	a := gpuAgent(t, f, "0, 1, 2, 3, 4, 5"+notAsked)
 	go getGPU(a)
 	execEntered(t, f)
 	code, _ := callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
@@ -1433,19 +1480,19 @@ func TestGpuReadDoesNotDelayAStop(t *testing.T) {
 // W2-16: a real machine prints decimals in the four whole-number fields.
 func TestGpuDecimalsAreRoundedToWholeNumbers(t *testing.T) {
 	f := newFake()
-	a := gpuAgent(t, f, "0, 5921, 8192, 0, 51.94, 51.99", "1, 5921, 8192, 0, 49.47, 23.61")
+	a := gpuAgent(t, f, "0, 5921, 8192, 0, 51.94, 51.99"+notAsked, "1, 5921, 8192, 0, 49.47, 23.61"+notAsked)
 	code, body := getGPU(a)
 	wantCall(t, "measured lines", code, body, 200, `{"gpus":[`+
-		`{"index":0,"memoryUsedMib":5921,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":52,"powerWatts":51.99},`+
-		`{"index":1,"memoryUsedMib":5921,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":49,"powerWatts":23.61}]}`)
+		`{"index":0,"memoryUsedMib":5921,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":52,"powerWatts":51.99`+nulls+`},`+
+		`{"index":1,"memoryUsedMib":5921,"memoryTotalMib":8192,"utilizationPercent":0,"temperatureC":49,"powerWatts":23.61`+nulls+`}]}`)
 	// a decimal in each of the other three whole-number fields, so that putting any one of them back to optInt fails
-	code, body = getGPU(gpuAgent(t, newFake(), "0, 5921.4, 8192.5, 0.6, 49.47, 23.61"))
+	code, body = getGPU(gpuAgent(t, newFake(), "0, 5921.4, 8192.5, 0.6, 49.47, 23.61"+notAsked))
 	wantCall(t, "decimals in memory and utilization", code, body, 200,
-		`{"gpus":[{"index":0,"memoryUsedMib":5921,"memoryTotalMib":8193,"utilizationPercent":1,"temperatureC":49,"powerWatts":23.61}]}`)
+		`{"gpus":[{"index":0,"memoryUsedMib":5921,"memoryTotalMib":8193,"utilizationPercent":1,"temperatureC":49,"powerWatts":23.61`+nulls+`}]}`)
 	for in, want := range map[string]int{"49.5": 50, "49.499": 49, "0.4": 0, "0.5": 1, "5921.0": 5921} {
 		f := newFake()
-		code, body := getGPU(gpuAgent(t, f, "0, 1, 2, 3, "+in+", 5"))
-		wantCall(t, "rounding "+in, code, body, 200, `{"gpus":[{"index":0,"memoryUsedMib":1,"memoryTotalMib":2,"utilizationPercent":3,"temperatureC":`+strconv.Itoa(want)+`,"powerWatts":5}]}`)
+		code, body := getGPU(gpuAgent(t, f, "0, 1, 2, 3, "+in+", 5"+notAsked))
+		wantCall(t, "rounding "+in, code, body, 200, `{"gpus":[{"index":0,"memoryUsedMib":1,"memoryTotalMib":2,"utilizationPercent":3,"temperatureC":`+strconv.Itoa(want)+`,"powerWatts":5`+nulls+`}]}`)
 	}
 }
 
@@ -1466,7 +1513,136 @@ func TestGpuDecimalFormsThatStayRefused(t *testing.T) {
 		"comma decimal":      "0, 1, 2, 3, 49,5, 5",
 	} {
 		f := newFake()
-		code, body := getGPU(gpuAgent(t, f, line))
+		code, body := getGPU(gpuAgent(t, f, line+notAsked))
 		wantCall(t, name, code, body, 503, noReading)
+	}
+}
+
+func TestGpuANewFieldNeverCostsTheReading(t *testing.T) {
+	const six = "0, 1, 2, 3, 4, 5"
+	for name, c := range map[string]struct{ new, want string }{
+		"nonsense":              {", 580.65 beta, NaN, 1e999, four, -1", nulls},
+		"an unknown error":      {", [Unknown Error], [Unknown Error], [Unknown Error], [Unknown Error], [Unknown Error]", nulls},
+		"units and decimals":    {", 580.65.06-open, 300 W, 3.4567, 4.5, x16", nulls},
+		"a driver of 20":        {", 1.2.3.4.5.6.7.8.9.10, [N/A], [N/A], [N/A], [N/A]", `,"driver":"1.2.3.4.5.6.7.8.9.10","powerLimitWatts":null,"powerMaxWatts":null,"pcieGen":null,"pcieWidth":null`},
+		"a driver of 21":        {", 1.2.3.4.5.6.7.8.9.100, [N/A], [N/A], [N/A], [N/A]", nulls},
+		"one wrong among right": {", 580.65.06, [N/A], 350.00, Gen4, 16", `,"driver":"580.65.06","powerLimitWatts":null,"powerMaxWatts":350,"pcieGen":null,"pcieWidth":16`},
+	} {
+		code, body := getGPU(gpuAgent(t, newFake(), six+c.new))
+		wantCall(t, name, code, body, 200, `{"gpus":[{"index":0,"memoryUsedMib":1,"memoryTotalMib":2,"utilizationPercent":3,"temperatureC":4,"powerWatts":5`+c.want+`}]}`)
+	}
+}
+
+// ---- the speed settings ----
+
+// /dev/shm is memory: the cache of --kv-offloading-size and 16 GiB beside it must fit the machine's.
+func TestOffloadingNeedsItsSizeAnd16GiBMoreOfRAM(t *testing.T) {
+	ram := func(gib uint64) func() (uint64, error) { return func() (uint64, error) { return gib << 30, nil } }
+	unknown := func() (uint64, error) { return 0, errors.New("no reading") }
+	for name, c := range map[string]struct {
+		mem  func() (uint64, error)
+		args []string
+		ok   bool
+		shm  int // GiB of /dev/shm over the 2 of every engine
+	}{
+		"16 on 32":                           {ram(32), goodWith("--kv-offloading-size", "16"), true, 16},
+		"17 on 32":                           {ram(32), goodWith("--kv-offloading-size", "17"), false, 0},
+		"1, memory not known":                {unknown, goodWith("--kv-offloading-size", "1"), false, 0},
+		"without the flag on 32":             {ram(32), goodArgs(), true, 0},
+		"without the flag, memory not known": {unknown, goodArgs(), true, 0},
+	} {
+		f := newFake()
+		a := newTestAgent(f)
+		a.machine = readMachine(c.mem)
+		code, body := putEngine(a, "e1", c.args)
+		if !c.ok {
+			wantCall(t, name, code, body, 422, `{"code":"argument_not_allowed","flag":"--kv-offloading-size"}`)
+			if code == 422 && (f.count(&f.ensured) != 0 || f.container() != nil) {
+				t.Errorf("%s: a refused request reached Docker", name)
+			}
+			continue
+		}
+		wantCall(t, name, code, body, 202, `{"id":"e1","phase":"PULLING"}`)
+		waitPhase(t, a, "e1", "RUNNING")
+		if f.spec.ShmExtraGiB != c.shm {
+			t.Errorf("%s: asked for %d GiB of shared memory over the base, want %d", name, f.spec.ShmExtraGiB, c.shm)
+		}
+	}
+}
+
+// tableFlags is what GET /v1/status must say as flags: the keys of each kind's table, sorted.
+func tableFlags() map[string][]string {
+	m := map[string][]string{}
+	for kind, table := range kinds {
+		m[kind] = slices.Sorted(maps.Keys(table.flags))
+	}
+	return m
+}
+
+// The list is made from the tables, so a new row needs no edit elsewhere. The backend sends a speed setting only when it stands here.
+func TestStatusSaysTheFlagsOfEveryKind(t *testing.T) {
+	_, body := callAgent(newTestAgent(newFake()), "GET", "/v1/status", "", agentKey)
+	var got struct{ Flags map[string][]string }
+	if err := json.Unmarshal([]byte(body), &got); err != nil || !maps.EqualFunc(got.Flags, tableFlags(), slices.Equal[[]string]) {
+		t.Errorf("want the flags of the tables %v, got %s", tableFlags(), body)
+	}
+	for kind, names := range map[string][]string{"vllm": {"--kv-offloading-size", "--max-num-batched-tokens", "--speculative-config"}, "llamacpp": {"-t"}} {
+		for _, name := range names {
+			if !slices.Contains(got.Flags[kind], name) {
+				t.Errorf("%s: the status does not say %s", kind, name)
+			}
+		}
+	}
+}
+
+// ---- the status: what the machine is ----
+
+func TestStatusSaysWhatTheMachineIs(t *testing.T) {
+	a := newTestAgent(newFake()) // as it starts: the memory of this very machine
+	_, body := callAgent(a, "GET", "/v1/status", "", agentKey)
+	var got struct {
+		Machine *struct {
+			Cores       int
+			MemoryBytes uint64
+		}
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil || got.Machine == nil || got.Machine.Cores != runtime.GOMAXPROCS(0) || got.Machine.MemoryBytes == 0 {
+		t.Errorf("want the cores and the memory of the machine, got %s", body)
+	}
+}
+
+func TestStatusAnswersWithAnUnreadableMemory(t *testing.T) {
+	a := newTestAgent(newFake())
+	cores := strconv.Itoa(runtime.GOMAXPROCS(0))
+	for want, mem := range map[string]func() (uint64, error){
+		`"machine":{"cores":` + cores + `,"memoryBytes":null},`:         func() (uint64, error) { return 0, errors.New("no reading") },
+		`"machine":{"cores":` + cores + `,"memoryBytes":134217728000},`: func() (uint64, error) { return 134_217_728_000, nil },
+	} {
+		a.machine = readMachine(mem)
+		code, body := callAgent(a, "GET", "/v1/status", "", agentKey)
+		if code != 200 || !strings.Contains(body, want) {
+			t.Errorf("got %d %s, want %s", code, body, want)
+		}
+	}
+}
+
+func TestTheContainersMemoryLimitWinsWhenItIsSmaller(t *testing.T) {
+	const meminfo = "MemTotal:       32000000 kB\nMemAvailable:   16384000 kB\n"
+	const total = 32_768_000_000
+	for name, c := range map[string]struct {
+		limit string
+		want  uint64
+	}{
+		"a smaller limit": {"8589934592\n", 8_589_934_592},
+		"a larger limit":  {"68719476736\n", total},
+		"max":             {"max\n", total},
+		"no file":         {"", total},
+	} {
+		if got, err := totalMemory(meminfo, c.limit); err != nil || got != c.want {
+			t.Errorf("%s: got %d, %v, want %d", name, got, err, c.want)
+		}
+	}
+	if got, err := totalMemory("MemAvailable: 1 kB\n", "8589934592\n"); err == nil {
+		t.Errorf("with no MemTotal the memory is not known, got %d", got)
 	}
 }
