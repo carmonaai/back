@@ -6,7 +6,8 @@ before it is allowed near it.
 
 ## What it is
 
-One refusal comes before the rest. A call that arrives with `credit: none`, the organization's prepaid balance being
+Two refusals come before the rest. A chat for a model that is being changed is answered 503 `model_switching`
+([Inference](../services/inference.md#what-the-service-refuses)). Then a call that arrives with `credit: none`, the organization's prepaid balance being
 used up, is answered 402 `insufficient_balance` when the model is a public one, and nothing is charged, held or waited
 for; a model the organization registered for itself (`org-`) goes on, for it is never charged per token.
 
@@ -201,6 +202,7 @@ Every refusal is an OpenAI-shaped body. A 429 carries `retry-after` in whole sec
 
 | Refused because | Status | `code` | Wait told |
 |---|---|---|---|
+| the model of the deployment is being changed, looked at before every other line of this table | 503 | `model_switching` | the seconds left until the new model is ready, 5 to 120, in `Retry-After` |
 | a bucket is below 1 (requests, input tokens or output tokens) | 429 | `rate_limit_exceeded` | the exact time that bucket needs to refill, in `retry-after-ms` |
 | the organization holds its `max-in-flight` | 429 | `rate_limit_exceeded` | 1,000 ms |
 | the tier's share of the model's slots is taken, no replica has a free place, or none has room in its KV token budget for the request | 429 | `model_busy` | 1,000 ms |
@@ -211,7 +213,7 @@ Every refusal is an OpenAI-shaped body. A 429 carries `retry-after` in whole sec
 
 Only a 429 is waited for, and only by the paying tiers (step 6). A 503 would be the same a poll later, so it is
 answered at once. The 503 headers are worth reading with care: inference-service's error handler sets `Retry-After: 5`
-on every 503, so for `engine_unavailable` the header does not carry the gate's own wait, and `retry-after-ms` does
+on every 503 but `model_switching`, so for `engine_unavailable` the header does not carry the gate's own wait, and `retry-after-ms` does
 (`ApiErrorHandler`). The codes of the other refusals, the ones before admission, are in
 [Inference](../services/inference.md#what-the-service-refuses).
 
