@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a broken pull of an engine image is tried again
+
+The machine agent tries a pull that breaks up to 5 times, with waits of 2, 4, 8 and 16 seconds, before it answers `image_pull_failed`; one reset connection no longer ends a launch. What a new try cannot help, an image the registry does not have or refuses, or a full disk, still fails at once. See [the image pull](operations/own-machine.md#the-image-pull).
+
 ## 2026-12-25, batches wait for a model change
 
 batch-service has a new internal call, [`PUT /internal/batch-holds`](services/batch.md#batches-wait-while-a-model-is-changed): while it is repeated, the batches of a model made after a given time wait, and the answer counts the lines the older ones still have to run. A worker answered `503 model_switching` now takes other batches until the answer's `Retry-After`, without counting an attempt. batch-service mounts the internal secret from now on and does not start without it.
