@@ -53,6 +53,8 @@ ADR 0006 said that deployment-service passes the engine's address and key on and
 
 > **Correction, 2026-12-23.** A resume on a rented machine is not faster: the machine and its disk are deleted at the stop, so the weights are downloaded again ([limits of a run](../operations/rented-machines.md#the-limits-of-a-run)).
 
+> **Update, 2026-12-25.** A [change of model](../services/deployment.md#the-change-of-model) keeps the line open when the deployment leaves `serving` for `switching_model`. The line closes in the transaction that moves the change from `draining` to `stopping_old`, or before that with any other way out of `switching_model`.
+
 ## More information
 
 - [Deployment](../services/deployment.md) describes the service. [Run the stack on an own machine](../operations/own-machine.md) is the runbook.
