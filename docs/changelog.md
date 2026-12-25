@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a power-limited machine is listed a little later
+
+In the [order of the market's offers](services/catalog.md#machines), a machine whose cards Lium says run under a power limit now counts as if its price were 5 % higher, since such a card is slower. Among nearly equal prices the machine without the limit comes first. No offer is left out, no price shown changes and the answer of the offers has no new field.
+
 ## 2026-12-25, a failed engine start gives its cause in more log shapes
 
 The [event `engine_log`](services/deployment.md#events) now takes the engine's exception also from a line with the engine logger's `ERROR` prefix, and from a bare `ValueError: ...` line that is not the wrapper's own. Two failed starts of vLLM 0.35.0, made outside the platform, had only these two shapes: by the old rule the event would have shown the last five lines, which end in `Engine core initialization failed`.
