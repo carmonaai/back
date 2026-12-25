@@ -237,7 +237,7 @@ key.
 
 A launch makes the platform start an engine on a machine, so deployment-service holds two more secrets. `docker/init-secrets.sh` makes both and the overlay `compose.machine.yaml` mounts them in that service only. A stack with no machine needs neither.
 
-- **`agent_key`** is the bearer key of the machine agent. The agent compares it in constant time, and any other request is a 401 with an empty body. Only this key goes to the machine. Whoever holds it can start the one allowed engine image, with allowed flags and a model repository of their choice, on that machine. They cannot run other code in the agent or mount a path. Treat it like a password.
+- **`agent_key`** is the bearer key of the machine agent. The agent compares it in constant time, and any other request is a 401 with an empty body. Only this key goes to the machine. Whoever holds it can start one of the engine images the agent lists (on a rented machine one for each engine kind the platform offers), with allowed flags and a model repository of their choice, on that machine. They cannot run other code in the agent or mount a path. Treat it like a password.
 - **`engine_key_seed`** is what the key of each engine comes from: an HMAC of the deployment and the run, derived again at each use and kept in no row. The key goes into the engine's environment and into no argument list, and the log tail of a failed engine is masked before it is stored. Changing the seed leaves a serving engine alone. One that is still starting no longer matches its key and fails its checks.
 
 What this does not protect, in the order of the [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md):
