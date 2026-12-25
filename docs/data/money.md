@@ -230,9 +230,10 @@ inside the compose network and exits non-zero so cron or CI can fail on drift.
 
 ## A machine hour is a second chain
 
-deployment-service meters machine time on its own. Each run on a machine is a `loaded_model` line with four money
-columns, `price_per_hour_micro_brl`, `slice_ms`, `billed_until` and `billed_micro_brl`; the first three are null on an
-unmetered line.
+deployment-service meters machine time on its own. A run that served on a machine is billed through its `loaded_model`
+lines: one, plus one more for every [change of model](../services/deployment.md#the-change-of-model) that ended `done`.
+A line has four money columns, `price_per_hour_micro_brl`, `slice_ms`, `billed_until` and `billed_micro_brl`; the first
+three are null on an unmetered line.
 
 - **The price** is `carmona.deployment.machines[n].price-per-hour-micro-brl`, 0 to 1,000,000,000, 0 when unset. It is
   copied onto the line when it opens; a resume takes the offer's price of that moment. A configured machine can be launched, and
