@@ -339,8 +339,27 @@ func TestOldKVCacheSizingIsAVllmSwitch(t *testing.T) {
 	}
 }
 
-// --reasoning-parser takes one value and only one is known: qwen3. A new parser is a new word here and in the recipe's map.
-func TestReasoningParserTakesOnlyQwen3(t *testing.T) {
+// The words the platform's recipe can send (EngineRecipe: by the chat template for tools, by the model type for reasoning), and no other.
+func TestEveryParserWordOfTheRecipeIsAccepted(t *testing.T) {
+	for flag, words := range map[string][]string{
+		"--tool-call-parser": {"hermes", "qwen3_xml", "glm47", "gemma4"},
+		"--reasoning-parser": {"qwen3", "gemma4", "glm45"},
+	} {
+		for _, word := range words {
+			if got := goodValidate(goodWith(flag, word)); got != nil {
+				t.Errorf("%s %s: refused: %+v", flag, word, *got)
+			}
+		}
+	}
+	for flag, word := range map[string]string{"--tool-call-parser": "pythonic", "--reasoning-parser": "deepseek_r1"} {
+		if got := goodValidate(goodWith(flag, word)); got == nil || got.code != "argument_not_allowed" || got.flag != flag {
+			t.Errorf("%s %s: got %+v, want argument_not_allowed %s", flag, word, got, flag)
+		}
+	}
+}
+
+// --reasoning-parser takes one value, a known word.
+func TestReasoningParserTakesOneKnownWord(t *testing.T) {
 	if got := goodValidate(goodWith("--reasoning-parser", "qwen3")); got != nil {
 		t.Errorf("refused: %+v", *got)
 	}
