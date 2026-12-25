@@ -6,7 +6,7 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 
 ## 2026-12-25, a rented machine's download speed is read past the engine image pull
 
-A rented machine pulls the engine image on the same link while the model downloads, so the average speed read far below the link, and a good machine could be [given back as too slow](operations/rented-machines.md#the-limits-of-a-run). That rule now starts at the eighth minute, not the third, and also needs the speed the agent reports to be below the floor. The [speed said on an offer](services/catalog.md#machines) is recorded for a finished download of 12 GiB or more only, and is the average, or the agent's last speed where that is higher, at most twice the average.
+A rented machine pulls the engine image on the same link while the model downloads, so the average speed read far below the link, and a good machine could be [given back as too slow](operations/rented-machines.md#the-limits-of-a-run). That rule now starts at the eighth minute, not the third, and also needs the speed the agent reports to be below the floor. A finished download now records the [speed said on an offer](services/catalog.md#machines) only from 12 GiB. That floor limits finished downloads only: a machine given back as too slow still records the speed, at any size. Both times the figure is the average, or the agent's last speed where that is higher, at most twice the average.
 
 ## 2026-12-25, the fit counts more for vLLM on one card
 
