@@ -164,7 +164,7 @@ engine's token counters, summed over the model's replicas, with the tokens of th
 interval. Input and output are compared separately, and they agree when:
 
 ```java
-Math.abs(usage - engine) <= Math.max(engine / 200, slack)
+Math.abs(usage - engine) <= Math.max(Math.max(engine / 200, slack), PLATFORM_TOKENS)
 ```
 
 `engine / 200` is 0.5 %. `slack` is the most tokens that were in flight during the window: the high-water mark of the sum of
@@ -173,6 +173,7 @@ counted by the engine and not yet, or no longer, by usage, by about its weight; 
 more and raise a warning that means nothing. When Valkey could not give more than twelve of
 the window's samples, nothing is known and the slack becomes the theoretical bound, (slots + queue places) × context window.
 Without the second term the check would warn on every window boundary.
+`PLATFORM_TOKENS` is 1,024, for the platform's own requests, which an engine counts and no usage record holds: after a launch, a resume or a change of model the deployment service asks for one answer of 256 tokens to [measure the engine's speed](../services/deployment.md#a-launch), and the checks before `serving` ask for up to 8. So a difference of at most 1,024 tokens never warns, and a real loss under that in an hour is not seen.
 
 The engine counters are `vllm:prompt_tokens_total` and `vllm:generation_tokens_total`; the first includes cache hits (llama.cpp's `llamacpp:prompt_tokens_total` leaves them out, so its prompt count is that family plus `llamacpp:prompt_tokens_cached_total`). The first
 pass, and the first one after an engine replica restarted (its counter went back), only take readings. The names are one table per

@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, the platform measures how fast an engine answers
+
+Once the engine of a launch, a resume or a change of model serves, the platform [asks it for one answer](services/deployment.md#a-launch) and a deployment's read carries [`answerSpeed`](api/reference-usage.md#deployments): the tokens a second one user gets and the wait for the first one. Nothing waits for the measure, and it is in no usage record or bill. The [reconciliation](operations/observability.md#the-reconciliation-against-the-engines-own-counters) no longer warns at a difference of 1,024 tokens or less, which covers these requests.
+
 ## 2026-12-25, a change of model reads the driver first
 
 Before a change to the image in `engine.image` on a rented machine, the [check](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) now reads the cards and answers `rental_requirements` for a driver that does not start it, so nothing is stopped for an engine that cannot start. A driver that cannot be read refuses nothing ([row 128](reference/gaps-ceilings.md)). By chat, the words of that refusal name the driver too.
