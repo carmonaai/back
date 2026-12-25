@@ -4,6 +4,34 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a null field in a chat call counts as not sent
+
+A chat call whose `max_completion_tokens` is `null` now keeps the `max_tokens` it names, so a `max_tokens` out of range beside it is a 400, and `"n": null` counts as not sent instead of being refused. See the [request fields](api/reference.md#request-fields).
+
+## 2026-12-25, new settings at the resume of a deployment
+
+A stopped or failed deployment can be [resumed with a new context, number of slots or queue](api/reference-usage.md#post-organizationsorgdeploymentsnamecancel-stop-resume-and-end), under the same name and model id, over the API and, for a machine of your own, in chat. A number left out is chosen by the service, and the deployment's spec says which numbers the customer sent.
+
+## 2026-12-24, an answer may be as long as the context
+
+A launched deployment now registers its context window as `max-output`, so `max_tokens` may name up to the window; one that was already running keeps its cap until its next start. A request that names none still gets 8,192 at most, and a request's weight in the token budget counts at most 8,192 for the answer. On an organization's own deployment a named number that cannot fit beside the prompt is shortened; when the estimated room is under its margin no number is sent, and the engine gives what is left of the window or refuses a prompt over it as `context_length_exceeded`. A named number of at most 256 (an eighth of a window under 2,048) is always sent as named ([the allowlist](services/inference.md#the-allowlist)).
+
+## 2026-12-24, a launch needs no numbers
+
+The context and the slots that a launch does not ask for are [calculated from the room on the machine](services/catalog.md#what-a-launch-runs): the context three quarters of it, one vLLM slot for every 4,096 tokens of nine tenths of it, up to 16, and llama.cpp settings grown into the room its file leaves. `context` of the catalog offers is optional, the MCP server's `offers_list` sends none, and a llama.cpp deployment has no token budget.
+
+## 2026-12-24, the sweep counts only what it deleted
+
+The sweep of the provider account counts `pod_deleted` and `template_deleted` only for a delete the provider accepted, so [`RentalStrayDeleted`](operations/alerts.md#rentalstraydeleted) no longer fires for a pod the provider had removed by itself.
+
+## 2026-12-24, a model the service cannot know yet is a 503
+
+Before inference-service has read the list of registered models once, a model it does not know is a 503 `server_busy` with `Retry-After`, not a 404 `model_not_found` ([registered models](services/inference-registered-models.md#start-and-a-model-service-that-is-not-there)). The `UsageIngestionStalled` alert no longer counts 503 answers.
+
+## 2026-12-24, a request never weighs more than its context window
+
+A request's weight in a replica's token budget was its input estimate plus `max_tokens`, which can be more than one sequence holds. It is now at most the context window: a budget of two windows runs two requests that name no `max_tokens` on a model whose cap is its window, where the second was a 429 `model_busy` ([admission](requests/admission.md)).
+
 ## 2026-12-24, the alerts hear a failed launch, a meter that falls behind and a sweep that cannot work
 
 Prometheus now has [alert rules](operations/alerts.md) for a launch that fails, an engine that no deployment owns, a meter that fails or falls behind, a rented machine that no row owned and a sweep of the provider account that cannot do its work. Nothing pages anybody yet.

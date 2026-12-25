@@ -126,9 +126,9 @@ curl -s "$G/v1/models/carmona/qwen3-4b" -H "Authorization: Bearer $KEY"
 ```
 
 Response 200: the object shown above. A model that does not exist, and one that belongs to another
-organization, are the same answer: 404 `model_not_found`. Until the service has read the list of registered models
-once since it started, an id it does not know is a 503 `server_busy` with `Retry-After: 5` instead, for every caller
-alike: try again.
+organization, are the same answer: 404 `model_not_found`. With the registry on, until the service has read the list of
+registered models once since it started, an id it does not know is a 503 `server_busy` with `Retry-After: 5` instead,
+for every caller alike: try again.
 
 ## POST /v1/chat/completions
 
@@ -144,7 +144,7 @@ curl -s "$G/v1/chat/completions" -H "Authorization: Bearer $KEY" \
 
 | Field | Type | Rule |
 |---|---|---|
-| `model` | string | Required in practice: a missing or unknown id is 404 `model_not_found` (an unknown one is a 503 `server_busy` until the registered models have been read) |
+| `model` | string | Required in practice: a missing or unknown id is 404 `model_not_found` (with the registry on, an unknown one is a 503 `server_busy` until the registered models have been read) |
 | `messages` | array | Required, not empty (400 `invalid_messages`). Each `content` is a string, null, or an array of parts that all have `"type":"text"` (400 `unsupported_content` otherwise: no images, audio or files) |
 | `stream` | boolean | Default `false`. `true` streams (see the [overview](index.md#streaming)) |
 | `stream_options.include_usage` | boolean | Default `false`. Streaming only: adds the usage chunk |

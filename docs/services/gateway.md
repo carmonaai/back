@@ -203,7 +203,7 @@ After the key resolves, the manager reads `no_credit:{organization}`, the flag b
   ([Admission](../requests/admission.md)). Listing and reading models is free.
 - On every other `/v1` path, files and batches among them, the gateway itself answers **402** with OpenAI's
   `insufficient_quota` type and the code `insufficient_balance`. The paths it lets through are an allow list, so a
-  new path is refused too.
+  new path is refused too. Under the `prod` profile files and batches are a 404 before that (`BatchHiddenFilter`).
 
 The status is 402 rather than OpenAI's 429 because SDKs retry 429s and retrying cannot add credit. The check fails
 closed: a Valkey outage here is a 503 on every `/v1` path, never a free request. [Billing](billing.md) owns the flag.
