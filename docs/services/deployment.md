@@ -187,7 +187,7 @@ record always finds its deployment. **Pulled, not pushed**, as model-service's s
 
 ### Tables, settings and calls out
 
-The agent on the machine also fetches model files: `PUT`, `GET` and `DELETE /v1/download/{id}`, one download at a time, beside the engine only while its container runs. The token of a gated model is in the body of the `PUT`, inside the private link, and the agent keeps it in memory only. A model that is complete in the agent's cache starts its engine offline. The routes and their answers are in the [runbook](../operations/own-machine.md#the-download-routes), the reasons in [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
+The agent on the machine also fetches model files: `PUT`, `GET` and `DELETE /v1/download/{id}`, one download at a time. A download is accepted beside an engine only while the engine's container runs, and an accepted one goes on. The token of a gated model is in the body of the `PUT`, inside the private link, and the agent keeps it in memory only. A model that is complete in the agent's cache starts its engine offline. The routes and their answers are in the [runbook](../operations/own-machine.md#the-download-routes), the reasons in [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
 
 Schema `deployments`, migrations `V2026.11.15.001`, `.002`, `V2026.12.03.001`, `V2026.12.08.001`, `.002`, `V2026.12.09.001`, `V2026.12.16.001`, `V2026.12.17.001`, `V2026.12.24.001` and `.002`:
 

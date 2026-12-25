@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a second list of engine images for the agent
+
+The machine agent reads an optional `AGENT_MORE_IMAGES`, engine images in the form of `AGENT_ALLOWED_IMAGES`. It starts them and names them in its status, but pulls one only when an engine or a download asks, and the pull at start still takes the one image of the first list. See [Run on an own machine](operations/own-machine.md).
+
 ## 2026-12-25, the agent's download can bring the engine image
 
 A `PUT /v1/download/{id}` of the machine agent may name an `image` of its allow list. The download is then `DONE` only when that image is on the machine too, 40 GiB of room are asked for it before the first byte, and a failed pull ends it as `image_pull_failed`. See [the download routes](operations/own-machine.md#the-download-routes).
