@@ -4,7 +4,7 @@
 
 This page is the third section of [Known gaps](gaps.md). The ranking and the other sections are there. A row keeps its number when it closes, so a link to a row stays true.
 
-## Rows 22 to 28, 30, 32 to 38, 40 to 43, 45, 46, 49 to 56, 58 to 67, 76 to 79, 81 to 89, 95 to 97 and 99 to 115
+## Rows 22 to 28, 30, 32 to 38, 40 to 43, 45, 46, 49 to 56, 58 to 67, 76 to 79, 81 to 89, 95 to 97 and 99 to 117
 
 | # | The gap | Kind | The concrete fix |
 |---|---|---|---|
@@ -80,3 +80,5 @@ This page is the third section of [Known gaps](gaps.md). The ranking and the oth
 | 113 | **An answer that is not streamed is cut at 600 s** (`response-timeout` as shipped), about 18,000 tokens at 30 tokens/s, although `max_tokens` may be the whole window of a deployment | deliberate deferral | Stream a long answer, which has no total limit. A longer limit has to raise the gateway's route and the shutdown phases with it |
 | 114 | **The website has no control for a deployment's settings.** The API (`resume` with `settings`) and, for a machine of your own, chat (`deployment_resume`) change the context, the slots and the queue, and only at a resume: a serving deployment is paused first, its engine starts again, and a rented machine is rented again at that moment's price and downloads the model again | deliberate deferral | The control on the website |
 | 115 | **A vLLM model's own `max_new_tokens` cuts an answer that is sent no `max_tokens`.** None is sent when a request names none and the default cap is the whole window (a deployment with a window of 8,192 or less), or when a deployment's request is near the end of its window. vLLM then keeps the `max_new_tokens` of the model's `generation_config.json`, and nothing in the platform reads or shows that value ([the allowlist](../services/inference.md#the-allowlist)) | accepted risk | Read the value at the launch and show it beside the model, when a model that sets one is found in use |
+| 116 | **The website does not check new settings before a pause.** The API answers it ([the fit of a deployment](../api/reference-usage.md#get-organizationsorgdeploymentsnamefit)); the website's control for it is built apart, like the one for the settings (row 114) | deliberate deferral | The check in that control of the website |
+| 117 | **The fit of a gated model needs a recent check.** A deployment's fit uses no token, not even the one the deployment holds, so a gated model whose numbers cannot be read without one is `cannot_tell` with `needs_access` unless a member of the organization [checked it with a token](../services/catalog.md#check-with-a-token) in the last 30 minutes, naming the commit of `spec.revision` | deliberate deferral | Check the model with the token first. Read with the deployment's token, when the extra step is found to be in the way |
