@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a check before another model goes onto a running machine
+
+A new read, [`GET /organizations/{org}/deployments/{name}/swap-check`](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check), says whether another model could take the place of the one a deployment serves on the machine it has, what it would run with and how long the change would take; it writes nothing, and nothing changes the model yet. It has its own gateway route.
+
 ## 2026-12-25, a registry entry can be marked as changing its model
 
 A new internal call, [`PUT /models/{id}/switching`](services/model.md#the-five-calls), marks an active entry with the model it runs, the one it will run and when; the entry and the list of active models answer the mark. The next registration of that model id writes the entry again, with the same or other content, and takes the mark off.

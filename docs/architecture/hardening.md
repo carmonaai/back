@@ -232,7 +232,7 @@ until it is marked and the test fails until somebody says which.
 - **The overrides exist because the reference is a teaching architecture.** Unsalted SHA-256, HS256 with a
   per-request `/auth/solve` and `/<service>/actuator` routed through the gateway are all fine in a classroom
   and all wrong in front of customers. Naming the replacement keeps a reviewer from "fixing" the code back.
-- **Timeouts are per dependency, not global.** Console routes hold 15 s (the catalog reads and the fit of a deployment
+- **Timeouts are per dependency, not global.** Console routes hold 15 s (the catalog reads, the fit of a deployment and the swap check
   20 s, a launch and the verbs on a deployment 25 s, the deployment request log 30 s), batch 60 s, `/v1` chat 660 s
   because it waits for a stream to *start*, and a Feign call to organization-service holds 3 s.
 - **A 4xx is not a failure, and a maximum size is a control.** A 404 from organization-service must not count
