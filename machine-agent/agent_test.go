@@ -412,7 +412,11 @@ type fakeDocker struct {
 	ensureErr, createErr, startErr, findErr error
 	findDelay                               time.Duration
 	onCreate                                func()
+	stopGate                                chan struct{} // Stop waits for it to close (nil: no wait)
 	logs                                    []string
+	has                                     bool             // what HasImage answers
+	hasErr                                  error
+	figs                                    chan pullFigures // EnsureImage reports what the test sends here while it waits for the gate
 
 	// the exec calls of the GPU read
 	execs, runningCalls int
@@ -458,20 +462,31 @@ func (f *fakeDocker) ExecRunning(ctx context.Context, id string) (bool, error) {
 	return f.running, f.runningErr
 }
 
-func (f *fakeDocker) EnsureImage(ctx context.Context, image string, _ func(pullFigures)) error {
+func (f *fakeDocker) HasImage(ctx context.Context, image string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.has, f.hasErr
+}
+
+func (f *fakeDocker) EnsureImage(ctx context.Context, image string, report func(pullFigures)) error {
 	f.mu.Lock()
 	f.ensured++
-	gate, ignore, err := f.gate, f.ignoreCtx, f.ensureErr
+	gate, ignore, err, figs := f.gate, f.ignoreCtx, f.ensureErr, f.figs
 	f.mu.Unlock()
 	f.entered <- struct{}{}
 	if gate != nil {
 		if ignore {
 			<-gate
 		} else {
-			select {
-			case <-gate:
-			case <-ctx.Done():
-				return ctx.Err()
+			for waiting := true; waiting; {
+				select {
+				case fig := <-figs: // never with a nil channel
+					report(fig)
+				case <-gate:
+					waiting = false
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 			}
 		}
 	}
@@ -486,7 +501,7 @@ func (f *fakeDocker) Create(ctx context.Context, s Spec) error {
 		err = errors.New("name in use")
 	}
 	if err == nil {
-		f.ctr, f.spec = &Container{ID: s.ID, Body: s.Body, State: "created"}, s
+		f.ctr, f.spec = &Container{ID: s.ID, Body: s.Body, Repo: s.Repo, State: "created"}, s
 	}
 	f.mu.Unlock()
 	if hook != nil {
@@ -526,6 +541,12 @@ func (f *fakeDocker) Logs(ctx context.Context, name string, n int) ([]string, er
 }
 
 func (f *fakeDocker) Stop(ctx context.Context, name string, graceSeconds int) error {
+	f.mu.Lock()
+	gate := f.stopGate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stops++
@@ -635,6 +656,12 @@ func wantCall(t *testing.T, what string, code int, body string, wantCode int, wa
 	}
 }
 
+// statusHead is a status body without what it says about the disk and the cache (download_api_test.go asserts those).
+func statusHead(body string) string {
+	head, _, _ := strings.Cut(body, `,"diskFreeBytes":`)
+	return head + "}"
+}
+
 func TestAuthMissingWrongShortKeyIs401EmptyBody(t *testing.T) {
 	f := newFake()
 	a := newTestAgent(f)
@@ -665,24 +692,24 @@ func TestStatusListsImagesAndEngine(t *testing.T) {
 	f.gate = make(chan struct{})
 	a := newTestAgent(f)
 	code, body := callAgent(a, "GET", "/v1/status", "", agentKey)
-	wantCall(t, "no engine", code, body, 200, `{"version":"2","images":["`+testImage+`"],"engine":null,"download":true}`)
+	wantCall(t, "no engine", code, statusHead(body), 200, `{"version":"3","images":["`+testImage+`"],"engine":null,"download":true}`)
 	putEngine(a, "e1", goodArgs())
 	code, body = callAgent(a, "GET", "/v1/status", "", agentKey)
-	wantCall(t, "pulling", code, body, 200, `{"version":"2","images":["`+testImage+`"],"engine":{"id":"e1","phase":"PULLING"},"download":true}`)
+	wantCall(t, "pulling", code, statusHead(body), 200, `{"version":"3","images":["`+testImage+`"],"engine":{"id":"e1","phase":"PULLING"},"download":true}`)
 	close(f.gate)
 	waitPhase(t, a, "e1", "RUNNING")
 	code, body = callAgent(a, "GET", "/v1/status", "", agentKey)
-	wantCall(t, "running", code, body, 200, `{"version":"2","images":["`+testImage+`"],"engine":{"id":"e1","phase":"RUNNING"},"download":true}`)
+	wantCall(t, "running", code, statusHead(body), 200, `{"version":"3","images":["`+testImage+`"],"engine":{"id":"e1","phase":"RUNNING"},"download":true}`)
 }
 
 func TestStatusAnswersImagesFromTheAllowList(t *testing.T) {
 	two := []string{"registry.example/a@sha256:" + strings.Repeat("1", 64), "registry.example/b@sha256:" + strings.Repeat("2", 64)}
 	_, body := callAgent(newAgent(agentKey, two, newFake(), log.New(io.Discard, "", 0)), "GET", "/v1/status", "", agentKey)
-	if want := `{"version":"2","images":["` + two[0] + `","` + two[1] + `"],"engine":null,"download":true}`; body != want {
+	if want := `{"version":"3","images":["` + two[0] + `","` + two[1] + `"],"engine":null,"download":true}`; statusHead(body) != want {
 		t.Errorf("got %s, want %s", body, want)
 	}
 	_, body = callAgent(newAgent(agentKey, nil, newFake(), log.New(io.Discard, "", 0)), "GET", "/v1/status", "", agentKey)
-	if want := `{"version":"2","images":[],"engine":null,"download":true}`; body != want {
+	if want := `{"version":"3","images":[],"engine":null,"download":true}`; statusHead(body) != want {
 		t.Errorf("an empty list is [], got %s", body)
 	}
 }
@@ -874,7 +901,7 @@ func TestCreatedContainerNoOneDrivesIsFailedEngineStartFailed(t *testing.T) {
 	code, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
 	wantCall(t, "get", code, body, 200, `{"id":"e1","phase":"FAILED","exitCode":null,"error":"engine_start_failed","log":[],"pull":null}`)
 	code, body = callAgent(a, "GET", "/v1/status", "", agentKey)
-	wantCall(t, "status", code, body, 200, `{"version":"2","images":["`+testImage+`"],"engine":{"id":"e1","phase":"FAILED"},"download":true}`)
+	wantCall(t, "status", code, statusHead(body), 200, `{"version":"3","images":["`+testImage+`"],"engine":{"id":"e1","phase":"FAILED"},"download":true}`)
 	callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
 	waitGone(t, a, "e1")
 	if f.container() != nil {

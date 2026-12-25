@@ -7,6 +7,17 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 ## 2026-12-25, a registry entry can be marked as changing its model
 
 A new internal call, [`PUT /models/{id}/switching`](services/model.md#the-five-calls), marks an active entry with the model it runs, the one it will run and when; the entry and the list of active models answer the mark. The next registration of that model id writes the entry again, with the same or other content, and takes the mark off.
+## 2026-12-25, a second list of engine images for the agent
+
+The machine agent reads an optional `AGENT_MORE_IMAGES`, engine images in the form of `AGENT_ALLOWED_IMAGES`. It starts them and names them in its status, but pulls one only when an engine or a download asks, and the pull at start still takes the one image of the first list. See [Run on an own machine](operations/own-machine.md).
+
+## 2026-12-25, the agent's download can bring the engine image
+
+A `PUT /v1/download/{id}` of the machine agent may name an `image` of its allow list. The download is then `DONE` only when that image is on the machine too, 40 GiB of room are asked for it before the first byte, and a failed pull ends it as `image_pull_failed`. See [the download routes](operations/own-machine.md#the-download-routes).
+
+## 2026-12-25, the agent downloads beside a running engine
+
+The machine agent accepts a model download while an engine runs, so the files of the next model can come down while the old one answers. It never removes the model the engine serves to make room, and its status answers version `"3"` with the free disk and the models in the cache. See [the download routes](operations/own-machine.md#the-download-routes).
 
 ## 2026-12-25, the fit of new settings before a pause
 

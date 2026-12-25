@@ -171,6 +171,67 @@ func TestTheModelBeingDownloadedIsNeverRemoved(t *testing.T) {
 	}
 }
 
+// serving puts an engine's container on the rig's Docker; repo "" is one that an older agent started.
+func (s *spaceRig) serving(state, repo string) *fakeDocker {
+	f := s.a.docker.(*fakeDocker)
+	f.ctr = &Container{ID: "e1", State: state, Repo: repo}
+	return f
+}
+
+func TestTheServedModelIsNeverRemoved(t *testing.T) {
+	for _, state := range []string{"running", "exited", "removing"} {
+		t.Run(state, func(t *testing.T) {
+			s := newSpace(t)
+			now := time.Now()
+			served := s.model("org/served", 5000, now.Add(-72*time.Hour)) // the oldest
+			other := s.model("bb/other", 3000, now.Add(-24*time.Hour))
+			s.serving(state, "org/served")
+			s.base = want(1000) - 2000
+			if e := s.room(context.Background(), 0, 1000); e != nil {
+				t.Fatalf("room: %s", codeIs(e))
+			}
+			if !exists(served) || exists(other) {
+				t.Errorf("served present %v, other present %v; want present, gone", exists(served), exists(other))
+			}
+		})
+	}
+}
+
+func TestWhenOnlyTheServedModelCouldMakeRoomNothingIsRemoved(t *testing.T) {
+	s := newSpace(t)
+	now := time.Now()
+	served := s.model("org/served", 5000, now.Add(-72*time.Hour))
+	other := s.model("bb/other", 1000, now.Add(-24*time.Hour))
+	s.serving("running", "org/served")
+	s.base = want(1000) - 3000 // the other model gives 1000; the two would give 6000
+	if e := s.room(context.Background(), 0, 1000); codeIs(e) != "disk_short" {
+		t.Fatalf("room: %s, want disk_short", codeIs(e))
+	}
+	if !exists(served) || !exists(other) || s.rec.needBytes != int64(want(1000)) || s.rec.freeBytes != int64(s.base) {
+		t.Errorf("served present %v, other present %v, needBytes %d, freeBytes %d", exists(served), exists(other), s.rec.needBytes, s.rec.freeBytes)
+	}
+}
+
+func TestAnUnknownServedModelProtectsEveryModel(t *testing.T) {
+	for name, setup := range map[string]func(*spaceRig){
+		"an engine without the label": func(s *spaceRig) { s.serving("running", "") },
+		"Docker does not answer":      func(s *spaceRig) { s.serving("running", "org/served").findErr = errors.New("gone") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSpace(t)
+			other := s.model("bb/other", 3000, time.Now().Add(-24*time.Hour))
+			setup(s)
+			s.base = want(1000) - 2000
+			if e := s.room(context.Background(), 0, 1000); codeIs(e) != "disk_short" {
+				t.Fatalf("room: %s, want disk_short", codeIs(e))
+			}
+			if !exists(other) {
+				t.Error("a model was removed although the served one is not known")
+			}
+		})
+	}
+}
+
 func TestWhenItCannotFitNothingIsRemoved(t *testing.T) {
 	s := newSpace(t)
 	now := time.Now()
