@@ -210,6 +210,10 @@ func TestBasaltFlagTable(t *testing.T) {
 		{"no host", basaltWith("--host", "0.0.0.0"), "--host"},
 		{"no port", basaltWith("--port", "8000"), "--port"},
 		{"no model", basaltWith("--model", "/etc/x"), "--model"},
+		{"the threads of llama.cpp", basaltWith("-t", "4"), "-t"},
+		{"the batch budget of vllm", basaltWith("--max-num-batched-tokens", "4096"), "--max-num-batched-tokens"},
+		{"the offloading of vllm", basaltWith("--kv-offloading-size", "8"), "--kv-offloading-size"},
+		{"the drafting of vllm", basaltWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1}`), "--speculative-config"},
 		{"repository that climbs", append([]string{"../x"}, basaltGood()[1:]...), "repository"},
 		{"no arguments", nil, "repository"},
 	}
@@ -377,6 +381,15 @@ func TestLlamaFlagTable(t *testing.T) {
 		{"a vllm flag", append(llamaGood(), "--max-model-len", "4096"), "--max-model-len"},
 		{"a basalt flag", append(llamaGood(), "--slots", "2"), "--slots"},
 		{"mmproj", append(llamaGood(), "--mmproj", "x.gguf"), "--mmproj"},
+		{"threads low", append(llamaGood(), "-t", "1"), ""},
+		{"threads high", append(llamaGood(), "-t", "256"), ""},
+		{"threads zero", append(llamaGood(), "-t", "0"), "-t"},
+		{"threads above", append(llamaGood(), "-t", "257"), "-t"},
+		{"threads twice", append(llamaGood(), "-t", "8", "-t", "8"), "-t"},
+		{"threads without a value", append(llamaGood(), "-t"), "-t"},
+		{"the batch budget of vllm", append(llamaGood(), "--max-num-batched-tokens", "4096"), "--max-num-batched-tokens"},
+		{"the offloading of vllm", append(llamaGood(), "--kv-offloading-size", "8"), "--kv-offloading-size"},
+		{"the drafting of vllm", append(llamaGood(), "--speculative-config", `{"method":"mtp","num_speculative_tokens":1}`), "--speculative-config"},
 		{"repository that climbs", append([]string{"../x"}, llamaGood()[1:]...), "repository"},
 	}
 	// a flag that is required, missing, is named; the other three are optional
@@ -423,6 +436,13 @@ func TestLlamaCmd(t *testing.T) {
 				t.Errorf("%q must not reach the container: %q", gone, s.Args)
 			}
 		}
+	}
+}
+
+func TestLlamaCmdHoldsTheThreads(t *testing.T) {
+	cmd := putLlama(t, append(llamaGood(), "-t", "8")).Args
+	if i := slices.Index(cmd, "-t"); i < 0 || i+1 >= len(cmd) || cmd[i+1] != "8" {
+		t.Errorf("want -t 8 in the command, got %q", cmd)
 	}
 }
 

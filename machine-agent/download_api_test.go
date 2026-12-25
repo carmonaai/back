@@ -423,7 +423,8 @@ func TestStatusVersion3SaysTheFreeDiskAndTheCachedModels(t *testing.T) {
 	d := newDL(t, threeFiles(), "model.safetensors")
 	d.a.free = func(string) (uint64, error) { return 5_000_000_000, nil } // room for the download below
 	d.a.machine = readMachine(func() (uint64, error) { return 8 << 30, nil })
-	machine := fmt.Sprintf(`,"machine":{"cores":%d,"memoryBytes":8589934592}`, runtime.GOMAXPROCS(0))
+	listed, _ := json.Marshal(tableFlags())
+	machine := fmt.Sprintf(`,"machine":{"cores":%d,"memoryBytes":8589934592},"flags":%s`, runtime.GOMAXPROCS(0), listed)
 	full := func() string {
 		_, body := callAgent(d.a, "GET", "/v1/status", "", agentKey)
 		return body
@@ -656,8 +657,8 @@ func TestGetDownloadShowsCountersAndSpeed(t *testing.T) {
 	if s.Phase != "DOWNLOADING" || s.TotalBytes != total || s.FilesTotal != 3 || s.Error != nil || s.NeedBytes != 0 || s.FreeBytes != 0 || s.DoneBytes <= 0 {
 		t.Errorf("while it runs: %+v (total %d)", s, total)
 	}
-	s = d.wait("d1", "every byte the hub let through", func(s dlStatus) bool { return s.DoneBytes == 200_000+6+70_000 })
-	if s.FilesDone != 2 || s.TotalBytes != total {
+	s = d.wait("d1", "every byte the hub let through and two files counted", func(s dlStatus) bool { return s.DoneBytes == 200_000+6+70_000 && s.FilesDone == 2 })
+	if s.TotalBytes != total {
 		t.Errorf("paused: %+v", s)
 	}
 	d.wait("d1", "the speed to fall to zero", func(s dlStatus) bool { return s.BytesPerSecond == 0 && s.Phase == "DOWNLOADING" })

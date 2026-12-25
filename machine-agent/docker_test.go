@@ -454,6 +454,34 @@ func TestCreateBodyHasGpuAndShmAndStopTimeoutAndLabels(t *testing.T) {
 	sameJSON(t, "Cmd", body["Cmd"], string(args))
 }
 
+// The cache in RAM of --kv-offloading-size is a file in /dev/shm: the create call asks for that much more, and no other setting moves.
+func TestShmGrowsWithTheOffloadingSizeAndNoOtherSettingMoves(t *testing.T) {
+	create := func(extra ...string) (body map[string]any, shm any) {
+		d := newDaemon(t)
+		a := agentOver(d)
+		a.machine = readMachine(func() (uint64, error) { return 2 << 40, nil })
+		if code, out := putEngine(a, "e1", goodWith(extra...)); code != 202 {
+			t.Fatalf("PUT: got %d %s, want 202", code, out)
+		}
+		waitPhase(t, a, "e1", "RUNNING")
+		body = d.createdBody()
+		hc := body["HostConfig"].(map[string]any)
+		shm = hc["ShmSize"]
+		delete(hc, "ShmSize")
+		delete(body, "Cmd") // the arguments and their hash differ by the flag itself
+		delete(body, "Labels")
+		return body, shm
+	}
+	plain, shm := create()
+	sameJSON(t, "ShmSize without the flag", shm, `2147483648`)
+	want, _ := json.Marshal(plain)
+	for gib, bytes := range map[string]string{"1": "3221225472", "24": "27917287424"} {
+		body, shm := create("--kv-offloading-size", gib)
+		sameJSON(t, "ShmSize with "+gib+" GiB", shm, bytes)
+		sameJSON(t, "the rest with "+gib+" GiB", body, string(want))
+	}
+}
+
 func TestKeyIsInTheEnvOfTheCreateCallAndInNoArgument(t *testing.T) {
 	d := newDaemon(t)
 	runEngine(t, d)

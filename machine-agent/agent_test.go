@@ -216,6 +216,32 @@ func TestValidateEveryFlagRule(t *testing.T) {
 		{"tensor 9", goodWith("--tensor-parallel-size", "9"), "--tensor-parallel-size"},
 		{"the three switches", goodWith("--enable-prompt-tokens-details", "--enable-per-request-metrics", "--enable-auto-tool-choice"), ""},
 		{"a switch with a value", goodWith("--enable-auto-tool-choice", "true"), "--enable-auto-tool-choice"},
+		{"batch budget low", goodWith("--max-num-batched-tokens", "2048"), ""},
+		{"batch budget high", goodWith("--max-num-batched-tokens", "65536"), ""},
+		{"batch budget below", goodWith("--max-num-batched-tokens", "2047"), "--max-num-batched-tokens"},
+		{"batch budget above", goodWith("--max-num-batched-tokens", "65537"), "--max-num-batched-tokens"},
+		{"batch budget twice", goodWith("--max-num-batched-tokens", "4096", "--max-num-batched-tokens", "4096"), "--max-num-batched-tokens"},
+		{"batch budget without a value", goodWith("--max-num-batched-tokens"), "--max-num-batched-tokens"},
+		{"offloading low", goodWith("--kv-offloading-size", "1"), ""},
+		{"offloading high", goodWith("--kv-offloading-size", "1024"), ""},
+		{"offloading below", goodWith("--kv-offloading-size", "0"), "--kv-offloading-size"},
+		{"offloading above", goodWith("--kv-offloading-size", "1025"), "--kv-offloading-size"},
+		{"offloading a fraction", goodWith("--kv-offloading-size", "1.5"), "--kv-offloading-size"},
+		{"offloading twice", goodWith("--kv-offloading-size", "8", "--kv-offloading-size", "8"), "--kv-offloading-size"},
+		{"offloading without a value", goodWith("--kv-offloading-size"), "--kv-offloading-size"},
+		{"drafting 1", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1}`), ""},
+		{"drafting 4", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":4}`), ""},
+		{"drafting 0", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":0}`), "--speculative-config"},
+		{"drafting 5", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":5}`), "--speculative-config"},
+		{"drafting with a model after", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1,"model":"org/other"}`), "--speculative-config"},
+		{"drafting with a model before", goodWith("--speculative-config", `{"model":"org/other","method":"mtp","num_speculative_tokens":1}`), "--speculative-config"},
+		{"drafting another method", goodWith("--speculative-config", `{"method":"ngram","num_speculative_tokens":1}`), "--speculative-config"},
+		{"drafting with a space", goodWith("--speculative-config", `{"method":"mtp", "num_speculative_tokens":1}`), "--speculative-config"},
+		{"drafting with a further member", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1,"draft_tensor_parallel_size":1}`), "--speculative-config"},
+		{"drafting with a line break after", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1}`+"\n"), "--speculative-config"},
+		{"drafting twice", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1}`, "--speculative-config", `{"method":"mtp","num_speculative_tokens":1}`), "--speculative-config"},
+		{"drafting without a value", goodWith("--speculative-config"), "--speculative-config"},
+		{"the threads of llama.cpp", goodWith("-t", "4"), "-t"},
 		{"revision uppercase", goodSet("--revision", strings.Repeat("A", 40)), "--revision"},
 		{"revision 39", goodSet("--revision", strings.Repeat("a", 39)), "--revision"},
 		{"revision a branch", goodSet("--revision", "main"), "--revision"},
@@ -1503,6 +1529,68 @@ func TestGpuANewFieldNeverCostsTheReading(t *testing.T) {
 	} {
 		code, body := getGPU(gpuAgent(t, newFake(), six+c.new))
 		wantCall(t, name, code, body, 200, `{"gpus":[{"index":0,"memoryUsedMib":1,"memoryTotalMib":2,"utilizationPercent":3,"temperatureC":4,"powerWatts":5`+c.want+`}]}`)
+	}
+}
+
+// ---- the speed settings ----
+
+// /dev/shm is memory: the cache of --kv-offloading-size and 16 GiB beside it must fit the machine's.
+func TestOffloadingNeedsItsSizeAnd16GiBMoreOfRAM(t *testing.T) {
+	ram := func(gib uint64) func() (uint64, error) { return func() (uint64, error) { return gib << 30, nil } }
+	unknown := func() (uint64, error) { return 0, errors.New("no reading") }
+	for name, c := range map[string]struct {
+		mem  func() (uint64, error)
+		args []string
+		ok   bool
+		shm  int // GiB of /dev/shm over the 2 of every engine
+	}{
+		"16 on 32":                           {ram(32), goodWith("--kv-offloading-size", "16"), true, 16},
+		"17 on 32":                           {ram(32), goodWith("--kv-offloading-size", "17"), false, 0},
+		"1, memory not known":                {unknown, goodWith("--kv-offloading-size", "1"), false, 0},
+		"without the flag on 32":             {ram(32), goodArgs(), true, 0},
+		"without the flag, memory not known": {unknown, goodArgs(), true, 0},
+	} {
+		f := newFake()
+		a := newTestAgent(f)
+		a.machine = readMachine(c.mem)
+		code, body := putEngine(a, "e1", c.args)
+		if !c.ok {
+			wantCall(t, name, code, body, 422, `{"code":"argument_not_allowed","flag":"--kv-offloading-size"}`)
+			if code == 422 && (f.count(&f.ensured) != 0 || f.container() != nil) {
+				t.Errorf("%s: a refused request reached Docker", name)
+			}
+			continue
+		}
+		wantCall(t, name, code, body, 202, `{"id":"e1","phase":"PULLING"}`)
+		waitPhase(t, a, "e1", "RUNNING")
+		if f.spec.ShmExtraGiB != c.shm {
+			t.Errorf("%s: asked for %d GiB of shared memory over the base, want %d", name, f.spec.ShmExtraGiB, c.shm)
+		}
+	}
+}
+
+// tableFlags is what GET /v1/status must say as flags: the keys of each kind's table, sorted.
+func tableFlags() map[string][]string {
+	m := map[string][]string{}
+	for kind, table := range kinds {
+		m[kind] = slices.Sorted(maps.Keys(table.flags))
+	}
+	return m
+}
+
+// The list is made from the tables, so a new row needs no edit elsewhere. The backend sends a speed setting only when it stands here.
+func TestStatusSaysTheFlagsOfEveryKind(t *testing.T) {
+	_, body := callAgent(newTestAgent(newFake()), "GET", "/v1/status", "", agentKey)
+	var got struct{ Flags map[string][]string }
+	if err := json.Unmarshal([]byte(body), &got); err != nil || !maps.EqualFunc(got.Flags, tableFlags(), slices.Equal[[]string]) {
+		t.Errorf("want the flags of the tables %v, got %s", tableFlags(), body)
+	}
+	for kind, names := range map[string][]string{"vllm": {"--kv-offloading-size", "--max-num-batched-tokens", "--speculative-config"}, "llamacpp": {"-t"}} {
+		for _, name := range names {
+			if !slices.Contains(got.Flags[kind], name) {
+				t.Errorf("%s: the status does not say %s", kind, name)
+			}
+		}
 	}
 }
 

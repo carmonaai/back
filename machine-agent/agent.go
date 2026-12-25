@@ -197,6 +197,8 @@ type Spec struct {
 	Args  []string
 	Env   map[string]string
 	Repo  string // the label carmona.repo: the repository the engine serves
+
+	ShmExtraGiB int
 }
 
 // Container is the one container that carries the label carmona.engine.
