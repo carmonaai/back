@@ -1181,6 +1181,11 @@ func TestPullAtStartNeedsExactlyOneImage(t *testing.T) {
 	two := testImage + ",basalt=vllm/other@sha256:" + strings.Repeat("a", 64)
 	refused(t, "AGENT_PULL_AT_START", cfgEnv(t, map[string]string{"AGENT_PULL_AT_START": "1", "AGENT_ALLOWED_IMAGES": two}))
 	refused(t, "AGENT_PULL_AT_START", cfgEnv(t, map[string]string{"AGENT_PULL_AT_START": "CANARY"}))
+	// AGENT_MORE_IMAGES does not count: its images are not pulled at start
+	c, err = loadConfig(cfgEnv(t, map[string]string{"AGENT_PULL_AT_START": "1", "AGENT_MORE_IMAGES": moreImages}))
+	if err != nil || !c.pullAtStart || len(c.entries) != 3 {
+		t.Errorf("one allowed image and two more: %v %v %v", c.pullAtStart, c.entries, err)
+	}
 }
 
 // ---- why a start was refused ----

@@ -354,6 +354,21 @@ func TestDeleteOfTheEngineLeavesTheDownloadBeside(t *testing.T) {
 	}
 }
 
+// The id of a download may be the engine's own: DELETE of the engine stops the engine and leaves the download.
+func TestDeleteOfTheEngineWithADownloadOfItsIdStopsTheEngine(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.runEngine()
+	d.hold("model.safetensors", 10_000, make(chan struct{}))
+	d.put("e1", dlBody("", "model.safetensors"))
+	d.waitPhase("e1", "DOWNLOADING")
+	code, body := callAgent(d.a, "DELETE", "/v1/engine/e1", "", agentKey)
+	wantCall(t, "delete the engine", code, body, 202, `{"id":"e1","phase":"STOPPING"}`)
+	eventually(t, "the engine to stop", func() bool { return d.f.count(&d.f.stops) == 1 })
+	if s := d.read("e1"); s.Phase != "DOWNLOADING" {
+		t.Errorf("the download of the same id: %+v", s)
+	}
+}
+
 func TestEnginePutBesideADownloadAnswersAsBefore(t *testing.T) {
 	d := newDL(t, threeFiles(), "model.safetensors")
 	d.runEngine()
@@ -798,6 +813,8 @@ func TestDeleteEngineCancelsTheDownloadOfThatId(t *testing.T) {
 	awaitEntered(t, entered)
 	code, body := callAgent(d.a, "DELETE", "/v1/engine/d1", "", agentKey)
 	wantCall(t, "delete engine", code, body, 202, `{"id":"d1","phase":"STOPPING"}`)
+	code, body = d.put("d1", dlBody("", "model.safetensors")) // not "it runs": it is going away
+	wantCall(t, "the same put while it is cancelled", code, body, 409, `{"code":"machine_busy"}`)
 	code, body = callAgent(d.a, "GET", "/v1/engine/d1", "", agentKey)
 	if code != 200 || !strings.Contains(body, `"phase":"STOPPING"`) {
 		t.Errorf("GET engine while it stops: %d %s", code, body)

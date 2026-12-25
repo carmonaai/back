@@ -510,3 +510,70 @@ func TestRunRedactsTheLlamaKey(t *testing.T) {
 		t.Errorf("the key must be *** in the log: %q", got)
 	}
 }
+
+// ---- AGENT_MORE_IMAGES: a second list in the form of the allow list ----
+
+const moreImages = "basalt=" + testBasalt + " , llamacpp=" + testLlama
+
+func TestLoadConfigReadsMoreImages(t *testing.T) {
+	c, err := loadConfig(cfgEnv(t, map[string]string{"AGENT_MORE_IMAGES": moreImages}))
+	if err != nil || !slices.Equal(c.entries, threeEntries) {
+		t.Errorf("the more entries come after the allowed one, in order: got %v %v", c.entries, err)
+	}
+	for _, none := range []string{unset, ""} {
+		if c, err = loadConfig(cfgEnv(t, map[string]string{"AGENT_MORE_IMAGES": none})); err != nil || !slices.Equal(c.entries, []string{testImage}) {
+			t.Errorf("%q adds nothing: got %v %v", none, c.entries, err)
+		}
+	}
+	for _, bad := range []string{
+		testImage,                                      // a ref of the allowed list
+		"llamacpp=" + testImage,                        // the same under another kind
+		"basalt=" + testBasalt + ",vllm=" + testBasalt, // twice in this list
+		"CANARY=" + testBasalt,                         // a kind that does not exist
+		"llamacpp=CANARY/x:v1",                         // not pinned
+		"CANARY",
+		testBasalt + ",", // an empty entry
+	} {
+		t.Run(bad, func(t *testing.T) {
+			refused(t, "AGENT_MORE_IMAGES", cfgEnv(t, map[string]string{"AGENT_MORE_IMAGES": bad}))
+		})
+	}
+}
+
+// moreAgent is built as main builds it, with vLLM in AGENT_ALLOWED_IMAGES and the two other kinds in AGENT_MORE_IMAGES.
+func moreAgent(t *testing.T, d Docker) *Agent {
+	t.Helper()
+	c, err := loadConfig(cfgEnv(t, map[string]string{"AGENT_MORE_IMAGES": moreImages}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newAgent(agentKey, c.entries, d, log.New(io.Discard, "", 0))
+}
+
+func TestTheMoreImagesAreListedAndNotPulledAtStart(t *testing.T) {
+	d := newDaemon(t)
+	a := moreAgent(t, daemonClient(d))
+	code, body := callAgent(a, "GET", "/v1/status", "", agentKey)
+	wantCall(t, "status", code, statusHead(body), 200, `{"version":"3","images":["`+testImage+`","`+testBasalt+`","`+testLlama+`"],"engine":null,"download":true}`)
+	awaitEnd(t, atStart(a))
+	sameLines(t, "pulls", d.seen("POST /images/create"), []string{"POST /images/create?fromImage=vllm/vllm-openai&tag=" + imageDigest})
+}
+
+func TestAnEngineOfTheMoreListRunsByTheRulesOfItsKind(t *testing.T) {
+	f := newFake()
+	a := moreAgent(t, f)
+	put := func(env map[string]string) (int, string) {
+		b, _ := json.Marshal(request{Image: testLlama, Args: llamaGood(), Env: env})
+		return callAgent(a, "PUT", "/v1/engine/e1", string(b), agentKey)
+	}
+	if code, body := put(map[string]string{keyEnv: testKey}); code != 422 || !strings.Contains(body, `"flag":"`+keyEnv+`"`) {
+		t.Errorf("the key of vllm on llama.cpp: %d %s", code, body)
+	}
+	if code, body := put(llamaEnv()); code != 202 {
+		t.Fatalf("%d %s", code, body)
+	}
+	waitPhase(t, a, "e1", "RUNNING")
+	if s := f.spec; s.Image != testLlama || len(s.Args) == 0 || s.Args[0] != "-m" || !maps.Equal(s.Env, llamaEnv()) {
+		t.Errorf("the container: %+v", s)
+	}
+}
