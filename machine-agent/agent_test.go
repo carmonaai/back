@@ -597,6 +597,8 @@ func (f *fakeDocker) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
+func (f *fakeDocker) RemoveCompiled(ctx context.Context) error { return nil }
+
 func (f *fakeDocker) container() *Container {
 	f.mu.Lock()
 	defer f.mu.Unlock()
