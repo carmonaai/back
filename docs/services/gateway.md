@@ -285,8 +285,8 @@ outside. The two `/v1` routes also carry
 headers instead. A client reads the same routes in the [API reference](../api/reference.md#all-routes); the
 settings behind this page are in the [configuration reference](../operations/configuration.md#gateway-service).
 
-The three `deployment-` routes carry what a member does with a deployment: the offers and the events, the launch and
-the five verbs. Like `deployments`, they take an account's token and no API key. `deployment-launch` and
+The four `deployment-` routes carry what a member does with a deployment: the offers, the events and what the cards show,
+the fit of other settings, the launch and the five verbs. Like `deployments`, they take an account's token and no API key. `deployment-launch` and
 `deployment-actions` wait 25 s because deployment-service reads the model's facts from Hugging Face (two calls of up to
 6 s each, three for a GGUF) before it writes anything, at a launch and at a resume with `settings`. The gateway passes the `Idempotency-Key` header of a launch on untouched, and its flood brake counts these
 calls in the account's bucket as it counts any other. A word after the name that is none of the five verbs has no
