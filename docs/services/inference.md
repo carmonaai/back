@@ -135,7 +135,9 @@ request's behalf. A model that also reads images is served as a text chat: its e
 `max_completion_tokens` wins over the older `max_tokens`, and a named number may be anything from 1 to the model's `max-output`. A deployment
 the platform launches registers its context window as `max-output`, so the longest answer it takes is the window; one that was already running
 keeps the number it registered, at most 8,192, until its next start. A non-streamed answer has 600 seconds, so stream a long one: a stream has no
-total limit, only 30 seconds from one event to the next.
+total limit, only 30 seconds from one event to the next. On an organization's own deployment a named number above the window less the input estimate
+cannot fit beside the prompt, so it is shortened to the estimated room below (at least 1), unless the estimate alone is over the window: then it goes to
+the engine as named, which refuses it.
 
 With neither, the default cap is the model's `max-output`, and at most 8,192 for an organization's own deployment (an id that starts with `org-`).
 A model whose default cap is its whole window gets no `max_tokens` upstream and the engine uses the room that is left; any other gets the default cap,
