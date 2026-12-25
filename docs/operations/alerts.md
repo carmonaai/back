@@ -32,7 +32,7 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 | [`EngineQueueSustained`](#enginequeuesustained) | `engine` | the requests waiting at the engine, over all its replicas, reach the queue places inference-service admits | 2m | warning |
 | [`ReconciliationMismatch`](#reconciliationmismatch) | `revenue-integrity` | the engine's token counters and the stored usage disagree for a model | - | critical |
 | [`UsageIngestionStalled`](#usageingestionstalled) | `revenue-integrity` | chat completions are served and usage-service receives no event | 5m | critical |
-| [`ErrorShareHigh`](#errorsharehigh) | `inference-slo-alerts` | more than 5% of inference requests, over 5 minutes, have outcome `error` | 5m | warning |
+| [`ErrorShareHigh`](#errorsharehigh) | `inference-slo-alerts` | more than 5% of inference requests, over 5 minutes, have outcome `error` (`model_switching` not counted) | 5m | warning |
 | [`PayingTierRefusals`](#payingtierrefusals) | `inference-slo-alerts` | more than 5% of a paying tier's requests are refused `model_busy` or `rate_limit_exceeded` | 5m | warning |
 | [`QueueWaitHigh`](#queuewaithigh) | `inference-slo-alerts` | the p95 queue wait of a model and tier is over 1 second | 10m | warning |
 | [`LeaseStoreDown`](#leasestoredown) | `pipeline-health` | an inference-service replica cannot reach Valkey | 1m | warning |
@@ -110,7 +110,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### ErrorShareHigh
 
-**Means:** more than 5% of the requests counted in `carmona_inference_requests_total` ended with `outcome="error"`.
+**Means:** more than 5% of the requests counted in `carmona_inference_requests_total` ended with `outcome="error"`. A `model_switching` refusal (the model of a deployment is being changed) is left out of the errors and of the requests, so a change of model neither fires this nor thins out another fault.
 **First look:** split the counter by `code`. A `code` other than `none` is a refusal at admission (429 and the like), and `none` is a request that reached the engine and failed. The HTTP statuses of the second kind are in `http_server_requests_seconds_count{job="inference"}`.
 **Usual cause:** under a refusal code, `engine_unavailable` is the health gate ("No engine replica is available; retry shortly.", with `retry-after`). Under `none`, a 502 or 503 is the engine or the connection pool (the 503 reads "The model engine is unavailable; try again shortly.") and a 500 is a defect in inference-service.
 **Fix:** read the engine panels (running, waiting, cache) and the service log; for refusals go to `PayingTierRefusals` and `QueueWaitHigh`.

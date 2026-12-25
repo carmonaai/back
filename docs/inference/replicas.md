@@ -30,7 +30,7 @@ The operator changes the state on the management port, 8081: `GET /actuator/drai
 `state_unavailable` when Valkey does not answer. The endpoint has no login: the port must stay unpublished.
 
 The 503 `engine_unavailable` of a chat request, the one in step 2, carries a 5 s `Retry-After`: `ApiErrorHandler`
-sets it on every 503 of the service and replaces whatever the gate computed from the replicas' own back-off.
+sets it on every 503 of the service but `model_switching`, and replaces whatever the gate computed from the replicas' own back-off.
 
 The alerts for this page (`ReplicaUnhealthy`, `ReplicaWentUnhealthy`, `ReplicaDrainOverdue`) are in
 [Alerts](../operations/alerts.md#the-engine-replicas).

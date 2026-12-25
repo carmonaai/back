@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a model being changed says so to new chats
+
+While the model of a deployment is being changed, a new chat for it gets [503 `model_switching`](services/inference.md#what-the-service-refuses), which names the old model and the new one and carries a `Retry-After`; requests accepted before, also the queued ones, finish. It is not billed, it leaves a refusal record, and [`ErrorShareHigh`](operations/alerts.md#errorsharehigh) leaves it out. inference-service also answers [`GET /internal/in-flight`](services/inference.md#the-routes), the requests in flight of a registered model over all its replicas.
+
 ## 2026-12-25, a registry entry can be marked as changing its model
 
 A new internal call, [`PUT /models/{id}/switching`](services/model.md#the-five-calls), marks an active entry with the model it runs, the one it will run and when; the entry and the list of active models answer the mark. The next registration of that model id writes the entry again, with the same or other content, and takes the mark off.
