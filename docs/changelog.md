@@ -7,6 +7,9 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 ## 2026-12-25, tool calls and thinking for more model families
 
 A vLLM engine now gets its tool-call parser from the words of the model's chat template: Qwen3.5 to 3.8, Qwen3-Coder (whose calls `hermes` could not read), Qwen3-Next, Qwen3-VL, GLM 4.5 to 5.3, Gemma 4, Nemotron 3, Granite 4, Hermes and SmolLM3 ([what a launch runs](services/catalog.md#what-a-launch-runs)). Qwen3.5 to 3.8, GLM 4.5 and 4.7 and Gemma 4 also get a reasoning parser, so thinking arrives in `reasoning`. Most of these have not run on a card ([row 130](reference/gaps-ceilings.md)). A machine's agent has to be updated to accept the new words. An older one refuses the flag by name and the engine starts without that flag alone: the reasoning parser and the cache-size switch no longer go together.
+## 2026-12-25, a rented machine's download speed is read past the engine image pull
+
+A rented machine pulls the engine image on the same link while the model downloads, so the average speed read far below the link, and a good machine could be [given back as too slow](operations/rented-machines.md#the-limits-of-a-run). That rule now starts at the eighth minute, not the third, and also needs the speed the agent reports to be below the floor. A finished download now records the [speed said on an offer](services/catalog.md#machines) only from 12 GiB. That floor limits finished downloads only: a machine given back as too slow still records the speed, at any size. Both times the figure is the average, or the agent's last speed where that is higher, at most twice the average.
 
 ## 2026-12-25, the fit counts more for vLLM on one card
 
