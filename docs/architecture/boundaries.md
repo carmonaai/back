@@ -164,9 +164,11 @@ across it, because there is no transaction that could span it.</figcaption>
   `@EnableFeignClients` lines are the whole of it.
 - **A library with no caller is a dependency nobody asked for.** `inference-service` and `batch-service`
   have no library. batch-service runs each line through `/v1/chat/completions` over plain HTTP with a
-  `batch-line` header, and the gateway routes to inference without a Feign client, so neither has a Java
-  caller to publish a contract for. The moment one exists — a console that streams tokens, an eval runner —
-  is the moment a library gets written.
+  `batch-line` header, and the gateway routes to inference without a Feign client, so that traffic needs no
+  Java contract. One internal route of each does have a Java caller: deployment-service, during a change of
+  model, with a Feign client and records of its own. There is still no library, because it is the only caller
+  of both and [a library for each](../services/libraries.md#the-services-with-no-library) would be two new
+  repositories.
 - **`Price` in the library, not in the service.** Money arithmetic is the shared logic that has to agree to
   the last micro-BRL, so the record and its `cost` live in `api/billing` and usage-service depends on that
   library rather than on a copy; `Role`, `Status` and `Tier` in `api/organization` are the other shared

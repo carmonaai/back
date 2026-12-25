@@ -191,7 +191,7 @@ engine is called; nothing was generated.
 | 502 | `engine_error` | The engine failed or sent no answer. An engine that died while the agent in front of it is up is this too, on a machine of your own and on a rented one: the agent's door answers 502 for it |
 | 503 | `engine_unavailable` | No engine replica may take work, or the engine is unreachable |
 | 503 | `engine_timeout` | The engine did not answer in time |
-| 503 | `model_switching` | The model of this deployment is being changed. The message names the old model, the new one and about how many minutes are left, and `Retry-After` is the seconds left, held from 5 to 120. Requests accepted before, also the queued ones, finish. Nothing is billed |
+| 503 | `model_switching` | The model of this deployment is being changed. The message names the model that is changed from, the one changed to (the old one, where a change goes back) and about how many minutes are left, and `Retry-After` is the seconds left, held from 5 to 120. Requests accepted before, also the queued ones, finish. Nothing is billed |
 | 503 | `server_busy` | The service is holding too many request bodies, or, with the registry on, it has not read the list of registered models since it started, so it cannot say that a model it does not know does not exist; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 

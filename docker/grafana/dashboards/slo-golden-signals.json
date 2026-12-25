@@ -81,7 +81,7 @@
       "id": 4,
       "type": "timeseries",
       "title": "Error share (5m)",
-      "description": "SLO: below 5% (the line on the panel; the ErrorShareHigh alert fires above it for 5m). 5xx only — a 4xx is a client mistake or a business answer (402 out of credit, 429 a refusal) and is charted on the revenue dashboard instead.",
+      "description": "SLO: below 5% (the line on the panel; the ErrorShareHigh alert fires above it for 5m). 5xx only — a 4xx is a client mistake or a business answer (402 out of credit, 429 a refusal) and is charted on the revenue dashboard instead. The 503 model_switching of a change of model is left out of inference's share, as the alert leaves it out; the gateway cannot tell the ones it relays apart, so its share counts them.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 6, "w": 8, "x": 16, "y": 1},
       "fieldConfig": {
@@ -96,7 +96,7 @@
       },
       "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
       "targets": [
-        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (job) (rate(http_server_requests_seconds_count{job=~\"$job\", outcome=\"SERVER_ERROR\"}[5m])) / sum by (job) (rate(http_server_requests_seconds_count{job=~\"$job\"}[5m]))", "legendFormat": "{{job}}", "editorMode": "code", "range": true}
+        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "((sum by (job) (rate(http_server_requests_seconds_count{job=~\"$job\", outcome=\"SERVER_ERROR\"}[5m])) - sum by (job) (rate(carmona_inference_requests_total{job=~\"$job\", code=\"model_switching\"}[5m]))) or sum by (job) (rate(http_server_requests_seconds_count{job=~\"$job\", outcome=\"SERVER_ERROR\"}[5m]))) / ((sum by (job) (rate(http_server_requests_seconds_count{job=~\"$job\"}[5m])) - sum by (job) (rate(carmona_inference_requests_total{job=~\"$job\", code=\"model_switching\"}[5m]))) or sum by (job) (rate(http_server_requests_seconds_count{job=~\"$job\"}[5m])))", "legendFormat": "{{job}}", "editorMode": "code", "range": true}
       ]
     },
     {

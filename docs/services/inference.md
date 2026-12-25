@@ -212,7 +212,7 @@ The **`Retry-After`** values are these. A 429 from admission carries `retry-afte
 `retry-after-ms`. Every 503 of `/v1` but `model_switching` carries `Retry-After: 5`, because the error handler sets it
 (`ApiErrorHandler`). That overwrites the value admission set for `engine_unavailable`, so for that code the exact
 wait is only in `retry-after-ms`. The `Retry-After` of `model_switching` is the seconds left until the new model is
-ready, held from 5 to 120. `engine_error` and `engine_rejected` carry none.
+ready (the old one, where a change goes back), held from 5 to 120. `engine_error` and `engine_rejected` carry none.
 
 **A prompt over the context** is recognised in an engine's 400 by vLLM's `error.param` (`input_tokens` or
 `input_text`), by llama.cpp's `error.type` (`exceed_context_size_error`) and, for basalt, which has no such mark, by

@@ -121,7 +121,7 @@ past `carmona.model.max-active` (32) is `409 too_many_models`.
 The exception is an entry marked with `PUT /models/{id}/switching`. The next registration of its model id writes it again whatever the
 content, the same one included: `200`, the same entry and `created`, a new version, the mark gone, and `max-active` does not stand in
 its way. No call takes the mark off; registering the old content again does. `from` and `to` are a repository, `org/name` or
-`org/name (file.gguf)` with at most 200 characters before the file, and `readyAt` is when the new model is expected, in Unix seconds
+`org/name (file.gguf)` with at most 200 characters before the file, and `readyAt` is when the model `to` is expected, in Unix seconds
 above 0 (a past moment is allowed). A model-service built before the mark cannot read a marked row, so do not roll it back while an entry
 is marked.
 
@@ -203,7 +203,7 @@ rule**, because an owner's own model costing nothing is an invariant: a price ro
 - **The url check is a typo guard, not egress control.** A public name that later resolves to an internal address is not caught; the
   real control is egress filtering of inference-service, which is not in this repository.
 - **The sweep is one call per owner per pass**; an `organization.closed` event replaces it when that grows.
-- **The library has one implementer, model-service, and one Java caller, deployment-service**, which registers and retires models through `ModelController`. inference-service reads the list with its own records and WebClient.
+- **The library has one implementer, model-service, and one Java caller, deployment-service**, which registers, marks and retires models through `ModelController`. inference-service reads the list with its own records and WebClient.
 
 ## Where to look
 

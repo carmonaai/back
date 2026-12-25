@@ -9,6 +9,8 @@ date: 2026-12-08
 
 A customer launches a model on a machine with one call. What follows takes minutes and has many steps: reach the machine, claim it, start the engine, wait for the weights, check the engine, register it. Any step can fail, and the backend can restart, or run as two replicas, in the middle of any of them. [ADR 0006](0006-the-deployment-has-a-service-of-its-own.md) gave a deployment a service of its own, with three states and an operator who connects an engine by hand. The question was where the steps live and what drives them.
 
+> **Amended by [ADR 0015](0015-a-deployment-changes-its-model-in-place.md).** A deployment has a twelfth state, `switching_model`, and while a change of model is open the pipeline looks at it every 5 seconds.
+
 ## Considered options
 
 - **A new service for the pipeline.** Each module under `api/` is its own repository, so this costs a pair of repositories and their CI. The steps need the deployment rows, the registry call and a sweeper pattern that already live in deployment-service.
@@ -52,6 +54,8 @@ ADR 0006 said that deployment-service passes the engine's address and key on and
 > **Update, 2026-12-24.** The alerts [`DeploymentFailed`](../operations/alerts.md#deploymentfailed) and [`OrphanEngineStopped`](../operations/alerts.md#orphanenginestopped) read the two counters.
 
 > **Correction, 2026-12-23.** A resume on a rented machine is not faster: the machine and its disk are deleted at the stop, so the weights are downloaded again ([limits of a run](../operations/rented-machines.md#the-limits-of-a-run)).
+
+> **Update, 2026-12-25.** A [change of model](../services/deployment.md#the-change-of-model) keeps the line open when the deployment leaves `serving` for `switching_model`. A cancel in `draining` goes back to `serving` on the same line. Otherwise the line closes in the transaction that moves the change from `draining` to `stopping_old`, or before that with any other way out of `switching_model`. A new line opens in the transaction that ends the change `done` or `rolled_back`.
 
 ## More information
 

@@ -4,6 +4,24 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a change of model reads the driver first
+
+Before a change to the image in `engine.image` on a rented machine, the [check](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) now reads the cards and answers `rental_requirements` for a driver that does not start it, so nothing is stopped for an engine that cannot start. A driver that cannot be read refuses nothing ([row 128](reference/gaps-ceilings.md)). By chat, the words of that refusal name the driver too.
+
+## 2026-12-25, tool calls and thinking for more model families
+
+A vLLM engine now gets its tool-call parser from the words of the model's chat template: Qwen3.5 to 3.8, Qwen3-Coder (whose calls `hermes` could not read), Qwen3-Next, Qwen3-VL, GLM 4.5 to 5.3, Gemma 4, Nemotron 3, Granite 4, Hermes and SmolLM3 ([what a launch runs](services/catalog.md#what-a-launch-runs)). Qwen3.5 to 3.8, GLM 4.5 and 4.7 and Gemma 4 also get a reasoning parser, so thinking arrives in `reasoning`. Most of these have not run on a card ([row 135](reference/gaps-ceilings.md)). A machine's agent has to be updated to accept the new words. An older one refuses the flag by name and the engine starts without that flag alone: the reasoning parser and the cache-size switch no longer go together.
+## 2026-12-25, a rented machine's download speed is read past the engine image pull
+
+A rented machine pulls the engine image on the same link while the model downloads, so the average speed read far below the link, and a good machine could be [given back as too slow](operations/rented-machines.md#the-limits-of-a-run). That rule now starts at the eighth minute, not the third, and also needs the speed the agent reports to be below the floor. A finished download now records the [speed said on an offer](services/catalog.md#machines) only from 12 GiB. That floor limits finished downloads only: a machine given back as too slow still records the speed, at any size. Both times the figure is the average, or the agent's last speed where that is higher, at most twice the average.
+## 2026-12-25, a deployment changes its model in place
+
+A serving deployment [changes its model](services/deployment.md#the-change-of-model) on the machine it has, with the same model id and keys ([ADR 0015](decisions/0015-a-deployment-changes-its-model-in-place.md)). A [check](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) says first whether the new model fits, and [`POST` and `DELETE .../swap`](api/reference-usage.md#post-organizationsorgdeploymentsnameswap) start the change and cancel it. The old model answers while the new one is fetched, then finishes its open batches. During the switch the deployment is `switching_model` and new requests get 503 `model_switching`; every accepted answer is finished first. A new model that cannot serve brings the old one back. Nothing is billed from the stop of the old engine to the end of the change, and the settings asked by hand go to the new model where it allows them. A stop or a failure during a change also removes its download from a machine of your own. By chat the tools are `deployment_swap` and `deployment_swap_cancel` ([MCP](services/mcp.md)). The preview of a change names the context, slots and queue the new model runs with, and each of those asked for by hand that it cannot keep.
+
+## 2026-12-25, the chat server says what to do next
+
+By chat, `confirm_stale`, `scope_too_small` and `result_too_large` now say what to do next, `action_preview` offers only the tools of the token's scope, the instructions name micro-BRL, micro-USD and reais and say that no tool rents, a text that was cut ends in …, the two models of a change are marked as data, and `offers_list` keeps the cheapest by US dollars ([MCP](services/mcp.md)). `confirm_stale` no longer says that the confirmation of a launch or a resume stops after one use.
+
 ## 2026-12-25, the fit counts more for vLLM on one card
 
 On one card the [fit rule](services/catalog.md#does-a-model-fit) now counts 1.40 GiB plus 5 % of the weights for the engine's own part, since a large model was called fitting and then did not start. For a model whose weights fill most of the card, the automatic context there can be about half of what it was and the automatic slots can fall too, contexts well below the old limit are refused, and a model that barely fit may now be refused. Several cards and GGUF files are counted as before. What the figure rests on is in [known ceilings](reference/gaps-ceilings.md).

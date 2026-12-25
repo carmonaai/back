@@ -21,7 +21,7 @@ A negative `POST /billing/adjustments` was also not used: it refuses an amount o
 
 Chosen: the meter of deployment-service debits the ledger itself, one slice at a time, through `POST /billing/machine-hours`. The facts are on [Money](../data/money.md#a-machine-hour-is-a-second-chain); in short:
 
-- **The line is the cursor.** It holds the price of the run, the slice length, `billed_until` and `billed_micro_brl`, all copied when it opens, so a changed setting or a resume never moves what the run is billed by.
+- **The line is the cursor.** It holds the price of the run, the slice length, `billed_until` and `billed_micro_brl`, all copied when it opens, so a changed setting or a resume never moves what the line is billed by.
 - **One slice, one guarded call.** An entry of type `usage`, negative, under the key `machine:{org}:{lineId}:{sliceStartEpochMs}`, then one compare-and-set that moves the line. A repeat of the slice writes nothing.
 - **The debit is never refused for lack of credit.** A running engine cannot be refused. The answer says `noCredit`, and the meter stops the deployment then. A launch or a resume at a price above 0 is refused when the balance is used up.
 - **A price of 0 makes no call.**

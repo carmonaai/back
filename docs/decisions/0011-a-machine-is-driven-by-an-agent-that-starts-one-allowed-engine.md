@@ -9,6 +9,8 @@ date: 2026-12-08
 
 A launch ends with an engine, a vLLM container, running on a computer with a GPU. The first computer is one the operator owns, reached over a private network. Something on that computer has to pull the engine image, start the container with the right flags, say how it is doing and stop it. The backend cannot do that from outside without a way in. The question was what the way in is, and how much it can do.
 
+> **Amended by [ADR 0015](0015-a-deployment-changes-its-model-in-place.md).** For a change of model the agent holds one engine and one download, not one slot for both, and an image of a second list, `AGENT_MORE_IMAGES`, is allowed as well.
+
 ## Considered options
 
 - **The backend talks to the machine's Docker daemon over the network.** Docker's own API can answer on a TCP port. Not chosen: whoever reaches the port can start any container with any mount, so the machine is handed over whole, and TLS for the daemon is a task of its own on every machine.
@@ -45,7 +47,9 @@ The agent has no timer that stops the engine when the backend goes quiet. Such a
 
 > **Update, 2026-12-25.** The agent holds one engine and one download, not one slot for both: a [download](../operations/own-machine.md#the-download-routes) may run beside a running engine, and the model that engine serves is never removed for room. An image of a second list, `AGENT_MORE_IMAGES`, is allowed as well as one of `AGENT_ALLOWED_IMAGES`.
 
-> **Update, 2026-12-25.** The vLLM table has the switch `--no-enable-extensible-kv-cache` ([the speed settings](../operations/own-machine.md#the-speed-settings)), and the platform sends it with every new vLLM engine. When an agent refuses it, the engine is started once more without it and without `--reasoning-parser`.
+> **Update, 2026-12-25.** The vLLM table has the switch `--no-enable-extensible-kv-cache` ([the speed settings](../operations/own-machine.md#the-speed-settings)), and the platform sends it with every new vLLM engine of its own image (`engine.image`). When an agent refuses it, the engine is started once more without it.
+
+> **Update, 2026-12-25.** `--tool-call-parser` takes `hermes`, `qwen3_xml`, `glm47` or `gemma4`, and `--reasoning-parser` takes `qwen3`, `gemma4` or `glm45` ([what a launch runs](../services/catalog.md#what-a-launch-runs)). A word that an agent refuses is left out alone, and so is the switch.
 
 ## More information
 

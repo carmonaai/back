@@ -22,6 +22,7 @@ A decision is added here only when its date and its reason are on record. A deci
 | [0012](0012-a-launch-is-a-row-that-a-pull-job-drives.md) | A launch is a row that a pull job inside deployment-service drives; it amends 0006 | 2026-12-08 | accepted |
 | [0013](0013-a-machine-hour-is-debited-by-one-guarded-call.md) | A machine hour is debited by one guarded call that the deployment's own meter makes | 2026-12-09 | accepted |
 | [0014](0014-the-catalog-is-a-package-of-deployment-service.md) | The catalog is a package of deployment-service, and the server's fit rule is the only one | 2026-12-10 | accepted |
+| [0015](0015-a-deployment-changes-its-model-in-place.md) | A deployment changes its model in place, on the machine it has; it amends 0004, 0011 and 0012 | 2026-12-25 | accepted |
 
 The numbers follow the order in which the records were written. The table is in date order.
 
@@ -30,7 +31,7 @@ The numbers follow the order in which the records were written. The table is in 
 - **accepted**: the code follows it today.
 - **superseded**: a later record replaced it. The old file stays, with a line that names the new one.
 
-Nothing is superseded yet. [ADR 0012](0012-a-launch-is-a-row-that-a-pull-job-drives.md) amends [ADR 0006](0006-the-deployment-has-a-service-of-its-own.md) without replacing it: the old file keeps its text and carries two lines that name the change. A decision that is reversed gets a new record and a new number. The old one is not edited, because the reason it was taken is part of the history.
+Nothing is superseded yet. [ADR 0012](0012-a-launch-is-a-row-that-a-pull-job-drives.md) amends [ADR 0006](0006-the-deployment-has-a-service-of-its-own.md) without replacing it: the old file keeps its text and carries two lines that name the change. [ADR 0015](0015-a-deployment-changes-its-model-in-place.md) amends ADR 0004, ADR 0011 and ADR 0012 the same way. A decision that is reversed gets a new record and a new number. The old one is not edited, because the reason it was taken is part of the history.
 
 ## Adding a record
 

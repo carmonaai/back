@@ -36,9 +36,10 @@ in the production code; the MCP Java SDK's clients of both eras are test depende
 `tools/list` shows only the tools within the token's scope (`read`, then `manage`, then `spend`, each including the ones
 before). Every tool states the four annotations, and answers `structuredContent` with the same JSON as a text block. Text
 that a person, Hugging Face or a provider wrote, in the fields a tool's description calls data, is one line of at most 200
-characters (500 for an engine's log line and the reply of `chat_test`) with control and format characters replaced, and
-the description says it is data, not instructions. An argument that goes into a path is one segment: it starts with a
-letter or a digit and holds only letters, digits and `. _ : -`, at most 128 characters.
+characters (500 for an engine's log line and the reply of `chat_test`) with control and format characters replaced; a
+longer one is cut and ends in `…`, which counts among them. The description says it is data, not instructions. An
+argument that goes into a path is one segment: it starts with a letter or a digit and holds only letters, digits and
+`. _ : -`, at most 128 characters.
 
 | Tool | Scope | Arguments | What it answers | Calls |
 |---|---|---|---|---|
@@ -59,7 +60,7 @@ letter or a digit and holds only letters, digits and `. _ : -`, at most 128 char
 | `request_get` | `read` | `organization_id`, `name`, `request_id` | one request with its stages | `GET /usage/organizations/{id}/deployments/{name}/requests/{requestId}` |
 | `models_search` | `read` | `q`, `sort` (`trendingScore`, `downloads`, `createdAt`), `format` (`safetensors`, `gguf`), `cursor` | a page of Hugging Face models, without their files | `GET /catalog/models` |
 | `model_get` | `read` | `model`, `revision`, `organization_id`, `offer_id` | `{model, smaller}`; `smaller: null` with `smallerError` when only the second call fails | `GET /catalog/models/lookup`, `GET /organizations/{id}/catalog/models/smaller` |
-| `offers_list` | `read` | `organization_id`, `model`, `revision`, `context_tokens` (left out, the fit is what a launch with no numbers gets), `file`, `slots` (1 to 64) | every own machine, then the 20 cheapest other machines and `omitted`; a machine offered with several numbers of cards is one row, with `gpuCounts` when `model` is given and fits more than one of them; the verdict of each file on own machines only | `GET /organizations/{id}/catalog/offers` |
+| `offers_list` | `read` | `organization_id`, `model`, `revision`, `context_tokens` (left out, the fit is what a launch with no numbers gets), `file`, `slots` (1 to 64) | every own machine, then the 20 cheapest other machines by their price in US dollars (one without comes last) and `omitted`; a machine offered with several numbers of cards is one row, with `gpuCounts` when `model` is given and fits more than one of them; the verdict of each file on own machines only | `GET /organizations/{id}/catalog/offers` |
 | `presets_list` | `read` | `organization_id` | the ready-made setups | `GET /organizations/{id}/catalog/presets` |
 
 A time is an ISO-8601 instant. `to` is now when left out, and `from` is `to` less the time in the table. A `bucket` is 60,
@@ -67,11 +68,16 @@ A time is an ISO-8601 instant. `to` is now when left out, and `from` is `to` les
 was left out too starts on its boundary. `credit_history` and `requests_list` answer the `from` and `to` the service read;
 with `cursor`, both are required.
 
+Money in a result is micro-BRL in a field ending in `MicroBrl` (1,000,000 = R$ 1.00) and micro-USD in one ending in
+`MicroUsd` (1,000,000 = US$ 1.00), and the argument `max_brl_per_hour` is in reais. One field has neither ending:
+`fxMicroBrlPerUsd` of `offers_list`, the exchange rate, in micro-BRL per US dollar. The server's instructions to the
+client name the two endings and the reais, and list renting a GPU among the things no tool does.
+
 The tools of scope `manage`:
 
 | Tool | What it does | Confirm |
 |---|---|---|
-| `action_preview` | Shows what a confirm tool would do and returns its `confirm` sentence; changes nothing | no |
+| `action_preview` | Shows what a confirm tool would do and returns its `confirm` sentence; changes nothing. Its `tool` argument offers the confirm tools within the token's scope | no |
 | `account_export` | Exports the account's own data | no |
 | `account_rename` | Changes the account's display name | no |
 | `org_create` | Creates an organization | no |
@@ -87,10 +93,14 @@ The tools of scope `manage`:
 | `key_revoke` | Revokes an API key | yes |
 | `key_rotate` | Replaces an API key's secret | yes |
 
-A tool that takes `confirm` acts only with the sentence `action_preview` returned for the same account, tool and arguments.
-The sentence ends in a short digest of those, of the facts that define the action and of a 5-minute window; the window
-before still counts. The acting tool reads the facts again, and when anything moved, or the confirmation was already used,
-it answers `confirm_stale` (409) with a new preview and changes nothing (a launch and a resume differ, below). A call without `confirm` is `invalid_arguments`.
+A tool that takes `confirm` acts only with the sentence `action_preview` returned for the same account, tool and arguments,
+passed whole and unchanged (white space at its ends does not count). The sentence ends in a short digest of those
+three, of the facts that define the action and of a 5-minute window; the window before still counts. The acting tool reads
+the facts again, and when the text is not the current one (changed, moved on or, except for a launch and a resume, already
+used) it answers `confirm_stale` (409) with a new preview and changes nothing. Where the preview itself is now refused or
+blocked, also by what the confirmation's own action did, the acting call answers that `code` instead, with no preview, and
+changes nothing; only a held machine or a moved state does not block the acting call of a launch or a resume (below). A
+call without `confirm` is `invalid_arguments`.
 The text is not signed: it stops a slip, not a model that has been fooled. A `member_add` e-mail with white space, a
 quotation mark or a square bracket is `invalid_arguments`.
 
@@ -106,15 +116,29 @@ The tools of scope `spend`, all with `confirm`:
 | `deployment_stop` | `spend` | `organization_id`, `name`, `confirm` | `{done, already, deployment}` | the organization, the deployment, `POST .../{name}/stop` |
 | `deployment_cancel` | `spend` | the same | the same | `POST .../{name}/cancel` |
 | `deployment_end` | `spend` | the same | the same | `POST .../{name}/end` |
+| `deployment_swap` | `spend` | `organization_id`, `name`, `model`; `revision`, `file`; `confirm` | `{done, already, deployment}` | the organization, the deployment, `GET .../{name}/swap-check`, `POST .../{name}/swap`; the acting call reads the check once more before it writes |
+| `deployment_swap_cancel` | `spend` | `organization_id`, `name`, `confirm` | the same | the organization, the deployment, `DELETE .../{name}/swap` |
 | `chat_test` | `spend` | `organization_id`, `name`, `message` (up to 500), `confirm` | `{done, reply, finishReason, usage, latencyMs, keyRevoked, note}` | the organization, the deployment, `POST .../api-keys`, `POST /v1/chat/completions`, `DELETE .../api-keys/{id}` |
 
 `deployment_launch` and `deployment_resume` take only a machine the organization owns (offer id `own:...`). Renting a GPU
-is not possible by chat. Both take `max_brl_per_hour`, the most the person accepts to pay per hour, and refuse a machine
-above it.
+is not possible by chat. Both take `max_brl_per_hour`, in reais, the most the person accepts to pay per hour, and refuse a
+machine above it.
+
+`deployment_swap` changes the model of a serving deployment, on a rented machine too: it rents nothing. It first reads the
+API's [check of the change](../api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check): where that does not
+say `fits`, the answer has the check's reason as its `code` (409 for `swap_running`, `not_serving`, `machine_too_old`,
+`same_model` and `too_little_time`, else 422) and nothing is written. The sentence names both models, the context, slots
+and queue the new model runs with and each of those asked for by hand that it cannot keep, about how long the
+new files download (when a speed was measured) and new requests are then refused, and either the US dollar price of a
+rented machine, which goes on, or that the switch on a machine of your own is not billed. When one of those three numbers
+changes between the preview and the call, the confirmation is stale. `deployment_swap_cancel` asks to
+take the change back, which the API refuses with `swap_too_late` once the old engine is being stopped, and when the
+run has had no change.
 
 `context_tokens`, `slots` and `queue` of `deployment_resume` are optional. With any of them the deployment starts with
 new settings, the confirmation names them, and the service chooses the ones left out (`queue` 2). With none it keeps what it
-has. Chat has no way to make all three automatic again.
+has. A change of model (`deployment_swap`) takes none of the three: what the deployment was asked for by hand (context,
+slots, queue) is kept where the new model allows it, and the service chooses the rest for the new model (`queue` 2).
 
 `chat_test` makes an API key named `mcp-test` that lasts 10 minutes, sends one request of at most 64 tokens with it and
 revokes it. The secret is in no result and no log. The request needs no credit: the deployment's model is the
@@ -124,7 +148,8 @@ A confirmation acts once, and a new `action_preview` gives a new one. The servic
 instance at a time. `deployment_launch` is the exception: within its window the same confirmation reaches the API again,
 under the same `Idempotency-Key`, and a launch that had already happened is answered with its deployment and
 `replay: true` (and `done: false` when that deployment is stopping, stopped, failed or ended). A `deployment_resume` that had no answer can be sent again with the same confirmation while the deployment
-has not moved; once it has, the answer is `confirm_stale`: read the deployment.
+has not moved; once it has, the answer is `confirm_stale`: read the deployment. A `deployment_swap` that had no answer is
+not asked a second time: while the change is open the check says `swap_running`, so read the deployment.
 
 A tool call starts a write only in its first 25 seconds, because the gateway cuts the call at 60. The revoke of the
 `chat_test` key goes however late it is.
@@ -149,30 +174,31 @@ A message the protocol cannot accept is a JSON-RPC error:
 A tool call that did not work is a result with `isError: true` whose JSON is `{code, status, detail, retryable}`, with
 `retryAfterSeconds` when the refusal named it. `retryable` is true for a 429, 502, 503 or 504 and for `release_pending`,
 with one exception: `outcome_unknown` is a 504 with `retryable: false`. Only a tool that writes gives it (every `manage`
-tool that changes something, and the six `spend` tools): a write got no answer, a 502, a 504, a 503 that is not the
+tool that changes something, and the eight `spend` tools): a write got no answer, a 502, a 504, a 503 that is not the
 service's own, or an answer that could not be read. Read the state before calling again. A `deployment_launch` is safe to
 send again with the same arguments, and its `detail` says so.
 
 | `code` | `status` | When |
 |---|---|---|
-| `scope_too_small` | 403 | the token's scope is below the tool's |
+| `scope_too_small` | 403 | the token's scope is below the tool's; `detail` names both |
 | `invalid_arguments` | 400 | an argument is missing, unknown, of the wrong type or out of range |
-| `result_too_large` | 413 | the result is over 50,000 characters, or a read's inner answer over 8 MB |
-| `confirm_stale` | 409 | the facts or the time window moved, or the confirmation was already used; the result carries `preview`, and the call did nothing |
+| `result_too_large` | 413 | the result is over 50,000 characters, or a read's inner answer over 8 MB; `detail` says to ask for less where the tool has an argument for that, else to use the website |
+| `confirm_stale` | 409 | `confirm` is not the current text: not the whole sentence, the facts or the 5-minute window moved, or it was already used (except for a launch and a resume); the result carries `preview`, and the call did nothing |
 | `conflict` | 409 | the API key is already revoked |
 | `not_found` | 404 | the member, API key or personal token is not in the list |
 | `rental_not_by_chat` | 403 | the offer is not one of the organization's own machines |
 | `over_ceiling` | 422 | the machine costs more per hour than `max_brl_per_hour` |
-| `offer_unknown` | 422 | no machine is offered under the id of a launch |
+| `offer_unknown` | 422 | no machine is offered under the id of a launch, the machine of a change of model is not offered any more, or that machine is rented and the organization may no longer rent |
 | `offer_unavailable` | 409 | `action_preview`: the machine is held |
 | `wrong_state` | 409 | the deployment is not stopped or failed (resume), or not serving (`chat_test`) |
 | `upstream_timeout` | 504 | a write, other than the revoke of the `chat_test` key, would have started more than 25 seconds into the call, so it was not sent |
+| the reason of the check of a change of model | 409 or 422 | `deployment_swap`: the check does not say `fits` |
 | `reconnect` | 401 | the inner call was answered 401 |
 | `no_credit` | the inner call's | the organization has no credit |
 | `service_unavailable` | 503, or the inner call's | a read got no answer; or a refusal that names no `code` and is not a 400, 401, 403, 404, 409 or 429 |
 | `outcome_unknown` | 504 | a write got no answer, or one, such as a 502 or a 504, that does not say whether it happened |
 | `internal_error` | 500 | anything else that went wrong in the service |
-| any other | the inner call's | the refusal of the gateway or of a service, with its `code` and its detail cut at 500 characters |
+| any other | the inner call's | the refusal of the gateway or of a service, with its `code` and its detail cut at 500 characters, ending in `…` when it was cut |
 
 ## Settings
 

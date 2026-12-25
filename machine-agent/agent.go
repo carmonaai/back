@@ -95,8 +95,10 @@ var flags = map[string]rule{
 	"--kv-cache-dtype":               {oneOf("auto", "fp8")},
 	"--gpu-memory-utilization":       {memory},
 	"--scheduling-policy":            {exactly("priority")},
-	"--tool-call-parser":             {exactly("hermes")}, // a new parser is a new row here and in the recipe's map
-	"--reasoning-parser":             {oneOf("qwen3")},    // only for a model whose template thinks; a new parser is a new word here and in the recipe's map
+	// A new parser is a new word here and in the recipe (EngineRecipe): a tool parser by the words of the model's chat template, a reasoning parser by
+	// its model type, only for a model whose template thinks.
+	"--tool-call-parser":             {oneOf("hermes", "qwen3_xml", "glm47", "gemma4")},
+	"--reasoning-parser":             {oneOf("qwen3", "gemma4", "glm45")},
 	"--tensor-parallel-size":         {between(2, 8)},
 	"--enable-prompt-tokens-details": {},
 	"--enable-per-request-metrics":   {},
@@ -701,7 +703,7 @@ var (
 
 const maxGPUs = 16
 
-// gpuCard is one card as the agent answers it (the backend reads the first six): a value the card does not report is null.
+// gpuCard is one card as the agent answers it (the backend reads the first seven): a value the card does not report is null.
 type gpuCard struct {
 	Index              int      `json:"index"`
 	MemoryUsedMib      *int     `json:"memoryUsedMib"`

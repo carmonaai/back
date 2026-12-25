@@ -202,7 +202,7 @@ Every refusal is an OpenAI-shaped body. A 429 carries `retry-after` in whole sec
 
 | Refused because | Status | `code` | Wait told |
 |---|---|---|---|
-| the model of the deployment is being changed, looked at before every other line of this table | 503 | `model_switching` | the seconds left until the new model is ready, 5 to 120, in `Retry-After` |
+| the model of the deployment is being changed, looked at before every other line of this table | 503 | `model_switching` | the seconds left until the new model is ready (the old one, where a change goes back), 5 to 120, in `Retry-After` |
 | a bucket is below 1 (requests, input tokens or output tokens) | 429 | `rate_limit_exceeded` | the exact time that bucket needs to refill, in `retry-after-ms` |
 | the organization holds its `max-in-flight` | 429 | `rate_limit_exceeded` | 1,000 ms |
 | the tier's share of the model's slots is taken, no replica has a free place, or none has room in its KV token budget for the request | 429 | `model_busy` | 1,000 ms |

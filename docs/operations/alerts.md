@@ -103,7 +103,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 **Means:** deployment-service failed a launched deployment in the last 10 minutes (`carmona_deployment_pipeline_failures_total`, by `reason`, the word kept on the deployment). The pipeline then retires its model, stops its engine and releases its machine by itself. The counter of every reason is at 0 from the start of deployment-service, and a value above 0 in a process younger than 10 minutes counts too, so neither the first failure of a reason nor one right after a restart is missed. Two failures are missed: one in a stretch of over 10 minutes in which Prometheus cannot scrape a running service (`ServiceDown` fires then), and one counted after the last scrape and before the process ends. A rented machine deleted as `machine_too_slow` ends `failed` and does not fire it: that end is not counted here.
 **First look:** the deployment's [events](../services/deployment.md#events), which hold the tail of the engine's log when the engine failed, then the `deployment` container's log.
-**Usual cause:** a state that ran out of time (the `_timeout` reasons), an engine that did not start (`engine_failed`), or a serving engine or machine that stopped answering (`engine_lost`, `machine_lost`). One failure can be the customer's own, such as an engine flag the machine refuses.
+**Usual cause:** a state that ran out of time (the `_timeout` reasons), an engine that did not start (`engine_failed`), or an engine or machine that stopped answering (`engine_lost`, `machine_lost`). One failure can be the customer's own, such as an engine flag the machine refuses.
 **Fix:** by the reason. The same reason again and again is the platform's, a provider's or the model registry's to repair.
 
 ## Is it fast enough
@@ -254,7 +254,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 **Means:** the last read found entries this replica cannot serve, so a model that model-service accepted answers 404 `model_not_found` to its callers.
 **First look:** the log line of the pass, which names each entry by its id and the rule it broke.
 **Usual cause:** an id that clashes with a model of the configuration, a window above `carmona.inference.registry.max-context-window`, more models than `carmona.inference.registry.max-models`, a number out of range, or a model whose readers could not be prepared. One replica alone showing it is a replica on an older build.
-**Fix:** retire the model and register it again; there is no change in place.
+**Fix:** retire the model and register it again. An entry that was registered by hand has no change in place; a [deployment changes its model in place](../services/deployment.md#the-change-of-model).
 
 ## The request guard
 

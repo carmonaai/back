@@ -965,7 +965,7 @@ expect 200 "${A[@]}" "$G/organizations"
 # A spend token: a tool that takes confirm acts only with the sentence of its preview. The key it makes is revoked the same way.
 expect 201 "${A[@]}" "${J[@]}" -X POST "$G/auth/personal-tokens" -d "{\"name\":\"smoke-spend\",\"scope\":\"spend\",\"password\":\"$pass\"}"
 pat_spend=$(json token)
-mcp_tools "$pat_spend" 40
+mcp_tools "$pat_spend" 42
 grep -qF '"name":"deployment_launch"' "$BODY" || { echo "FAIL a spend token is not shown deployment_launch"; note_fail; }
 args="\"organization_id\":\"$org\",\"name\":\"smoke-mcp\""
 mcp_tool "$pat_spend" action_preview "{\"tool\":\"key_create\",\"arguments\":{$args}}"
