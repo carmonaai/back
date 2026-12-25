@@ -72,6 +72,7 @@ organization in the path; anyone else gets 404.
 | `POST /organizations/{org}/deployments/launch` | Owner or admin | 202 | [usage](reference-usage.md) |
 | `GET /organizations/{org}/deployments/{name}/events` | Member | 200 | [usage](reference-usage.md) |
 | `GET /organizations/{org}/deployments/{name}/gpu` | Member | 200 | [usage](reference-usage.md) |
+| `GET /organizations/{org}/deployments/{name}/fit` | Member | 200 | [usage](reference-usage.md) |
 | `POST /organizations/{org}/deployments/{name}/cancel` | Owner or admin | 202 | [usage](reference-usage.md) |
 | `POST /organizations/{org}/deployments/{name}/stop` | Owner or admin | 202 | [usage](reference-usage.md) |
 | `POST /organizations/{org}/deployments/{name}/resume` | Owner or admin | 202 | [usage](reference-usage.md) |
@@ -82,14 +83,15 @@ organization in the path; anyone else gets 404.
 | `GET /usage/organizations/{org}/deployments/{name}/window` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployment-requests` | Member | 200 | [usage](reference-usage.md) |
 
-Fifty-nine routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
+Sixty routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
 batch, which is the case in production for now. A role is the one the organization gives the account: `owner`,
 `admin` or `member`. An API key reaches no console route, and a token reaches no `/v1` route.
 
 ## GET /v1/models
 
 Lists the models the caller's organization may use: the public ones and the ones registered by that
-organization.
+organization. After a restart during which the registered models could not be read, the list holds the configured
+models alone until the first read succeeds.
 
 ```bash
 curl -s "$G/v1/models" -H "Authorization: Bearer $KEY"
@@ -109,7 +111,7 @@ Response 200:
 | `created` | Unix seconds: the model entry's creation time |
 | `owned_by` | `carmona` |
 | `context_window` | Most tokens a request may hold |
-| `max_output_tokens` | The cap on `max_tokens`, and the most a request that names none gets (less when the prompt leaves less room in the window) |
+| `max_output_tokens` | The cap on `max_tokens`, and the most a request that names none gets (less when the prompt leaves less room in the window). A model of your organization's own (an id that starts with `org-`) gives a request that names none at most 8,192, except near the end of the window, where the engine gives [what is left](#request-fields) |
 | `reasoning_efforts` | Only for a model that lists levels of reasoning: the levels `reasoning_effort` accepts, in order |
 
 Errors: the credential errors of the [overview](index.md). The ids and numbers above are the local stack's; a
@@ -125,7 +127,9 @@ curl -s "$G/v1/models/carmona/qwen3-4b" -H "Authorization: Bearer $KEY"
 ```
 
 Response 200: the object shown above. A model that does not exist, and one that belongs to another
-organization, are the same answer: 404 `model_not_found`.
+organization, are the same answer: 404 `model_not_found`. With the registry on, until the service has read the list of
+registered models once since it started, an id it does not know is a 503 `server_busy` with `Retry-After: 5` instead,
+for every caller alike: try again.
 
 ## POST /v1/chat/completions
 
@@ -141,16 +145,16 @@ curl -s "$G/v1/chat/completions" -H "Authorization: Bearer $KEY" \
 
 | Field | Type | Rule |
 |---|---|---|
-| `model` | string | Required in practice: a missing or unknown id is 404 `model_not_found` |
+| `model` | string | Required in practice: a missing or unknown id is 404 `model_not_found` (with the registry on, an unknown one is a 503 `server_busy` until the registered models have been read) |
 | `messages` | array | Required, not empty (400 `invalid_messages`). Each `content` is a string, null, or an array of parts that all have `"type":"text"` (400 `unsupported_content` otherwise: no images, audio or files) |
 | `stream` | boolean | Default `false`. `true` streams (see the [overview](index.md#streaming)) |
 | `stream_options.include_usage` | boolean | Default `false`. Streaming only: adds the usage chunk |
-| `max_tokens`, `max_completion_tokens` | integer | `max_completion_tokens` wins if both are sent. From 1 to the model's `max_output_tokens`, else 400 `invalid_max_tokens`. An upper bound: on a vLLM engine, a number that does not fit beside the prompt cuts the answer at the room left (`finish_reason` `length`); a basalt engine refuses the request. Absent means the model's cap, or less when the prompt leaves less room in the window; a prompt near the window can get as little as 1 token, so set `max_tokens` yourself there |
+| `max_tokens`, `max_completion_tokens` | integer | `max_completion_tokens` wins if both are sent; a JSON `null` counts as not sent. From 1 to the model's `max_output_tokens`, else 400 `invalid_max_tokens`. An upper bound: on a vLLM engine, a number that does not fit beside the prompt cuts the answer at the room left (`finish_reason` `length`); a basalt engine refuses the request. A deployment the platform launches takes its context window as that cap; one that was already running keeps the number it had, at most 8,192, until its next start. On a model of your organization's own, a number above the window less a quarter of the body's bytes (the input estimate) does not fit beside the prompt and is shortened: to the room the estimate leaves or, when that room is under 256 tokens (an eighth of a window below 2,048), by the engine itself, which is sent no number and gives what is left of the window (vLLM also keeps a `max_new_tokens` of the model there). An answer that runs to the shorter limit ends with `finish_reason` `length`; a prompt that is over the window is 400 `context_length_exceeded`. Where no number is sent and the estimate counted high, the answer can be longer than the number named. A number of at most 256 (an eighth of a window below 2,048) is the exception to all this: it is always sent as named, whatever the estimate says: when the prompt leaves less than that, a basalt engine refuses it as 400 `context_length_exceeded` and a vLLM engine cuts the answer at the room left. Absent means the model's cap, at most 8,192 on a model of your organization's own, or less when the prompt leaves less room in the window. Near the end of the window a model of your organization's own is left to the engine in the same way; any other can give as little as 1 token, so set a `max_tokens` that fits yourself there. A non-streamed answer has [600 seconds](index.md#streaming), so stream a long one |
 | `service_tier` | string | `auto` or `default` (the normal [lane](../reference/glossary-customers-and-capacity.md)) or `flex` (the batch lane: batch prices, lower priority, and only the model's spare capacity, so it is refused at once, 429 `resource_unavailable`, when there is none). Anything else, a non-string included, is 400 `unsupported_service_tier` |
 | `reasoning_effort` | string | For a model that lists levels: one of its `reasoning_efforts`, else 400 `invalid_reasoning_effort`. Absent means the model's default level. A model that lists no level ignores the field. The word `none` is the exception: it asks for no thinking, the same as `chat_template_kwargs.enable_thinking` set to `false` (below), unless the model lists `none` as one of its levels |
 | `chat_template_kwargs` | object | Only one member is read, `enable_thinking`, a JSON boolean. `false` (or `reasoning_effort` `none`) turns thinking off, and the answer is then expected to hold no thinking and `completion_tokens` to be smaller; `reasoning_tokens` is 0 when the engine reports it (a model served with a reasoning parser), and absent or null otherwise. A model that has no thinking switch (see the [reasoning level](../services/inference.md#reasoning-level)) answers 400 `unsupported_parameter` with `This model has no thinking switch.`; `true` is accepted by every model, and sent to the engine only when the model has the switch. A `chat_template_kwargs` that is not an object is 400 `unsupported_parameter` with `chat_template_kwargs must be an object.`, a value of `enable_thinking` that is not a boolean is 400 `unsupported_parameter` with `chat_template_kwargs.enable_thinking must be true or false.`, and any other member is 400 `unsupported_parameter` with `chat_template_kwargs accepts only enable_thinking.`. `reasoning_effort` `none` together with `enable_thinking` `true` is 400 `unsupported_parameter` too, with `reasoning_effort none and chat_template_kwargs.enable_thinking true disagree.`, except on a model that lists `none` as a level: there `none` stays a level and the pair is accepted. A JSON `null`, or an empty object, counts as not sent |
 | `response_format` | object | Absent or `{"type":"text"}` asks for plain text. A model served by vLLM also takes `{"type":"json_object"}` and `{"type":"json_schema","json_schema":{...}}`, where `json_schema` needs a `name` (a string) and a `schema` (an object) and may carry `description` and `strict`; other members are not sent to the engine. The engine judges the schema itself: one it cannot use comes back as [the engine's own 400](index.md#codes-inference-service-writes), for a streamed request too. A chat-template control string anywhere in it (`</think>` is one), in a name, a description, a property name or a value, is 400 `control_token_in_content`, whether the guard neutralizes or rejects. An answer cut by `max_tokens` (`finish_reason` `length`) is incomplete JSON. On a model that does not offer JSON output, anything but `text` is 400 `unsupported_parameter` with `response_format is not supported: this model does not offer JSON output.`. On a model that does, another `type` is 400 `unsupported_parameter` with `response_format.type must be text, json_object or json_schema.`, and a `json_schema` without both members is 400 `unsupported_parameter` with `response_format.json_schema must be an object with a name and a schema object.` |
-| `n` | integer | Only 1. Anything else is 400 `unsupported_n` |
+| `n` | integer | Only 1; a JSON `null` counts as not sent. Anything else is 400 `unsupported_n` |
 | `temperature`, `top_p`, `stop`, `presence_penalty`, `frequency_penalty`, `seed` | | Passed to the engine as sent |
 | `tools`, `tool_choice`, `parallel_tool_calls` | | Passed to the engine as sent |
 
@@ -205,10 +209,10 @@ which has `"choices": []` and the usage.
 | 413 | `request_too_large` or `context_length_exceeded` |
 | 429 | A limit: `rate_limit_exceeded`, `model_busy`, `resource_unavailable` or `gateway_busy` |
 | 500, 502 | `internal_error`; `engine_error` (the engine failed or sent no answer) or `bad_gateway` |
-| 503 | `engine_unavailable`, `engine_timeout`, `server_busy`, `inference_unavailable` or `server_draining` |
+| 503 | `engine_unavailable`, `engine_timeout`, `model_switching`, `server_busy`, `inference_unavailable` or `server_draining` |
 | 504 | `upstream_timeout` |
 
-The gateway's own 429 and 503 answers carry `Retry-After` and `Retry-After-Ms`; a 503 from inference-service always carries `Retry-After: 5`, and `Retry-After-Ms` too when no engine replica may take work. The full lists of codes are in the
+The gateway's own 429 and 503 answers carry `Retry-After` and `Retry-After-Ms`; a 503 from inference-service carries `Retry-After: 5`, and `Retry-After-Ms` too when no engine replica may take work; only `model_switching` differs, whose `Retry-After` is the seconds left of the change, from 5 to 120. The full lists of codes are in the
 [overview](index.md#codes-the-gateway-writes) and [here](index.md#codes-inference-service-writes).
 
 ## Where to look

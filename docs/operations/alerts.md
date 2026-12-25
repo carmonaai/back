@@ -32,7 +32,7 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 | [`EngineQueueSustained`](#enginequeuesustained) | `engine` | the requests waiting at the engine, over all its replicas, reach the queue places inference-service admits | 2m | warning |
 | [`ReconciliationMismatch`](#reconciliationmismatch) | `revenue-integrity` | the engine's token counters and the stored usage disagree for a model | - | critical |
 | [`UsageIngestionStalled`](#usageingestionstalled) | `revenue-integrity` | chat completions are served and usage-service receives no event | 5m | critical |
-| [`ErrorShareHigh`](#errorsharehigh) | `inference-slo-alerts` | more than 5% of inference requests, over 5 minutes, have outcome `error` | 5m | warning |
+| [`ErrorShareHigh`](#errorsharehigh) | `inference-slo-alerts` | more than 5% of inference requests, over 5 minutes, have outcome `error` (`model_switching` not counted) | 5m | warning |
 | [`PayingTierRefusals`](#payingtierrefusals) | `inference-slo-alerts` | more than 5% of a paying tier's requests are refused `model_busy` or `rate_limit_exceeded` | 5m | warning |
 | [`QueueWaitHigh`](#queuewaithigh) | `inference-slo-alerts` | the p95 queue wait of a model and tier is over 1 second | 10m | warning |
 | [`LeaseStoreDown`](#leasestoredown) | `pipeline-health` | an inference-service replica cannot reach Valkey | 1m | warning |
@@ -60,7 +60,7 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 `ttft:goodput_5m`, `itl:p95_5m`, `first_output:p95_5m`), `engine` five (`engine:requests_running`, `engine:requests_waiting`,
 `engine:requests_waiting_total`, `engine:queue_places`, `engine:cache_usage`) beside `EngineQueueSustained`, and `prompt-cache`
 four (`prompt_cache:tokens_rate_15m`, `prompt_cache:hit_ratio_15m`, `prompt_cache:hit_ratio_30m`, `prompt_cache:tokens_30m`).
-The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/rules.test.yml` has 134 test cases for them.
+The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/rules.test.yml` has 135 test cases for them.
 
 ## Is it up
 
@@ -110,7 +110,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### ErrorShareHigh
 
-**Means:** more than 5% of the requests counted in `carmona_inference_requests_total` ended with `outcome="error"`.
+**Means:** more than 5% of the requests counted in `carmona_inference_requests_total` ended with `outcome="error"`. A `model_switching` refusal (the model of a deployment is being changed) is left out of the errors and of the requests, so a change of model neither fires this nor thins out another fault.
 **First look:** split the counter by `code`. A `code` other than `none` is a refusal at admission (429 and the like), and `none` is a request that reached the engine and failed. The HTTP statuses of the second kind are in `http_server_requests_seconds_count{job="inference"}`.
 **Usual cause:** under a refusal code, `engine_unavailable` is the health gate ("No engine replica is available; retry shortly.", with `retry-after`). Under `none`, a 502 or 503 is the engine or the connection pool (the 503 reads "The model engine is unavailable; try again shortly.") and a 500 is a defect in inference-service.
 **Fix:** read the engine panels (running, waiting, cache) and the service log; for refusals go to `PayingTierRefusals` and `QueueWaitHigh`.
@@ -140,7 +140,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### UsageIngestionStalled
 
-**Means:** inference-service answers `/v1/chat/completions` and usage-service has received nothing on `/usage/events` for 5 minutes. Every one of those requests is unbilled right now.
+**Means:** inference-service answers `/v1/chat/completions` and usage-service has received nothing on `/usage/events` for 5 minutes. Every one of those requests is unbilled right now. A request answered 503 is not counted: nothing was served.
 **First look:** the usage container, then the `usage:events` stream in Valkey.
 **Usual cause:** a dead relay or a full stream.
 **Fix:** restore usage-service. Events wait in the stream and inference-service sends them again, so nothing is lost yet.
@@ -244,7 +244,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### ModelListStale
 
-**Means:** this inference-service replica has not read the list of registered models from model-service for over three refresh intervals (15 s at the default 5 s). What it serves goes on. What does not reach it is a registration or a retire made since, among them the models of an organization that closed.
+**Means:** this inference-service replica has not read the list of registered models from model-service for over three refresh intervals (15 s at the default 5 s). What it serves goes on. What does not reach it is a registration or a retire made since, among them the models of an organization that closed. A replica that has not read the list once since it started answers 503 `server_busy` for a name it does not know.
 **First look:** `docker compose ps model` and its log.
 **Usual cause:** model-service down, or the secret in `carmona.internal.token-file` is not the one model-service has (a 401 is logged as "model list refused").
 **Fix:** restore model-service or correct the secret. The 15 is typed for the default refresh interval; with another `carmona.inference.registry.refresh-every`, set three times that.

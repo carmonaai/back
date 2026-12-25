@@ -337,7 +337,7 @@ services:
       CARMONA_INFERENCE_RECONCILEEVERY: ${RECONCILE_EVERY:-1h}
       CARMONA_INFERENCE_USAGECLAIMAFTER: 10s   # a killed instance's unconfirmed usage events go out within seconds (default 60 s)
       # The models registered while the service runs: read from model-service every refresh-every (5 s by default) by one loop, never on a request's path. A
-      # model-service that is down changes nothing for the models already served; a registered model is a 404 until the first read. The ceiling is the one
+      # model-service that is down changes nothing for the models already served; an unknown name is a 503 until the first read. The ceiling is the one
       # of model-service (above, x-registry-ceiling).
       CARMONA_INFERENCE_REGISTRY_URL: http://model:8080
       CARMONA_INFERENCE_REGISTRY_MAXCONTEXTWINDOW: *registry-ceiling

@@ -86,7 +86,7 @@ over 1 MB is 413 `request_too_large`, and a browser `Origin` that is not a conso
 
 Credit is asked only where reais are spent. A model the organization registered for itself (`org-`) is never charged
 per token, so it is served at zero credit, and listing and reading models is free. A public model, files and batches
-need credit. The balance check fails closed: if the gateway cannot read it, the answer is 503, not a free request. A 402 is
+need credit; under the `prod` profile files and batches are a 404 `not_found` before that. The balance check fails closed: if the gateway cannot read it, the answer is 503, not a free request. A 402 is
 not a 429 on purpose: SDKs retry a 429, and retrying cannot add credit. deployment-service writes the same word in the console's problem shape: 402 `insufficient_balance` for a launch or a resume at zero credit, and 503 `billing_unavailable` when it cannot read the balance ([the errors of the deployment calls](reference-usage.md#errors-of-the-deployment-calls)).
 
 ## Rules for a `/v1` request
@@ -122,7 +122,8 @@ message:
 `message` is a fixed text that Carmona writes. The one exception is a 4xx from the model engine, which comes back with the engine's own error object, unless the prompt is over the context (see the codes below). `code` is the stable word to program against. `param` is
 always `null` from the gateway and absent from inference-service and batch-service. The gateway's own 429 and 503
 carry `Retry-After` and `Retry-After-Ms` (seconds, and milliseconds), 5 seconds when nobody chose a value. A 503
-from inference-service always has `Retry-After: 5`, and `Retry-After-Ms` too when no engine replica may take work.
+from inference-service has `Retry-After: 5`, and `Retry-After-Ms` too when no engine replica may take work; only `model_switching`
+has its own, the seconds left of the change (5 to 120).
 
 **The console services** (account, auth, organization, billing, usage, deployment) answer
 `application/problem+json`:
@@ -176,11 +177,11 @@ engine is called; nothing was generated.
 | 400 | `invalid_json` | The body is not a JSON object |
 | 400 | `invalid_messages` | `messages` is missing, not an array, or empty |
 | 400 | `unsupported_content` | A message part that is not text (an image, audio or file) |
-| 400 | `unsupported_n` | `n` is present and not 1 |
+| 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
 | 400 | `unsupported_parameter` | A bad `response_format`, or JSON output on a model that does not offer it; `logprobs`, `top_logprobs`, `logit_bias`, or a bad `chat_template_kwargs` or thinking switch (see [the request fields](reference.md#request-fields)) |
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
 | 400 | `invalid_reasoning_effort` | A level the model does not list (the word `none` is never one: it is the thinking switch) |
-| 400 | `invalid_max_tokens` | Not an integer from 1 to the model's output cap |
+| 400 | `invalid_max_tokens` | Not an integer from 1 to the model's output cap. On a model of your organization's own the cap may be the whole context window: a number above the window less the [input estimate](reference.md#request-fields) is shortened to fit, near the end of the window by the engine itself; a number of at most 256 (an eighth of a window under 2,048) is always sent as named. The engine can still answer 400 `context_length_exceeded`: to a prompt that is over the window and, for example, to a number just below the window less the input estimate |
 | 400 | `control_token_in_content`, `invalid_role`, `nesting_too_deep` | The request guard refused the content, a message role, or the nesting |
 | 404 | `model_not_found` | The model does not exist, or belongs to another organization (the same answer) |
 | 413 | `context_length_exceeded` | The body is larger than the model's context window allows |
@@ -190,7 +191,8 @@ engine is called; nothing was generated.
 | 502 | `engine_error` | The engine failed or sent no answer. An engine that died while the agent in front of it is up is this too, on a machine of your own and on a rented one: the agent's door answers 502 for it |
 | 503 | `engine_unavailable` | No engine replica may take work, or the engine is unreachable |
 | 503 | `engine_timeout` | The engine did not answer in time |
-| 503 | `server_busy` | The service is holding too many request bodies; `Retry-After: 5` |
+| 503 | `model_switching` | The model of this deployment is being changed. The message names the old model, the new one and about how many minutes are left, and `Retry-After` is the seconds left, held from 5 to 120. Requests accepted before, also the queued ones, finish. Nothing is billed |
+| 503 | `server_busy` | The service is holding too many request bodies, or, with the registry on, it has not read the list of registered models since it started, so it cannot say that a model it does not know does not exist; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 
 When the engine itself refuses a request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and

@@ -49,7 +49,7 @@ The most a body may be is not a setting. It is the larger of two numbers, times 
 | `max-output` | none | The cap on `max_tokens`, from 1 to the window. Required. |
 | `slots` | none | Requests one replica runs at once, at least 1. Required, on the model or on each replica. |
 | `queue` | none | Places that may wait at one replica. `0` is allowed. Required. |
-| `kv-tokens` | none | The replica's KV cache in tokens. The engine's own `vllm:cache_config_info` wins when it exposes one (a basalt engine: its `basalt_kv_cache_capacity_tokens` gauge). A llama.cpp engine has no such gauge: its `/metrics` is not read for the budget, and this value, which the deployment service registers as slots times the context of one slot, stands. |
+| `kv-tokens` | none | The replica's KV cache in tokens. The engine's own `vllm:cache_config_info` wins when it exposes one (a basalt engine: its `basalt_kv_cache_capacity_tokens` gauge). A llama.cpp engine has no such gauge and its `/metrics` is not read for the budget. The deployment service registers none for it: every slot owns its window and a waiting request holds none, so `slots` and `queue` are the limit. |
 | `pin` | none | Replica only. The sha256 of the replica engine's certificate, 64 lower-case hex characters, for an `https` url only (next to `http` the service does not start). The replica then trusts that one certificate, with no hostname or CA check, and refuses any other. Never written to a log or an error. |
 | `reasoning.efforts`, `.default`, `.template-kwarg` | none | The levels a client may ask for with `reasoning_effort`. |
 | `reasoning.enable-thinking` | unset (false) | `true` when the model has a thinking switch: a client may then turn thinking off. Needs no `efforts`. |

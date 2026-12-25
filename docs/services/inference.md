@@ -79,7 +79,7 @@ This page is the overview. The rest of the service has pages of its own:
 
 ## The routes
 
-`InferenceApplication` declares three routes and nothing else:
+`InferenceApplication` declares three routes:
 
 ```java
 RouterFunctions.route()
@@ -102,6 +102,13 @@ The service has a second port, 8081, which is never published and never routed. 
 `reconcile` (engine counters against stored usage, on demand) and `drain`, which takes an engine replica out of
 rotation and writes state, so the port must stay unpublished ([Which replicas may take work](../inference/replicas.md)).
 
+With the [registry](inference-registered-models.md) on there is one more route on the main port, and the gateway does not route it:
+`GET /internal/in-flight?model=<registry id>` (`InFlightRoute`). It takes the
+[internal secret](../architecture/hardening.md#7-internal-endpoints-carry-a-shared-secret-override-7) and answers `{"requests": n}`: the requests
+of that registered model that hold a slot, over every inference-service replica (its leases in Valkey, summed over its engine replicas),
+so one instance answers for all. It answers 401 without the secret, 404 for an id the list does not have, and 503 while no list was read
+yet or while Valkey does not answer, never a smaller sum. Only the 200 has a body.
+
 ## The allowlist
 
 Exactly these fields are copied through: `messages`, `temperature`, `top_p`, `stop`, `presence_penalty`,
@@ -110,7 +117,7 @@ Exactly these fields are copied through: `messages`, `temperature`, `top_p`, `st
 A field that is not on the list is dropped, with exceptions that are refused instead with
 400 `unsupported_parameter`: a `response_format` the model cannot be given (below), a `logprobs` that is not `false`,
 `top_logprobs`, `logit_bias`, and the refused cases of `chat_template_kwargs` (a member other than `enable_thinking`, a value that is not a boolean, or thinking switched off on a model with no switch; see [Reasoning level](#reasoning-level)). `user`, `metadata`, `top_k` and `min_p` are ignored without an error. The service
-sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in one case, below), and, on every request to a vLLM engine, `priority` and
+sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in two cases, below), and, on every request to a vLLM engine, `priority` and
 `cache_salt` (an engine of another kind, basalt, gets neither). That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
 completions, cannot claim a larger output budget than the model allows, and cannot pass a vLLM extension, a
 `chat_template_kwargs` of its own or a user id through to the engine. The engine settings a client does steer are the
@@ -130,10 +137,27 @@ a hit is 400 `control_token_in_content` in both modes.
 
 Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
 request's behalf. A model that also reads images is served as a text chat: its engine starts with
-`--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed. `max_completion_tokens` wins over the older `max_tokens`. With neither, a model whose output cap is its
-whole window gets no `max_tokens` upstream and the engine uses the room that is left; any other model gets its
-cap, or the estimated room (input estimate plus 25%, minus a margin of up to 256 tokens, at least 1) when the
-prompt is long. Admission sets aside the number sent, or the cap when none is sent.
+`--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed.
+
+`max_completion_tokens`, unless it is `null`, wins over the older `max_tokens`, and a named number may be anything from 1 to the model's `max-output`. A deployment
+the platform launches registers its context window as `max-output`, so the longest answer it takes is the window; one that was already running
+keeps the number it registered, at most 8,192, until its next start. A non-streamed answer has 600 seconds, so stream a long one: a stream has no
+total limit, only 30 seconds from one event to the next. On an organization's own deployment a named number above the window less the input estimate
+cannot fit beside the prompt, so it is shortened to the estimated room below. When that room is smaller than its margin, also when the estimate
+alone is over the window, no `max_tokens` goes upstream: the engine gives what is left of the window, or refuses a prompt that is over it, which is
+400 `context_length_exceeded`. The exception is a named number of at most 256 (an eighth of a window under 2,048): it is always sent as named,
+whatever the estimate says, and the engine can refuse it as 400 `context_length_exceeded` when the prompt leaves less than that.
+
+With neither, the default cap is the model's `max-output`, and at most 8,192 for an organization's own deployment (an id that starts with `org-`).
+The request is given that cap, or the estimated room when that is less: the window, less the input estimate plus 25%, less a margin of 256 tokens
+(an eighth of the window when that is smaller). No `max_tokens` goes upstream, and the engine uses the room that is left, when the default cap is
+the whole window, or when an organization's own deployment has less estimated room than the margin. A model of the configuration with a smaller
+default cap is always sent a number, at least 1. vLLM given no
+number also keeps a `max_new_tokens` of the model's own generation configuration. The output allowance of the rate limits sets aside the number
+sent; when none is sent, the number named or the default cap, on an organization's own deployment no more than the window less the input estimate
+(at least 1).
+In a replica's token budget an answer counts 8,192 at most
+([admission](../requests/admission.md)).
 
 Two settings are always the platform's, whatever the client asked:
 
@@ -161,9 +185,10 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 401 | `invalid_api_key` | the identity headers are missing, or `tier` is not `trial`, `standard` or `enterprise` |
 | 400 | `invalid_batch_line` | a `batch-line` header that is not `{batchId} {line} {batchCreatedAt}` (only batch-service sends one) |
 | 400 | `invalid_json` | the body is not JSON, or not a JSON object |
+| 503 | `server_busy` | the [registry](inference-registered-models.md) is on, its list has not been read since the start, and `model` is not a configured one: it cannot be said not to exist |
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
 | 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes |
-| 400 | `unsupported_n` | `n` is present and not 1 |
+| 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
 | 400 | `unsupported_parameter` | a `response_format` that is not `text`, `json_object` or a `json_schema` with a name and a schema, or JSON output on an engine other than vLLM; `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a `chat_template_kwargs` that is not an object, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |
 | 400 | `invalid_messages` | `messages` missing, not an array, or empty |
 | 400 | `unsupported_content` | a content part that is not text |
@@ -172,6 +197,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 400 | `invalid_reasoning_effort` | `reasoning_effort` is not one of the levels the model lists, except the word `none` (only a model that lists some) |
 | 400 | `invalid_role`, `nesting_too_deep` | a message role outside the allowed set, or a body nested deeper than 128 levels (the control-token guard) |
 | 400 | `control_token_in_content` | a chat-template control string under `response_format`, whatever the guard's modes; under `messages` or `tools` only when the guard is set to `reject` instead of the default `neutralize` |
+| 503 | `model_switching` | [admission](../requests/admission.md), before the credit: the model of this deployment is being changed. The message names both models and about how many minutes are left |
 | 402 | `insufficient_balance` | [admission](../requests/admission.md): the organization has no credit and the model is a public one |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | [admission](../requests/admission.md): a bucket, a cap, or no spare capacity for flex |
 | 503 | `engine_unavailable` | no replica may take new work, or the engine could not be reached |
@@ -182,9 +208,10 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 500 | `internal_error` | anything else |
 
 The **`Retry-After`** values are these. A 429 from admission carries `retry-after` in whole seconds, at least 1, and
-`retry-after-ms`. Every 503 carries `Retry-After: 5`, because the error handler sets it on every 503
+`retry-after-ms`. Every 503 of `/v1` but `model_switching` carries `Retry-After: 5`, because the error handler sets it
 (`ApiErrorHandler`). That overwrites the value admission set for `engine_unavailable`, so for that code the exact
-wait is only in `retry-after-ms`. `engine_error` and `engine_rejected` carry none.
+wait is only in `retry-after-ms`. The `Retry-After` of `model_switching` is the seconds left until the new model is
+ready, held from 5 to 120. `engine_error` and `engine_rejected` carry none.
 
 **A prompt over the context** is recognised in an engine's 400 by vLLM's `error.param` (`input_tokens` or
 `input_text`), by llama.cpp's `error.type` (`exceed_context_size_error`) and, for basalt, which has no such mark, by

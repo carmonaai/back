@@ -47,7 +47,7 @@ for f in "${guards[@]}"; do   # a script that deleted everything would make the 
 done
 same InternalTokenTest '/^package /d' api/*-service/src/test/java/ai/carmona/*/InternalTokenTest.java
 same TestInternalToken '/^package /d;/^ *\/\//d' api/*-service/src/test/java/ai/carmona/*/TestInternalToken.java
-# the seventh reader (inference-service reads the file to send the header and checks nothing) spells the same header, line and fixed texts
+# the seventh reader (inference-service reads the file to send the header, and to ask it of the one internal route it has) spells the same header, line and fixed texts
 spelled only '"X-Internal-Token"' "${guards[@]}" $INF/InternalSecret.java
 spelled has '": *([0-9a-fA-F]{64})"' "${guards[@]}" $INF/InternalSecret.java
 spelled has "' is missing or unreadable\"" "${guards[@]}" $INF/InternalSecret.java

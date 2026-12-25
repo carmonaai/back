@@ -88,7 +88,7 @@ Only when the clone fails does the step walk every `url` in `.gitmodules`, ask t
 code, and stop with `CARMONAI_TOKEN cannot read <repository> (HTTP <code>)` for the first one that does not answer 200. A 403
 or 429 whose answer names a rate limit is reported so: the clone failed and the API limit of the account is used up, so the
 token's access could not be checked: run the job again later. When every repository answers 200 the step says
-`the clone of the modules failed, yet the token can read every repository in .gitmodules`, and git's message above it names the cause.
+`the clone of the modules failed, yet the API answered 200 for every repository in .gitmodules`, and git's message above it names the cause. A 200 shows that the token sees the repository, not that it may read its contents.
 
 A module added to `back` but not to the token's list fails here, at the clone, instead of minutes later inside a Maven
 error that says nothing about permissions. Adding a repository to the token's list is done in the token's settings on GitHub,

@@ -123,7 +123,7 @@ a retry would replay tokens the client has — the stream carries the error and 
 
 | Hop | Connect | Read | Set in |
 |---|---|---|---|
-| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions` and `/v1/models` 660 s, files and batches 60 s, `/mcp` 60 s, a deployment launch 25 s, the catalog reads 20 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
+| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions` and `/v1/models` 660 s, files and batches 60 s, `/mcp` 60 s, a deployment launch and the verbs on a deployment 25 s, the catalog reads and the fit of a deployment 20 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
 | Feign clients (account, auth, usage, billing, batch, model, organization, deployment services) | 1000 ms | 3 s; 5 s for deployment → model and deployment → billing | `spring.cloud.openfeign.client.config.<name>` |
 | gateway → auth (key lookup, JWKS) | 1000 ms | 2 s | `GatewayApplication` |
 | mcp-service → gateway (a tool's calls) | 2000 ms | 30 s; no redirect, no retry; an answer cut at 8 MiB | `Gateway` |
@@ -134,15 +134,18 @@ a retry would replay tokens the client has — the stream carries the error and 
 | deployment → Hugging Face (a model's facts) | 3 s | 6 s for the whole exchange; no redirect followed and no retry; four checks at once, the fifth is `503 model_facts_unavailable`; bodies cut at 2 MiB and 4 MiB (`config.json`), and a body over a cap is `model_not_servable`, never a 503 | `ModelFacts` |
 | deployment → Hugging Face (the catalog's list and lookup) | 3 s | 6 s for the whole exchange; no redirect followed and no retry; two at a time (a third waits up to 5 s for a place, at most eight wait, then a bare `503`), the operations 1 s apart; an API answer cut at 2 MiB and `config.json` at 4 MiB; a lookup body over a cap is `model_not_servable`, never a 503, and a list page over its cap keeps its whole rows | `HuggingFaceReads`, `ModelFacts` |
 | deployment → the two public price lists and the central bank's rate | 3 s | 15 s for the whole exchange; no redirect followed; bodies cut at 8 MiB; no retry within a read, a failed source waits 5 minutes and keeps its last good records; the catalog's own two threads, never in a customer's request | `CatalogSources` |
-| deployment → machine agent | 3 s | 3 s for the whole exchange; 5 s for the [look](../services/deployment.md#is-a-machine-there) at each machine of your own every 10 s, one open at a time for each and none from a request; no retry, no redirect, HTTP/1.1, the agent key as the only credential; an answer cut at 2 MiB, and one over it is an agent that does not answer. The same limits hold for the agent of a rented machine, over TLS pinned to its certificate | `AgentWire`; the look: `OwnMachineProvider` |
+| deployment → machine agent | 3 s | 3 s for the whole exchange; 8 s for the cancel of a download, which the agent holds for up to 5 s before it answers; 5 s for the [look](../services/deployment.md#is-a-machine-there) at each machine of your own every 10 s, one open at a time for each and none from a request; no retry, no redirect, HTTP/1.1, the agent key as the only credential; an answer cut at 2 MiB, and one over it is an agent that does not answer. The same limits hold for the agent of a rented machine, over TLS pinned to its certificate | `AgentWire`; the look: `OwnMachineProvider` |
 | deployment → the rental provider's API | 5 s | 20 s for the whole exchange, 6 s for the read of the list behind an offer and for each of the two calls of an extend, which a customer may be waiting for; no redirect followed and no retry, HTTP/1.1; an answer cut at 8 MiB, and one over it is no answer | `LiumClient` |
 | deployment → engine (watch and checks) | 3 s | health 3 s; the three reads of the check 5 s each; the first completion 60 s; each for the whole exchange, no retry; bodies cut at 64 KiB, the metrics at 2 MiB; the completion goes out on a connection of its own, because an engine may close its socket after each answer and a POST is never repeated; a missed check is one log line (deployment, run, code, try) | `EngineProbe` |
 | gateway/inference → Valkey | 1 s | 1 s in the gateway, 500 ms in inference | `spring.data.redis` |
 
-The engine pool is its own `ConnectionProvider` with `maxConnections: 64`, a 1 s `pendingAcquireTimeout` and
-a 4 s `maxIdleTime` — under the engines' 5 s keep-alive, so a closed socket is never reused. A full pool
-refuses at once instead of queueing for reactor-netty's 45 s default. The readers of an engine's `/metrics` and
-`/v1/models` use a second pool with the same 4 s `maxIdleTime`.
+The engine pool is its own `ConnectionProvider` with `maxConnections: 64` and a 1 s `pendingAcquireTimeout`.
+An idle connection to an `http` engine is closed after 4 s — under the engines' 5 s keep-alive, so a closed
+socket is never reused. One to a rented machine (`https`, pinned) may stay idle for 90 s: its far end is the
+agent's TLS proxy, which closes no idle connection, so a chat after a quiet minute pays no new handshake. An
+open connection carries no further request once its address has another pin, or none. A full pool refuses at
+once instead of queueing for reactor-netty's 45 s default. The readers of an engine's `/metrics` and
+`/v1/models` use a second pool with a 4 s `maxIdleTime` for every address.
 
 ## Circuit breakers and bulkheads, per route
 
@@ -177,7 +180,7 @@ excluded from the count, because a service that answers "no such organization" i
 | `403` | `organization_not_active` | gateway | the key is real; the tenant is not |
 | `402` | `insufficient_balance` | gateway (`no_credit:{org}`, on `/v1` paths other than chat and models) or inference (a public model: chat and batch lines) | **not** OpenAI's `429 insufficient_quota`, "because SDKs retry 429s, and retrying can't add credit" |
 | `429` | `rate_limit_exceeded`, `model_busy`, `resource_unavailable`, `gateway_busy` | inference admission (the rate buckets, the organization's cap, the tier's share of slots, flex), gateway flood brake, gateway bulkhead | the caller's own limit: `retry-after` and `retry-after-ms` say when to come back; `gateway_busy` is a route's capacity, not a fault |
-| `503` | `engine_unavailable`, `engine_timeout`, `service_unavailable`, `inference_unavailable`, `batch_unavailable`, `credit_check_unavailable`, `server_draining` | inference, `UpstreamFailureHandler` and the key lookup (the gateway) | a dependency or a restart, not the caller: `Retry-After` is 1 s while draining, 5 s for a failed lookup or an engine 503, 30 s for an open breaker |
+| `503` | `engine_unavailable`, `engine_timeout`, `service_unavailable`, `inference_unavailable`, `batch_unavailable`, `credit_check_unavailable`, `server_draining`, `model_switching` | inference, `UpstreamFailureHandler` and the key lookup (the gateway) | a dependency or a restart, not the caller: `Retry-After` is 1 s while draining, 5 s for a failed lookup or an engine 503, 30 s for an open breaker, the seconds left (5 to 120) for `model_switching` |
 | `502` | `engine_error` | inference | the engine failed or sent something that is not an answer: a 5xx, a 4xx without an OpenAI-shaped body (one with such a body is the 4xx `engine_rejected`, with the engine's own status), a refusal of our own key (401 or 403), or a 200 with no answer in it (non-streamed: empty, not JSON, no `choices` array; streamed: no event at all, or `[DONE]` alone) |
 
 Only the 429 and the 503 name a time to come back; the 402 and the 403 do not — which is why the credit gate is a 402.

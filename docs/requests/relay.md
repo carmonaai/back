@@ -169,11 +169,15 @@ gateway. A pool of 64 with a one-second acquire timeout converts the same condit
 act on. 64 is the number the gateway's route admits concurrently, so the queue is never built in front of a
 gate and then built again behind it.
 
-**Idle connections expire at 4 s, under the engines' 5 s keep-alive.** Reusing a socket the peer has just
-closed produces a connect error on a request that had already been sent, which is a retry for no reason.
-The readers of an engine's `/metrics` and `/v1/models` have a pool of their own with the same 4 s limit, and
-the service switches off Reactor Netty's client log lines: they print the connection's addresses, and the
-service logs a failed read by its class name.
+**An idle connection expires at 4 s, under the engines' 5 s keep-alive; one to a rented machine at 90 s.**
+Reusing a socket the peer has just closed produces a connect error on a request that had already been sent,
+which is a retry for no reason. A rented machine is reached over `https` through the agent's TLS proxy, which
+closes no idle connection, and a new connection to it costs a TCP and a TLS handshake over a long link, so it
+is kept through a quiet minute. TLS shows no certificate again on an open connection, so each reuse asks for
+the address's pin: a connection opened under another pin than the address has now, or under one that is gone,
+is closed. The readers of an engine's `/metrics` and `/v1/models` have a pool of their own with a 4 s limit for
+every address, and the service switches off Reactor Netty's client log lines: they print the connection's
+addresses, and the service logs a failed read by its class name.
 
 **Thirty seconds for the first token is generous on purpose.** On this hardware TTFT p95 was 253–351 ms with
 three tiers running at once, so 30 s is not a latency target — it is the ceiling that catches a sleeping GPU

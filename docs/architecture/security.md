@@ -237,7 +237,7 @@ key.
 
 A launch makes the platform start an engine on a machine, so deployment-service holds two more secrets. `docker/init-secrets.sh` makes both and the overlay `compose.machine.yaml` mounts them in that service only. A stack with no machine needs neither.
 
-- **`agent_key`** is the bearer key of the machine agent. The agent compares it in constant time, and any other request is a 401 with an empty body. Only this key goes to the machine. Whoever holds it can start the one allowed engine image, with allowed flags and a model repository of their choice, on that machine. They cannot run other code in the agent or mount a path. Treat it like a password.
+- **`agent_key`** is the bearer key of the machine agent. The agent compares it in constant time, and any other request is a 401 with an empty body. Only this key goes to the machine. Whoever holds it can start one of the engine images the agent lists (on a rented machine one for each engine kind the platform offers), with allowed flags and a model repository of their choice, on that machine. They cannot run other code in the agent or mount a path. Treat it like a password.
 - **`engine_key_seed`** is what the key of each engine comes from: an HMAC of the deployment and the run, derived again at each use and kept in no row. The key goes into the engine's environment and into no argument list, and the log tail of a failed engine is masked before it is stored. Changing the seed leaves a serving engine alone. One that is still starting no longer matches its key and fails its checks.
 
 What this does not protect, in the order of the [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md):
@@ -250,20 +250,22 @@ What this does not protect, in the order of the [ADR 0011](../decisions/0011-a-m
 ## The Hugging Face token of a gated model
 
 A model that is gated is read with the customer's own Hugging Face token. The launch takes it in its body (`huggingFaceToken`, see the
-[API reference](../api/reference-usage.md#deployments)) and it goes along one route only: the memory of the page, the request body, one
-column of the deployment's row (`hf_token_sealed`), the body of the download request to the machine agent (`hfToken`), and the memory of
+[API reference](../api/reference-usage.md#deployments)) and it goes along one route only: the memory of the page, the request body, the read
+of a gated model at Hugging Face, one column of the deployment's row (`hf_token_sealed`), the body of the download request to the machine agent (`hfToken`), and the memory of
 the agent.
 
 - **Sealed for that deployment only.** deployment-service seals it with AES-256-GCM (a fresh random IV for every seal, the deployment id as
   associated data), under a key it derives from the `engine_key_seed` with a fixed label. A sealed value copied to another row does not open
   there, and no new secret file exists. The seed is read at the first use, not at the start.
 - **Kept until the deployment ends.** The value stays through serving, a stop, a failure and a resume, because a resumed run downloads
-  again and needs it. It is cleared when the row lands in `ended`, and a check constraint of the table refuses an `ended` row that still holds one.
-- **Opened only to be sent.** The pipeline opens it for the download request and for nothing else. It is never an environment value, an
+  again and needs it (a value that no longer opens is the exception, below). It is cleared when the row lands in `ended`, and a check constraint of the table refuses an `ended` row that still holds one.
+- **Opened only to be sent.** Two things open it: the pipeline, for the download request, and a resume with `settings`, which sizes the model
+  again and, when the model is gated, sends the token to Hugging Face with that read. Nothing else opens it. It is never an environment value, an
   argument or a mount of the engine, and never part of the idempotency hash, an event, a log line, an error text, an address or an answer.
   A detail that looks like a token is stored as `invalid`, and a line of an engine's log tail that holds one is masked with `***`.
 - **When it cannot be opened**, because the seed was changed after the launch, the run fails with the reason `model_access_denied` and the
-  customer launches again with the token. A different token always needs a new launch.
+  customer launches again with the token. A `resume` with `settings` treats such a value as no token: a gated model is refused 422 `model_gated` and
+  nothing changes, and a public one is resumed and the value is dropped from the row. A different token always needs a new launch.
 
 **What this does not protect:** someone who holds both the database and the seed file, the token in clear in the memory of
 deployment-service and of the agent, and the token on the wire between the two, which is plain `http` over the private network (the first

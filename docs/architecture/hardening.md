@@ -147,7 +147,7 @@ Feign clients carry explicit timeouts, per dependency, in the service that owns 
 | `deployment-service` | Hugging Face (JDK client, a model's facts) | 3000 ms | 6 s for the whole exchange, no redirect, no retry; four checks at once; bodies cut at 2 MiB and 4 MiB (`config.json`), and a body over a cap is `model_not_servable`, never a 503 |
 | `deployment-service` | Hugging Face for the catalog's list and lookup (own JDK client) | 3000 ms | 6 s for the whole exchange, no redirect, no retry; two at a time (a third waits up to 5 s for a place, at most eight wait, then a bare 503), the operations 1 s apart; an API answer cut at 2 MiB and `config.json` at 4 MiB (`HuggingFaceReads.API_CAP`, `ModelFacts.CONFIG_CAP`); a lookup body over a cap is `model_not_servable`, never a 503, and a list page over its cap keeps its whole rows |
 | `deployment-service` | the two public price lists and the central bank's rate (JDK client) | 3000 ms | 15 s for the whole exchange, no redirect, bodies cut at 8 MiB; no retry within a read (a failed source waits 5 minutes); the catalog's own two threads, never in a customer's request (`CatalogSources`) |
-| `deployment-service` | the machine agent (JDK client), of a machine of your own and of a rented one | 3000 ms | 3 s for the whole exchange; 5 s for the [look](../services/deployment.md#is-a-machine-there) at each machine of your own every 10 s, one open at a time for each; no retry, no redirect; bodies cut at 2 MiB; the limits of an exchange are set in `AgentWire` |
+| `deployment-service` | the machine agent (JDK client), of a machine of your own and of a rented one | 3000 ms | 3 s for the whole exchange; 8 s for the cancel of a download, which the agent holds for up to 5 s before it answers; 5 s for the [look](../services/deployment.md#is-a-machine-there) at each machine of your own every 10 s, one open at a time for each; no retry, no redirect; bodies cut at 2 MiB; the limits of an exchange are set in `AgentWire` |
 | `deployment-service` | an engine (JDK client; the watch and the checks before going live) | 3000 ms | health 3 s, the three reads of the check 5 s each, the first completion 60 s, each for the whole exchange; no retry; bodies cut at 64 KiB, the metrics at 2 MiB |
 | `gateway-service` | `auth` (WebClient, 32 connections; the JWKS fetch has 2) | 1000 ms | 2000 ms |
 | `inference-service` | engine (WebClient) | 1000 ms | 30 s to the first event (a per-model prefill allowance is optional), 30 s between events, 600 s for a non-streamed answer; a stream has no total cap |
@@ -217,14 +217,14 @@ every inbound request; a Feign client adds it only toward a service that guards 
 gateway route", not a replacement for it. The compose network is one network, `internal`; a split into three is
 designed and not built.
 
-Six services guard endpoints: account-service, auth-service, billing-service, organization-service, deployment-service (the
-create, the engine connect or replace, the stop and the end; its two reads are open behind the gateway's membership check) and,
-since the model registry, model-service (all four of its calls: register, retire, read one, and the list inference-service follows).
-Usage-service and inference-service guard none. inference-service
-holds the same file as a client only: it sends the header on its one internal call, the read of the registered models, and on no
-other client. `docker/init-secrets.sh` creates the file once, and the `tools` container mounts it so that `curl -H
+Seven services guard endpoints: account-service, auth-service, billing-service, organization-service, deployment-service (the
+create, the engine connect or replace, the stop and the end; its two reads are open behind the gateway's membership check),
+since the model registry, model-service (all five of its calls: register, mark a change of model, retire, read one, and the list inference-service follows)
+and inference-service (one read, [`GET /internal/in-flight`](../services/inference.md#the-routes), there only with the registry on; it is
+a route function, so it has no mark and compares the header itself). inference-service also holds the file as a client: it sends the header on its one internal call, the read
+of the registered models, and on no other client. Usage-service guards none. `docker/init-secrets.sh` creates the file once, and the `tools` container mounts it so that `curl -H
 @/run/secrets/internal_token` sends it without the value on a command line ([Running it locally](../operations/running.md)). Each
-guarded service has an integration test that lists the exact set of handler methods that carry the mark, so a new endpoint is open
+service that marks its handlers has an integration test that lists the exact set of handler methods that carry the mark, so a new endpoint is open
 until it is marked and the test fails until somebody says which.
 
 ## Why it is like this
@@ -232,8 +232,9 @@ until it is marked and the test fails until somebody says which.
 - **The overrides exist because the reference is a teaching architecture.** Unsalted SHA-256, HS256 with a
   per-request `/auth/solve` and `/<service>/actuator` routed through the gateway are all fine in a classroom
   and all wrong in front of customers. Naming the replacement keeps a reviewer from "fixing" the code back.
-- **Timeouts are per dependency, not global.** Console routes hold 15 s (the deployment request log 30 s), batch 60 s, `/v1` chat 660 s because it waits
-  for a stream to *start*, and a Feign call to organization-service holds 3 s.
+- **Timeouts are per dependency, not global.** Console routes hold 15 s (the catalog reads and the fit of a deployment
+  20 s, a launch and the verbs on a deployment 25 s, the deployment request log 30 s), batch 60 s, `/v1` chat 660 s
+  because it waits for a stream to *start*, and a Feign call to organization-service holds 3 s.
 - **A 4xx is not a failure, and a maximum size is a control.** A 404 from organization-service must not count
   toward opening a breaker, and an unbounded read of `/accounts` is a denial of service with extra steps.
 

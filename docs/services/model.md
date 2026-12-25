@@ -5,7 +5,7 @@
 `model-service` owns the `models` schema and holds the list of models that are registered while everything runs: for each one its
 name, the organization that rented the machine (if there is one), the address and sizes of its engines, and the engine's key, sealed.
 A deploy tool or an operator registers a model it has just started; [inference-service](inference.md) reads the list on a timer and
-serves what it finds. All four calls are internal: they need the shared secret, no gateway route reaches them and no port is published.
+serves what it finds. All five calls are internal: they need the shared secret, no gateway route reaches them and no port is published.
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -62,7 +62,7 @@ the address the entry names, with the key the entry holds.</figcaption>
 5. **The model now answers.** It is in `GET /v1/models` for the owner's keys and a chat request to it goes to the engine with the
    entry's key. A `DELETE /models/{id}` ends it the same way round: within one read the model is a 404.
 
-## The four calls
+## The five calls
 
 Every call carries the header `X-Internal-Token` (the file `/run/secrets/internal_token`, read at start): missing, wrong or doubled is
 a 401 before the body is read. `{id}` is the entry's UUID, never the model id, which has a slash. JSON is camelCase, times are Unix seconds.
@@ -70,9 +70,10 @@ a 401 before the body is read. `{id}` is the entry's UUID, never the model id, w
 | Call | Answers |
 |---|---|
 | `POST /models` registers a model | `201` with the entry, when the model id is new or was retired; `200` when the same content is registered again; `400 invalid_request`; `409 too_many_models`; `422 idempotency_conflict` |
+| `PUT /models/{id}/switching` marks an active entry as [changing its model](#retire-and-register-again); the body is `{"from":"org/old","to":"org/new","readyAt":1794000600}` | `204`, also for the mark it already has; `400 invalid_request`; `404 model_not_found` for an unknown or retired entry |
 | `DELETE /models/{id}` retires it | `204`, also when it was retired already; `404 model_not_found` |
-| `GET /models/{id}` reads one entry | `200`, never the key (a retired entry has no `spec`); `404 model_not_found` |
-| `GET /models/active?page=0&size=100&known=41` lists the active models | `200`: `version`, `unchanged`, `last` and the entries with their keys; a `size` above 100 is cut to 100, a negative page or a size under 1 is `400` |
+| `GET /models/{id}` reads one entry | `200`, never the key; `switching` is the mark or `null` (a retired entry has no `spec` and no mark); `404 model_not_found` |
+| `GET /models/active?page=0&size=100&known=41` lists the active models | `200`: `version`, `unchanged`, `last` and the entries (each with its `switching`) with their keys; a `size` above 100 is cut to 100, a negative page or a size under 1 is `400` |
 
 Errors are a fixed text and a `code`; nothing the caller sent and no exception's message comes back. A body with a field the records
 do not have is a 400, not read with a default.
@@ -111,17 +112,24 @@ its roster; requests already running on it finish ([what stays in memory](infere
 docker compose exec -T tools curl -s -H @/run/secrets/internal_token -X DELETE http://model:8080/models/$ID   # 204, also the second time
 ```
 
-**There is no change in place.** A model that must change is retired, then registered again: the same model id becomes active again as
+**There is no change in place, except on a marked entry.** A model that must change is retired, then registered again: the same model id becomes active again as
 the same entry, with the new content, and `created` is kept. This is also how a GPU rented for part of the day comes back on another
 address under the same name. Registering the same content again is a `200` with the same entry, so a retry after a lost answer is safe;
 other content for an id that is active is `422 idempotency_conflict`, with the text "retire it, then register it again". Registering
 past `carmona.model.max-active` (32) is `409 too_many_models`.
 
+The exception is an entry marked with `PUT /models/{id}/switching`. The next registration of its model id writes it again whatever the
+content, the same one included: `200`, the same entry and `created`, a new version, the mark gone, and `max-active` does not stand in
+its way. No call takes the mark off; registering the old content again does. `from` and `to` are a repository, `org/name` or
+`org/name (file.gguf)` with at most 200 characters before the file, and `readyAt` is when the new model is expected, in Unix seconds
+above 0 (a past moment is allowed). A model-service built before the mark cannot read a marked row, so do not roll it back while an entry
+is marked.
+
 ## The registry clock
 
 Every write begins with one statement that raises the single row of `model_clock` and keeps it locked until the commit, so writers take
-turns and the versions appear in the order they were numbered. A call that changes nothing (a replay, a second retire) rolls the number
-back, so the clock rises for a change and for nothing else. `GET /models/active` reads the clock and the page in one `REPEATABLE READ`
+turns and the versions appear in the order they were numbered. A call that changes nothing (a replay, the same mark again, a second retire)
+rolls the number back, so the clock rises for a change and for nothing else. `GET /models/active` reads the clock and the page in one `REPEATABLE READ`
 transaction, so "version 42" holds exactly the entries of version 42. That is what makes the list a snapshot and not a feed: a reader
 that missed a step is healed by its next full read, and one that sends `known` equal to the current version gets `unchanged` and no
 entries. Pages of one list are separate calls: if a write comes between them the versions differ and the reader discards that read.
@@ -165,7 +173,7 @@ a 404, a timeout or an open circuit retires nothing, as in the batch sweep ([Org
 
 ### Endpoints, tables and calls
 
-All four endpoints need the internal token and none is routed by the gateway; the table of calls above is the whole
+All five endpoints need the internal token and none is routed by the gateway; the table of calls above is the whole
 list. Schema `models`, one migration, `V2026.11.12.001`:
 
 | Table | Holds | Index |
@@ -180,8 +188,8 @@ metric of its own: the standard JVM and HTTP series are on the management port 8
 
 **A service of its own.** inference-service holds no database on purpose and a request for a model it knows waits for nothing slow, so the
 list lives here and is read on a timer; model-service down changes nothing for a model that runs. **A snapshot, not a feed**, because it
-heals itself after any missed step. **Retire, then register**, because there is one way to change an entry, and it is the way a GPU rented for
-part of the day comes back on another address under the same name. **The UUID in the path**, because a model id has a slash and a path segment does not. **Zero price by
+heals itself after any missed step. **Retire, then register**, because a GPU rented for part of the day comes back that way on another address under
+the same name; **a mark, then register** changes the model of a running entry without a moment in which its name is unknown. **The UUID in the path**, because a model id has a slash and a path segment does not. **Zero price by
 rule**, because an owner's own model costing nothing is an invariant: a price row can be forgotten or superseded, a rule cannot.
 
 ## What would change it
@@ -190,8 +198,8 @@ rule**, because an owner's own model costing nothing is an invariant: a price ro
   becomes a stream.
 - **One data key, no rotation.** A rotation adds a second key under the next version byte and seals the rows again; do it when an audit
   or a leak asks.
-- **No local copy of the list.** inference-service started with model-service down serves the configured models, and a registered one is
-  a 404 until the first read succeeds.
+- **No local copy of the list.** inference-service started with model-service down serves the configured models, and a name it does not know is
+  a 503 to try again until the first read succeeds ([Registered models](inference-registered-models.md#start-and-a-model-service-that-is-not-there)).
 - **The url check is a typo guard, not egress control.** A public name that later resolves to an internal address is not caught; the
   real control is egress filtering of inference-service, which is not in this repository.
 - **The sweep is one call per owner per pass**; an `organization.closed` event replaces it when that grows.
@@ -199,8 +207,8 @@ rule**, because an owner's own model costing nothing is an invariant: a price ro
 
 ## Where to look
 
-- [ModelController.java](https://github.com/carmonaai/back/blob/main/api/model/src/main/java/ai/carmona/model/ModelController.java) — the four calls and what each answers.
-- [ModelService.java](https://github.com/carmonaai/back/blob/main/api/model-service/src/main/java/ai/carmona/model/ModelService.java) — register, retire, the clock and the snapshot read.
+- [ModelController.java](https://github.com/carmonaai/back/blob/main/api/model/src/main/java/ai/carmona/model/ModelController.java) — the five calls and what each answers.
+- [ModelService.java](https://github.com/carmonaai/back/blob/main/api/model-service/src/main/java/ai/carmona/model/ModelService.java) — register, the mark, retire, the clock and the snapshot read.
 - [ModelCheck.java](https://github.com/carmonaai/back/blob/main/api/model-service/src/main/java/ai/carmona/model/ModelCheck.java) — every rule a registration meets.
 - [KeyBox.java](https://github.com/carmonaai/back/blob/main/api/model-service/src/main/java/ai/carmona/model/KeyBox.java) — the sealing of the engine key.
 - [ModelRosterSync.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ModelRosterSync.java) — the reader on the other side.

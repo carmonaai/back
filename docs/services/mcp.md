@@ -59,7 +59,7 @@ letter or a digit and holds only letters, digits and `. _ : -`, at most 128 char
 | `request_get` | `read` | `organization_id`, `name`, `request_id` | one request with its stages | `GET /usage/organizations/{id}/deployments/{name}/requests/{requestId}` |
 | `models_search` | `read` | `q`, `sort` (`trendingScore`, `downloads`, `createdAt`), `format` (`safetensors`, `gguf`), `cursor` | a page of Hugging Face models, without their files | `GET /catalog/models` |
 | `model_get` | `read` | `model`, `revision`, `organization_id`, `offer_id` | `{model, smaller}`; `smaller: null` with `smallerError` when only the second call fails | `GET /catalog/models/lookup`, `GET /organizations/{id}/catalog/models/smaller` |
-| `offers_list` | `read` | `organization_id`, `model`, `revision`, `context_tokens` (4096), `file`, `slots` (1 to 64) | every own machine, then the 20 cheapest other machines and `omitted`; a machine offered with several numbers of cards is one row, with `gpuCounts` when `model` is given and fits more than one of them; the verdict of each file on own machines only | `GET /organizations/{id}/catalog/offers` |
+| `offers_list` | `read` | `organization_id`, `model`, `revision`, `context_tokens` (left out, the fit is what a launch with no numbers gets), `file`, `slots` (1 to 64) | every own machine, then the 20 cheapest other machines and `omitted`; a machine offered with several numbers of cards is one row, with `gpuCounts` when `model` is given and fits more than one of them; the verdict of each file on own machines only | `GET /organizations/{id}/catalog/offers` |
 | `presets_list` | `read` | `organization_id` | the ready-made setups | `GET /organizations/{id}/catalog/presets` |
 
 A time is an ISO-8601 instant. `to` is now when left out, and `from` is `to` less the time in the table. A `bucket` is 60,
@@ -102,7 +102,7 @@ The tools of scope `spend`, all with `confirm`:
 | Tool | Scope | Arguments | What it answers | Calls |
 |---|---|---|---|---|
 | `deployment_launch` | `spend` | `organization_id`, `name`, `offer_id`, `max_brl_per_hour`, `model` or `preset`; `revision`, `context_tokens`, `slots`, `queue`, `file`; `confirm` | `{done, replay, deployment, note}` | `GET /organizations/{id}`, `GET .../offers`, `POST .../deployments/launch` |
-| `deployment_resume` | `spend` | `organization_id`, `name`, `max_brl_per_hour`, `confirm` | `{done, already, deployment}` | the organization, the deployment, the offers, `POST .../deployments/{name}/resume` |
+| `deployment_resume` | `spend` | `organization_id`, `name`, `max_brl_per_hour`; `context_tokens`, `slots`, `queue`; `confirm` | `{done, already, deployment}` | the organization, the deployment, the offers, `POST .../deployments/{name}/resume` |
 | `deployment_stop` | `spend` | `organization_id`, `name`, `confirm` | `{done, already, deployment}` | the organization, the deployment, `POST .../{name}/stop` |
 | `deployment_cancel` | `spend` | the same | the same | `POST .../{name}/cancel` |
 | `deployment_end` | `spend` | the same | the same | `POST .../{name}/end` |
@@ -111,6 +111,10 @@ The tools of scope `spend`, all with `confirm`:
 `deployment_launch` and `deployment_resume` take only a machine the organization owns (offer id `own:...`). Renting a GPU
 is not possible by chat. Both take `max_brl_per_hour`, the most the person accepts to pay per hour, and refuse a machine
 above it.
+
+`context_tokens`, `slots` and `queue` of `deployment_resume` are optional. With any of them the deployment starts with
+new settings, the confirmation names them, and the service chooses the ones left out (`queue` 2). With none it keeps what it
+has. Chat has no way to make all three automatic again.
 
 `chat_test` makes an API key named `mcp-test` that lasts 10 minutes, sends one request of at most 64 tokens with it and
 revokes it. The secret is in no result and no log. The request needs no credit: the deployment's model is the

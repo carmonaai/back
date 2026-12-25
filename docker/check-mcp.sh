@@ -19,6 +19,7 @@ grep -rqF mcp-scope "$GW" || { echo "  SKIP: $GW holds no mcp-scope, so the gate
 # check-mcp-guards.sh sets this list and the next for its fixture.
 [[ -v UNUSED ]] || UNUSED='
 auth GET account_get reads the account
+deployment-fit GET no tool: deployment_resume shows the refusal
 '
 # NOMETA: literals that need no `mcp` entry, because the gateway has no entry of their own for them, one per line: METHOD path reason.
 [[ -v NOMETA ]] || NOMETA='

@@ -147,6 +147,8 @@ Owner's answer, whole: "yes to all, the only think to change is that we want a p
 | Q5 | Public name of the Kimi model | `carmona/kimi-k3.1-pro` |
 | Q6 | Delivery | Branch `kimi-k31` in each touched module and in `back`, pushed, pull requests opened so CI runs; nothing merged into main without the owner's yes |
 
+Added 2026-12-24: Q3 no longer holds for a model served by vLLM, which takes `response_format` `json_object` and `json_schema`; basalt and llama.cpp models still refuse it (`docs/api/reference.md`, request fields).
+
 ### The owner's change to round 1: any model, not only Kimi
 
 Reading used by the plan (told to the owner on 2026-11-12):

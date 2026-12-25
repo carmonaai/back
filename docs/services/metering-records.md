@@ -33,7 +33,7 @@ null when not reached) and the duration to the refusal; no prompt, no answer, no
 
 `POST /usage/refusals` takes 1 to 1000 records, beside `POST /usage/events`, internal and without a gateway route. It is
 best effort, the opposite of the events: a record that does not fit (a text blank or too long, a status outside 100 to
-599, a code outside the fifteen of `RefusalRecord`, a missing start or duration) is left out, the rest is stored, and the
+599, a code outside the sixteen of `RefusalRecord`, a missing start or duration) is left out, the rest is stored, and the
 answer is 202 whatever was left out. A resend is stored once. Only refusals of an organization's own deployment get a
 record: inference-service sends at most 60 a minute for a deployment (`carmona.inference.refusal-records.per-minute`),
 and usage-service reads its own `carmona.usage.refusal-records-per-minute` (60) to tell a capped minute, in which the

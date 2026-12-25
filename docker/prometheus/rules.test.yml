@@ -700,6 +700,15 @@ tests:
     alert_rule_test:
       - {eval_time: 20m, alertname: UsageIngestionStalled, exp_alerts: []}
 
+  # Every request is refused with a 503 that the client sends again: nothing is served, so there is no usage to miss.
+  - name: UsageIngestionStalled stays quiet while every request is a 503
+    interval: 15s
+    input_series:
+      - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="503"}', values: '0+10x100'}
+      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="200"}', values: '80x100'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: UsageIngestionStalled, exp_alerts: []}
+
   # 6% of the requests fail (6 of 100 per scrape) for the first 10 minutes, then none. Pending from the first scrape that
   # has a rate (15 s), so it fires at 5m15s and not at 5m; the 5 m window forgets the failures by 12m.
   - name: ErrorShareHigh fires after 5m above 5 percent and resolves when the failures stop
@@ -739,6 +748,37 @@ tests:
       - {series: 'carmona_inference_requests_total{model="m1", tier="standard", outcome="ok", code="none"}', values: '0+95x100'}
     alert_rule_test:
       - {eval_time: 15m, alertname: ErrorShareHigh, exp_alerts: []}
+
+  # A change of model (D5) is no failure: 10 of 100 per scrape are model_switching for 10 minutes and no alert. Without the
+  # filter on the numerator that is 10%.
+  - name: ErrorShareHigh leaves model_switching out
+    interval: 15s
+    input_series:
+      - {series: 'carmona_inference_requests_total{model="m1", tier="standard", outcome="error", code="model_switching"}', values: '0+10x40 400x100'}
+      - {series: 'carmona_inference_requests_total{model="m1", tier="standard", outcome="ok", code="none"}', values: '0+90x40 3600+100x100'}
+    alert_rule_test:
+      - {eval_time: 5m15s, alertname: ErrorShareHigh, exp_alerts: []}
+      - {eval_time: 10m, alertname: ErrorShareHigh, exp_alerts: []}
+
+  # Nor do those refusals thin out the real failures: 6 of 100 are engine_error beside 100 model_switching, 3% of all of them.
+  # Without the filter on the denominator this stays quiet.
+  - name: ErrorShareHigh does not count model_switching among all requests
+    interval: 15s
+    input_series:
+      - {series: 'carmona_inference_requests_total{model="m1", tier="standard", outcome="error", code="engine_error"}', values: '0+6x100'}
+      - {series: 'carmona_inference_requests_total{model="m1", tier="standard", outcome="ok", code="none"}', values: '0+94x100'}
+      - {series: 'carmona_inference_requests_total{model="m1", tier="standard", outcome="error", code="model_switching"}', values: '0+100x100'}
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ErrorShareHigh
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "more than 5% of inference requests have failed for 5m"
+              description: >-
+                outcome="error" over the last 5 m is above the goodput line. The code tag tells the story:
+                502/503 are the engine or the pool, 500 is a defect in inference-service. Check the engine's
+                own panels (running, waiting, cache) and the service's logs.
 
   # 10% of the standard tier's requests are answered model_busy (10 of 100 per scrape) for 10 minutes, then none. The trial tier
   # is refused half the time by design and an enterprise tier with no refusals has no numerator: neither is named.

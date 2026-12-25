@@ -6,7 +6,8 @@ before it is allowed near it.
 
 ## What it is
 
-One refusal comes before the rest. A call that arrives with `credit: none`, the organization's prepaid balance being
+Two refusals come before the rest. A chat for a model that is being changed is answered 503 `model_switching`
+([Inference](../services/inference.md#what-the-service-refuses)). Then a call that arrives with `credit: none`, the organization's prepaid balance being
 used up, is answered 402 `insufficient_balance` when the model is a public one, and nothing is charged, held or waited
 for; a model the organization registered for itself (`org-`) goes on, for it is never charged per token.
 
@@ -143,7 +144,7 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    cannot disagree about the same arrival.
 2. **Input is charged on an estimate**: the request body's UTF-8 length ÷ 4. Counting real tokens would mean
    a GPU round trip to `/tokenize`, and that endpoint is not covered by the engine's API key.
-3. **Output is charged at the full `max_tokens`** the request is allowed to generate (for a request that names none, the number the service sends, or the model's cap when it sends none), and the unused part is
+3. **Output is charged at the full `max_tokens`** the request is allowed to generate (the number the service sends; when it sends none, the number named or the model's default cap, on an organization's own deployment no more than the window less the input estimate, and at least 1), and the unused part is
    given back when the request ends. OpenAI counts `max_tokens` toward its limits for the same reason: the
    budget has to be reserved before it is spent.
 4. **A bucket below 1 refuses the request at once** with 429 `rate_limit_exceeded` and the exact wait for the
@@ -156,7 +157,10 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    that is 2, 3 and 6. Next comes the organization's own `max-in-flight` (2, 4 and 16 in the shipped tiers), which
    caps what one customer can take of it. The leases are sorted sets, `lease:{<model id>}:<replica number>`
    for each replica and `lease:{<model id>}:org:<organization id>` for each organization. Last, the script picks the replica: the better of two random ones with a
-   free slot and room in its KV token budget ([Which replicas may take work](../inference/replicas.md)).
+   free slot and room in its KV token budget ([Which replicas may take work](../inference/replicas.md)). What the request weighs in that budget is
+   its input estimate plus `max_tokens` counted at 8,192 at most, and never more than the model's context window: input and answer together
+   never take more of one sequence. A larger `max_tokens` is a permission, not a forecast: the engine shares its memory by real use and pauses
+   a request when it runs short.
    The per-minute limits of the three buckets and that `max-in-flight` belong to the tier: the global `tiers`
    unless the model's own entry has a `tiers.<tier>` of its own, which replaces the four limits for that model
    alone. Admitting and settling look the limits up the same way, so a request is refunded against the limits
@@ -164,7 +168,7 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
 6. **A paying tier that meets a cap waits**, polling every 100 ms for up to `admission-wait`, 1500 ms by
    default. Trial, flex and batch lines are refused at once: they are the traffic meant to be shed first.
 7. **While several organizations wait for one model, the lowest counter goes first.** Each organization has a
-   virtual token counter — tokens served plus tokens reserved by its requests in flight — and a waiter whose
+   virtual token counter — tokens served plus the weights (step 5) of its requests in flight — and a waiter whose
    counter is higher gives way for a poll.
 8. **Passing both gates returns a permit** that carries the reservation, held until the request ends and
    released there, however it ends.
@@ -198,6 +202,7 @@ Every refusal is an OpenAI-shaped body. A 429 carries `retry-after` in whole sec
 
 | Refused because | Status | `code` | Wait told |
 |---|---|---|---|
+| the model of the deployment is being changed, looked at before every other line of this table | 503 | `model_switching` | the seconds left until the new model is ready, 5 to 120, in `Retry-After` |
 | a bucket is below 1 (requests, input tokens or output tokens) | 429 | `rate_limit_exceeded` | the exact time that bucket needs to refill, in `retry-after-ms` |
 | the organization holds its `max-in-flight` | 429 | `rate_limit_exceeded` | 1,000 ms |
 | the tier's share of the model's slots is taken, no replica has a free place, or none has room in its KV token budget for the request | 429 | `model_busy` | 1,000 ms |
@@ -208,7 +213,7 @@ Every refusal is an OpenAI-shaped body. A 429 carries `retry-after` in whole sec
 
 Only a 429 is waited for, and only by the paying tiers (step 6). A 503 would be the same a poll later, so it is
 answered at once. The 503 headers are worth reading with care: inference-service's error handler sets `Retry-After: 5`
-on every 503, so for `engine_unavailable` the header does not carry the gate's own wait, and `retry-after-ms` does
+on every 503 but `model_switching`, so for `engine_unavailable` the header does not carry the gate's own wait, and `retry-after-ms` does
 (`ApiErrorHandler`). The codes of the other refusals, the ones before admission, are in
 [Inference](../services/inference.md#what-the-service-refuses).
 
