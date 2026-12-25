@@ -234,7 +234,7 @@ curl -s "$G/organizations/$ORG/deployments/$DEP/swap-check?model=Qwen/Qwen3-8B" 
 |---|---|
 | `verdict` | `fits`, `does_not_fit`, or `cannot_tell` when the model's numbers could not be had |
 | `reason` | `null` on `fits`, else one word, below |
-| `model`, `revision`, `file` | what was asked, resolved: the commit, and for a GGUF repository the file judged (the one asked, else the one a launch with the numbers of `then` would pick) |
+| `model`, `revision`, `file` | what was asked, resolved: the commit, and for a GGUF repository the file judged (the one asked, else the one a launch would pick with only the context and slots kept from `asked`, the others left out) |
 | `files` | the files of a GGUF repository, as in the catalog's [fit](../services/catalog.md#does-a-model-fit), each judged without the context and slots of `asked` |
 | `asked` | the `contextTokens`, `slots` and `queue` the customer set by hand, at the launch or at a resume with `settings`, also those a change of model since could not keep; `null` when none was set, and for a deployment of a preset |
 | `now`, `then` | `contextTokens`, `slots`, `queue` and `engine` of what runs and of what would run. The context and slots of `asked` are kept where the new model can take them, the context before the slots, and its queue always; a context or slots left to the service are calculated for the new model, and a queue nobody set is 2. A number of `then` that differs from the one in `asked` could not be kept: it is remembered, and comes back at a later change to a model that can take it |
