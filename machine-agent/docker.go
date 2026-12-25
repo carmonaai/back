@@ -249,7 +249,7 @@ func (d *dockerClient) Create(ctx context.Context, s Spec) error {
 		"Healthcheck":  map[string][]string{"Test": {"NONE"}}, // the image's own check (llama.cpp asks port 8080) is switched off for every engine
 		"HostConfig": map[string]any{
 			"DeviceRequests": []map[string]any{{"Driver": "nvidia", "Count": -1, "Capabilities": [][]string{{"gpu"}}}},
-			"ShmSize":        int64(2 << 30),
+			"ShmSize":        int64(2+s.ShmExtraGiB) << 30,
 			"Mounts":         []map[string]string{{"Type": "volume", "Source": d.volume, "Target": cacheTarget}},
 			"PortBindings":   map[string][]map[string]string{port: {{"HostIp": d.bind, "HostPort": enginePort}}},
 			"RestartPolicy":  map[string]string{"Name": "no"},

@@ -79,7 +79,7 @@ This page is the overview. The rest of the service has pages of its own:
 
 ## The routes
 
-`InferenceApplication` declares three routes and nothing else:
+`InferenceApplication` declares three routes:
 
 ```java
 RouterFunctions.route()
@@ -101,6 +101,13 @@ gateway.
 The service has a second port, 8081, which is never published and never routed. It serves `health`, `prometheus`,
 `reconcile` (engine counters against stored usage, on demand) and `drain`, which takes an engine replica out of
 rotation and writes state, so the port must stay unpublished ([Which replicas may take work](../inference/replicas.md)).
+
+With the [registry](inference-registered-models.md) on there is one more route on the main port, and the gateway does not route it:
+`GET /internal/in-flight?model=<registry id>` (`InFlightRoute`). It takes the
+[internal secret](../architecture/hardening.md#7-internal-endpoints-carry-a-shared-secret-override-7) and answers `{"requests": n}`: the requests
+of that registered model that hold a slot, over every inference-service replica (its leases in Valkey, summed over its engine replicas),
+so one instance answers for all. It answers 401 without the secret, 404 for an id the list does not have, and 503 while no list was read
+yet or while Valkey does not answer, never a smaller sum. Only the 200 has a body.
 
 ## The allowlist
 
@@ -190,6 +197,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 400 | `invalid_reasoning_effort` | `reasoning_effort` is not one of the levels the model lists, except the word `none` (only a model that lists some) |
 | 400 | `invalid_role`, `nesting_too_deep` | a message role outside the allowed set, or a body nested deeper than 128 levels (the control-token guard) |
 | 400 | `control_token_in_content` | a chat-template control string under `response_format`, whatever the guard's modes; under `messages` or `tools` only when the guard is set to `reject` instead of the default `neutralize` |
+| 503 | `model_switching` | [admission](../requests/admission.md), before the credit: the model of this deployment is being changed. The message names both models and about how many minutes are left |
 | 402 | `insufficient_balance` | [admission](../requests/admission.md): the organization has no credit and the model is a public one |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | [admission](../requests/admission.md): a bucket, a cap, or no spare capacity for flex |
 | 503 | `engine_unavailable` | no replica may take new work, or the engine could not be reached |
@@ -200,9 +208,10 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 500 | `internal_error` | anything else |
 
 The **`Retry-After`** values are these. A 429 from admission carries `retry-after` in whole seconds, at least 1, and
-`retry-after-ms`. Every 503 carries `Retry-After: 5`, because the error handler sets it on every 503
+`retry-after-ms`. Every 503 of `/v1` but `model_switching` carries `Retry-After: 5`, because the error handler sets it
 (`ApiErrorHandler`). That overwrites the value admission set for `engine_unavailable`, so for that code the exact
-wait is only in `retry-after-ms`. `engine_error` and `engine_rejected` carry none.
+wait is only in `retry-after-ms`. The `Retry-After` of `model_switching` is the seconds left until the new model is
+ready, held from 5 to 120. `engine_error` and `engine_rejected` carry none.
 
 **A prompt over the context** is recognised in an engine's 400 by vLLM's `error.param` (`input_tokens` or
 `input_text`), by llama.cpp's `error.type` (`exceed_context_size_error`) and, for basalt, which has no such mark, by

@@ -116,7 +116,7 @@ or a log, and the JDBC-only services add `currentSchema` and a 5 s `statement_ti
 | `inference-service` | none | — | the OpenAI-compatible surface and the engines | [Inference](inference.md) |
 | `usage-service` | `usage` | 6 | what was consumed: events and the request record, refusal records, partitions, sealed windows, and a deployment's numbers | [Metering](metering.md) |
 | `billing-service` | `billing` | 4 | what it costs: prices, ledger, balance, credit flags | [Billing](billing.md) |
-| `batch-service` | `batch` | 3 | Files and the Batch API | [Batch](batch.md) |
+| `batch-service` | `batch` | 4 | Files and the Batch API | [Batch](batch.md) |
 | `mcp-service` | none | — | the tools an AI client calls with a personal token | [MCP](mcp.md) |
 
 A migration count is a fair proxy for how settled a service is: organization-service has one file because one

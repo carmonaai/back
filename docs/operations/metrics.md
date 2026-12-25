@@ -58,8 +58,9 @@ Three of these need a sentence of their own.
 
 - **`code` of `carmona_inference_requests_total`** is `none` for a request that reached the engine, whatever its end: that is
   `outcome`. For a request refused at admission it is the refusal's code, for example `model_busy`, `resource_unavailable`,
-  `rate_limit_exceeded`, `engine_unavailable`, `credit_check_unavailable` or `insufficient_balance`, and `outcome` is `error`.
-  So the error share counts admission refusals too. A request that fails to parse or names an unknown model has no `model` to
+  `rate_limit_exceeded`, `engine_unavailable`, `model_switching`, `credit_check_unavailable` or `insufficient_balance`, and `outcome` is
+  `error`. So the error share counts admission refusals too, all but `model_switching`, which
+  [`ErrorShareHigh`](alerts.md#errorsharehigh) leaves out. A request that fails to parse or names an unknown model has no `model` to
   be counted under and is not in these numbers; the ordinary HTTP metrics still see it.
 - **The body budget** (`carmona.inference.body.budget`, a tenth of the JVM's maximum heap unless set) is what the two `body`
   meters read: each chat request reserves the length it declares before its body is read and gives it back when its exchange

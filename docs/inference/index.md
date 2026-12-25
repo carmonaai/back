@@ -226,7 +226,9 @@ adds waiting.
 ## Where to look
 
 - [`InferenceApplication.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/InferenceApplication.java)
-  — the whole surface: three routes (`GET /v1/models`, `GET /v1/models/{*id}`, `POST /v1/chat/completions`).
+  — the OpenAI surface: three routes (`GET /v1/models`, `GET /v1/models/{*id}`, `POST /v1/chat/completions`). With the
+  registry on, as `docker/compose.yaml` sets it, the same port has a fourth that the gateway does not route,
+  [`GET /internal/in-flight`](../services/inference.md#the-routes).
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java)
   — where a request becomes a stream and a stream becomes an event.
 - [`Engine.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Engine.java)

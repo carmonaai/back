@@ -28,16 +28,30 @@ const (
 // modelFolderRe is a folder of the cache that holds a model: models--org--name. Nothing else in the cache is ever removed.
 var modelFolderRe = regexp.MustCompile(`^models--[^/]+--[^/]+$`)
 
-// parseMeminfo is the MemAvailable line of /proc/meminfo (kB), in bytes.
-func parseMeminfo(text string) (uint64, error) {
+// totalMemory is the MemTotal line of /proc/meminfo, or the container's own limit (memory.max of its cgroup) when that is smaller. "max" and no
+// file are no limit.
+// ponytail: cgroup v2 only; on a cgroup v1 host the container's limit is not seen and the machine's memory is answered.
+func totalMemory(meminfo, limit string) (uint64, error) {
+	total, err := parseMeminfo(meminfo, "MemTotal")
+	if err != nil {
+		return 0, err
+	}
+	if n, err := strconv.ParseUint(strings.TrimSpace(limit), 10, 64); err == nil {
+		total = min(total, n)
+	}
+	return total, nil
+}
+
+// parseMeminfo is the line of /proc/meminfo with this name (kB), in bytes.
+func parseMeminfo(text, name string) (uint64, error) {
 	for _, line := range strings.Split(text, "\n") {
-		if f := strings.Fields(line); len(f) == 3 && f[0] == "MemAvailable:" && f[2] == "kB" {
+		if f := strings.Fields(line); len(f) == 3 && f[0] == name+":" && f[2] == "kB" {
 			if kb, err := strconv.ParseUint(f[1], 10, 64); err == nil {
 				return kb * 1024, nil
 			}
 		}
 	}
-	return 0, errors.New("no MemAvailable line")
+	return 0, errors.New("no " + name + " line")
 }
 
 // touchUsed stamps the model of repo as used now. A repository with no folder in the cache gets no stamp, and a stamp that
