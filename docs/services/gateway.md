@@ -264,7 +264,7 @@ forgot to declare one.
 | `deployments` | `GET` | `/organizations/{organization}/deployments`, `.../deployments/{name}` | `deployment:8080` | 15 s | — |
 | `deployment-reads` | `GET` | `/organizations/{organization}/deployments/{name}/events`, `/organizations/{organization}/offers`, `/organizations/{organization}/deployments/{name}/gpu` | `deployment:8080` | 15 s | — |
 | `deployment-launch` | `POST` | `/organizations/{organization}/deployments/launch` | `deployment:8080` | 25 s | — |
-| `deployment-actions` | `POST` | `/organizations/{organization}/deployments/{name}/{action}`, where `action` is `cancel`, `stop`, `resume`, `end` or `extend` | `deployment:8080` | 15 s | — |
+| `deployment-actions` | `POST` | `/organizations/{organization}/deployments/{name}/{action}`, where `action` is `cancel`, `stop`, `resume`, `end` or `extend` | `deployment:8080` | 25 s | — |
 | `usage-deployment` | `GET` | `/usage/organizations/{organization}/deployments/{name}/requests`, `.../requests/{requestId}`, `.../window` | `usage:8080` | 30 s | — |
 | `catalog` | `GET` | `/catalog/models`, `/catalog/models/lookup` | `deployment:8080` | 20 s | — |
 | `catalog-offers` | `GET` | `/organizations/{organization}/catalog/offers` | `deployment:8080` | 20 s | — |
@@ -285,9 +285,9 @@ headers instead. A client reads the same routes in the [API reference](../api/re
 settings behind this page are in the [configuration reference](../operations/configuration.md#gateway-service).
 
 The three `deployment-` routes carry what a member does with a deployment: the offers and the events, the launch and
-the five verbs. Like `deployments`, they take an account's token and no API key. `deployment-launch` waits 25 s
-because deployment-service reads the model's facts from Hugging Face (two calls, up to 6 s each) before it writes
-anything. The gateway passes the `Idempotency-Key` header of a launch on untouched, and its flood brake counts these
+the five verbs. Like `deployments`, they take an account's token and no API key. `deployment-launch` and
+`deployment-actions` wait 25 s because deployment-service reads the model's facts from Hugging Face (two calls of up to
+6 s each, three for a GGUF) before it writes anything, at a launch and at a resume with `settings`. The gateway passes the `Idempotency-Key` header of a launch on untouched, and its flood brake counts these
 calls in the account's bucket as it counts any other. A word after the name that is none of the five verbs has no
 route and gets the gateway's own 404.
 
