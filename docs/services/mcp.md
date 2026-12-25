@@ -106,11 +106,22 @@ The tools of scope `spend`, all with `confirm`:
 | `deployment_stop` | `spend` | `organization_id`, `name`, `confirm` | `{done, already, deployment}` | the organization, the deployment, `POST .../{name}/stop` |
 | `deployment_cancel` | `spend` | the same | the same | `POST .../{name}/cancel` |
 | `deployment_end` | `spend` | the same | the same | `POST .../{name}/end` |
+| `deployment_swap` | `spend` | `organization_id`, `name`, `model`; `revision`, `file`; `confirm` | `{done, already, deployment}` | the organization, the deployment, `GET .../{name}/swap-check`, `POST .../{name}/swap`; the acting call reads the check once more before it writes |
+| `deployment_swap_cancel` | `spend` | `organization_id`, `name`, `confirm` | the same | the organization, the deployment, `DELETE .../{name}/swap` |
 | `chat_test` | `spend` | `organization_id`, `name`, `message` (up to 500), `confirm` | `{done, reply, finishReason, usage, latencyMs, keyRevoked, note}` | the organization, the deployment, `POST .../api-keys`, `POST /v1/chat/completions`, `DELETE .../api-keys/{id}` |
 
 `deployment_launch` and `deployment_resume` take only a machine the organization owns (offer id `own:...`). Renting a GPU
 is not possible by chat. Both take `max_brl_per_hour`, the most the person accepts to pay per hour, and refuse a machine
 above it.
+
+`deployment_swap` changes the model of a serving deployment, on a rented machine too: it rents nothing. It first reads the
+API's [check of the change](../api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check): where that does not
+say `fits`, the answer has the check's reason as its `code` (409 for `swap_running`, `not_serving`, `machine_too_old`,
+`same_model` and `too_little_time`, else 422) and nothing is written. The sentence names both models, about how long the
+new files download (when a speed was measured) and new requests are then refused, and either the US dollar price of a
+rented machine, which goes on, or that the switch on a machine of your own is not billed. `deployment_swap_cancel` asks to
+take the change back, which the API refuses with `swap_too_late` once the old engine is being stopped, and when the
+run has had no change.
 
 `context_tokens`, `slots` and `queue` of `deployment_resume` are optional. With any of them the deployment starts with
 new settings, the confirmation names them, and the service chooses the ones left out (`queue` 2). With none it keeps what it
@@ -124,7 +135,8 @@ A confirmation acts once, and a new `action_preview` gives a new one. The servic
 instance at a time. `deployment_launch` is the exception: within its window the same confirmation reaches the API again,
 under the same `Idempotency-Key`, and a launch that had already happened is answered with its deployment and
 `replay: true` (and `done: false` when that deployment is stopping, stopped, failed or ended). A `deployment_resume` that had no answer can be sent again with the same confirmation while the deployment
-has not moved; once it has, the answer is `confirm_stale`: read the deployment.
+has not moved; once it has, the answer is `confirm_stale`: read the deployment. A `deployment_swap` that had no answer is
+not asked a second time: while the change is open the check says `swap_running`, so read the deployment.
 
 A tool call starts a write only in its first 25 seconds, because the gateway cuts the call at 60. The revoke of the
 `chat_test` key goes however late it is.
@@ -149,7 +161,7 @@ A message the protocol cannot accept is a JSON-RPC error:
 A tool call that did not work is a result with `isError: true` whose JSON is `{code, status, detail, retryable}`, with
 `retryAfterSeconds` when the refusal named it. `retryable` is true for a 429, 502, 503 or 504 and for `release_pending`,
 with one exception: `outcome_unknown` is a 504 with `retryable: false`. Only a tool that writes gives it (every `manage`
-tool that changes something, and the six `spend` tools): a write got no answer, a 502, a 504, a 503 that is not the
+tool that changes something, and the eight `spend` tools): a write got no answer, a 502, a 504, a 503 that is not the
 service's own, or an answer that could not be read. Read the state before calling again. A `deployment_launch` is safe to
 send again with the same arguments, and its `detail` says so.
 
@@ -163,10 +175,11 @@ send again with the same arguments, and its `detail` says so.
 | `not_found` | 404 | the member, API key or personal token is not in the list |
 | `rental_not_by_chat` | 403 | the offer is not one of the organization's own machines |
 | `over_ceiling` | 422 | the machine costs more per hour than `max_brl_per_hour` |
-| `offer_unknown` | 422 | no machine is offered under the id of a launch |
+| `offer_unknown` | 422 | no machine is offered under the id of a launch, or the machine of a change of model is not offered any more |
 | `offer_unavailable` | 409 | `action_preview`: the machine is held |
 | `wrong_state` | 409 | the deployment is not stopped or failed (resume), or not serving (`chat_test`) |
 | `upstream_timeout` | 504 | a write, other than the revoke of the `chat_test` key, would have started more than 25 seconds into the call, so it was not sent |
+| the reason of the check of a change of model | 409 or 422 | `deployment_swap`: the check does not say `fits` |
 | `reconnect` | 401 | the inner call was answered 401 |
 | `no_credit` | the inner call's | the organization has no credit |
 | `service_unavailable` | 503, or the inner call's | a read got no answer; or a refusal that names no `code` and is not a 400, 401, 403, 404, 409 or 429 |

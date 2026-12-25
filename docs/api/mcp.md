@@ -31,7 +31,7 @@ A token has one scope. Give it the lowest that does the job.
 |---|---|
 | `read` (Só ler) | See the account, its personal tokens, organizations, members, API keys (never a secret), credit, usage, deployments with their events, figures and requests, the model catalog, GPU offers and presets. It changes nothing |
 | `manage` (Administrar) | All of `read`, and: export the account's data and rename the account; create, rename, leave and close organizations; add and remove members and change their roles; create, rotate and revoke API keys; revoke personal tokens and sign out everywhere. The secret of a new or rotated key appears in the chat, once |
-| `spend` (Gastar crédito) | All of `manage`, and: launch and resume deployments on machines the organization already owns, stop, cancel and end deployments, and test one with a short chat |
+| `spend` (Gastar crédito) | All of `manage`, and: launch and resume deployments on machines the organization already owns, stop, cancel and end deployments, change the model of one and cancel that change, and test one with a short chat |
 
 ## 2. Add it to Claude Code
 
@@ -48,7 +48,7 @@ Another client can use the same address and header if it speaks MCP over streama
 
 ## What the client asks you first
 
-Sixteen tools add access, remove something or spend: adding a member, changing a role, creating a key, everything that
+Eighteen tools add access, remove something or spend: adding a member, changing a role, creating a key, everything that
 revokes, rotates, removes, leaves, closes or signs out, and every tool that `spend` adds. Each acts only with a confirmation sentence that a
 read-only preview wrote, and is marked so that Claude Code asks you on every call, even when you allowed all tools. In a
 run with nobody to ask, such as `claude -p`, Claude Code refuses these tools. A launch and a resume also carry the
