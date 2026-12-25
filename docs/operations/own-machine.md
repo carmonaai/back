@@ -216,6 +216,8 @@ A `PUT /v1/engine/{id}` may carry these settings for speed beside the engine's o
 
 vLLM keeps the cache of `--kv-offloading-size N` in a file under `/dev/shm` and does not start when it does not fit, so that engine's container gets `N` GiB of shared memory on top of the 2 GiB every engine gets. Shared memory is RAM: `N` plus 16 GiB, left for the engine, Docker and the system (our judgment, not measured), must not be more than the machine's [`memoryBytes`](#the-download-routes), or the answer is 422 `argument_not_allowed` with the flag `--kv-offloading-size`. It is the same answer when the memory is not known. The check is against `memoryBytes` (the machine's memory, or the memory limit of the agent's container when that is smaller), not against the free memory.
 
+One more `vllm` flag is about memory, not speed: `--no-enable-extensible-kv-cache`, a switch that takes no value. vLLM 0.35.0 sizes its conversation cache from what is free on the card after warmup, which can leave less room than the estimate that older versions work with, so that a model that fits tightly does not start; the switch brings the estimate back. The agent never adds it by itself, because vLLM 0.30.0, the image of `docker/compose.gpu.yaml`, does not know it and would not start. The platform does not send it yet.
+
 `flags` in `GET /v1/status` lists, for each of the kinds `vllm`, `basalt` and `llamacpp`, the name of every flag the agent accepts, sorted, made from the tables it checks a request against. A caller sends an optional setting only when its name is there. An agent built before `flags` answers none, and accepts none of the settings above.
 
 ### The engine's port

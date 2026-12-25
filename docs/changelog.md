@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, the agent accepts vLLM's switch for the old cache sizing
+
+The machine agent's table for vLLM has a new switch, `--no-enable-extensible-kv-cache`: with it, a newer vLLM sizes its conversation cache from an estimate, as older versions do, instead of from the memory free after warmup, which can leave less room on a card. The platform does not send it yet, and the agent never adds it, because vLLM 0.30.0 does not know it. It is in [the runbook](operations/own-machine.md#the-speed-settings).
+
 ## 2026-12-25, a second start of vLLM reuses what the first one compiled
 
 The machine agent gives the container of a vLLM engine a second Docker volume at `/root/.cache/vllm`, named as the model cache with `-vllm` after it, so a restart, a resume on the same machine and the way back after a model change load what was compiled before. A vLLM engine that ended by itself with an error takes the volume along, because a file cut short there could stop every later start. Nothing removes old entries. It is in [the runbook](operations/own-machine.md#watch-the-cache-volume) and [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
