@@ -178,12 +178,15 @@ func figures(layers map[string]layer) pullFigures {
 
 // HasImage says whether the image is on the machine.
 func (d *dockerClient) HasImage(ctx context.Context, image string) (bool, error) {
-	return false, nil
+	err := d.get(ctx, "/images/"+image+"/json", nil, &struct{}{})
+	if absent(err) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (d *dockerClient) EnsureImage(ctx context.Context, image string, report func(pullFigures)) error {
-	err := d.get(ctx, "/images/"+image+"/json", nil, &struct{}{})
-	if err == nil || !absent(err) {
+	if has, err := d.HasImage(ctx, image); has || err != nil {
 		return err
 	}
 	resp, err := d.do(ctx, "POST", "/images/create", pullQuery(image), nil)

@@ -211,6 +211,8 @@ type Container struct {
 // is a 503 docker_unavailable on a request and a FAILED engine in the background. Calls made for a request (Find, Logs)
 // must have a timeout of their own: the agent's lock is held around Find.
 type Docker interface {
+	// HasImage says whether the image is on the machine.
+	HasImage(ctx context.Context, image string) (bool, error)
 	// EnsureImage inspects the image and pulls it when it is missing; a pull that fails, also inside a 200 stream, is an error.
 	// report gets the figures after every message of a pull's stream that is not a repeat.
 	EnsureImage(ctx context.Context, image string, report func(pullFigures)) error
@@ -342,6 +344,7 @@ func (a *Agent) engine(ctx context.Context) (*engine, error) {
 
 // pull is the image pull under way. fig and the times are under a.mu.
 type pull struct {
+	image                   string
 	over                    chan struct{} // closed when the pull has ended
 	fig                     pullFigures
 	start, last, downloaded time.Time // of the start, of the last change, and of the end of the last layer's download
@@ -371,7 +374,7 @@ func (a *Agent) pullImage(ctx context.Context, image string) error {
 		a.mu.Lock()
 	}
 	now := time.Now()
-	p := &pull{over: make(chan struct{}), start: now, last: now}
+	p := &pull{image: image, over: make(chan struct{}), start: now, last: now}
 	a.pull = p
 	a.mu.Unlock()
 	go sample(p.over, p.done.Load, &p.bps, a.speedTick)
@@ -389,6 +392,9 @@ func (a *Agent) pullImage(ctx context.Context, image string) error {
 	a.mu.Lock()
 	a.pull = nil
 	fig, down := p.fig, p.downloaded
+	if d := a.dl; d != nil && d.image == image && fig.layers > 0 { // a download that waits for this image keeps the figures
+		d.fig = fig
+	}
 	a.mu.Unlock()
 	close(p.over)
 	if err == nil && fig.layers > 0 { // no layer: the image was there
