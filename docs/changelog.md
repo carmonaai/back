@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, the agent accepts speed settings and lists its flags
+
+The machine agent now accepts `--max-num-batched-tokens`, `--kv-offloading-size` and `--speculative-config` (drafting with the model's own head only) for vLLM and `-t` for llama.cpp, each within a closed range, and its status lists the flags it accepts for each engine kind. With `--kv-offloading-size` the engine's shared memory grows by that much, and the machine needs 16 GiB of RAM beyond it. The platform sends none of the four yet. See [the speed settings](operations/own-machine.md#the-speed-settings) and [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
+
 ## 2026-12-25, the agent says what the machine is and where a download's time went
 
 The status of the machine agent now holds `machine`, the cores and the memory in bytes. Its [GPU read](operations/own-machine.md#the-gpu-read) gives each card's driver version, power limit, highest power limit, PCIe generation and PCIe width too, and a download answers `timing`: the milliseconds the files took and those spent on the network, writing, hashing and flushing to disk, with the protocol. The backend does not read these yet, and the customer's answers do not change. See [the download routes](operations/own-machine.md#the-download-routes).

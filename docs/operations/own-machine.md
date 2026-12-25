@@ -113,7 +113,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.0.2.10:7870/v1/status
 curl -s -o /dev/null -w '%{http_code}\n' http://192.0.2.10:8000/version
 ```
 
-Run them from `docker/secrets/` on the computer that runs the stack, where `agent_key` is. The first answers `{"version":"3","images":[...],"engine":null,"download":true,"diskFreeBytes":...,"machine":{...},"cached":[...]}`: the allowed image, no engine, the member `download`, which an agent from before the download routes does not have, the free bytes of the cache volume, [what the machine is](#the-download-routes) and the [models in the cache](#the-download-routes). The second answers `401` with no body. The third answers `404`: [the agent's door](#the-engines-port) on the engine's port passes no such path, with or without an engine. The exception is an engine that an older agent started and that still runs: it holds the port and answers by itself (**Update**, below).
+Run them from `docker/secrets/` on the computer that runs the stack, where `agent_key` is. The first answers `{"version":"3","images":[...],"engine":null,"download":true,"diskFreeBytes":...,"machine":{...},"flags":{...},"cached":[...]}`: the allowed image, no engine, the member `download`, which an agent from before the download routes does not have, the free bytes of the cache volume, [what the machine is](#the-download-routes), the [flags the agent accepts](#the-speed-settings) and the [models in the cache](#the-download-routes). The second answers `401` with no body. The third answers `404`: [the agent's door](#the-engines-port) on the engine's port passes no such path, with or without an engine. The exception is an engine that an older agent started and that still runs: it holds the port and answers by itself (**Update**, below).
 
 **Update.** When a new digest is published, verify it as in step 2 and pull it on the machine. Then replace the container: `docker rm -f carmona-machine-agent`, and run step 5 again with the new `AGENT_IMAGE`. An engine that is running keeps running, because it is a container of its own that the new agent finds by its label. Its port is served by the agent, though: the requests in flight are cut, and port 8000 answers nothing until the new agent listens (an engine of an older agent is the exception, below). An image pull or a download that is still running is lost; the next `PUT` of the same download continues from the files on disk.
 
@@ -188,7 +188,7 @@ The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every rou
 
 | Route | Answers |
 |---|---|
-| `GET /v1/status` | 200 with `version` (`"3"`), the allowed images, the engine, if any, with its phase, `download` (`true`), and the [free disk, the machine's cores and memory and the cached models](#the-download-routes) |
+| `GET /v1/status` | 200 with `version` (`"3"`), the allowed images, the engine, if any, with its phase, `download` (`true`), the [`flags` it accepts](#the-speed-settings), and the [free disk, the machine's cores and memory and the cached models](#the-download-routes) |
 | `PUT /v1/engine/{id}` | 202 for a new engine, 200 for the same request again; 409 `machine_busy` or `engine_conflict`; 400 or 422 for a body that is not on the allow list |
 | `GET /v1/engine/{id}` | 200 with the phase, the exit code, the error code, the last 200 log lines (of an engine that could not be pulled, created or started: what was said) and [`pull`](#the-image-pull); 404 `unknown_engine` |
 | `DELETE /v1/engine/{id}` | 202 while it stops, 200 when there is nothing to stop; with no engine it also cancels a download of the same id |
@@ -196,6 +196,21 @@ The agent listens on `AGENT_LISTEN` (port 7870 in the commands above). Every rou
 | `GET /v1/download/{id}` | 200 with the phase and the counters; 404 `unknown_download` |
 | `DELETE /v1/download/{id}` | 200 or 202 when it is cancelled, 200 `{}` for an id it does not know |
 | `GET /v1/engine/{id}/gpu` | 200 with the cards; 404 `unknown_engine`; 409 `engine_not_running`; 503 `gpu_unavailable` |
+
+### The speed settings
+
+A `PUT /v1/engine/{id}` may carry these settings for speed beside the engine's other flags. The platform sends none of them yet. The agent checks them like the rest of the arguments: each at most once, and any other value is 422 `argument_not_allowed` with the flag's name and never the value.
+
+| Kind of the image | Flag | Value |
+|---|---|---|
+| `vllm` | `--max-num-batched-tokens` | A whole number, 2048 to 65536: the most tokens the engine works on in one step, so its room for reading prompts |
+| `vllm` | `--kv-offloading-size` | A whole number of GiB, 1 to 1024: a cache of conversations in the machine's RAM |
+| `vllm` | `--speculative-config` | Exactly `{"method":"mtp","num_speculative_tokens":N}`, `N` from 1 to 4, with no space and no other member: drafting with the draft head inside the model. A `model` member would make the engine load a second repository that nobody checked |
+| `llamacpp` | `-t` | A whole number, 1 to 256: the CPU threads |
+
+vLLM keeps the cache of `--kv-offloading-size N` in a file under `/dev/shm` and does not start when it does not fit, so that engine's container gets `N` GiB of shared memory on top of the 2 GiB every engine gets. Shared memory is RAM: `N` plus 16 GiB, left for the engine, Docker and the system (our judgment, not measured), must not be more than the machine's [`memoryBytes`](#the-download-routes), or the answer is 422 `argument_not_allowed` with the flag `--kv-offloading-size`. It is the same answer when the memory is not known. The check reads the machine's whole memory, not what is free at that moment.
+
+`flags` in `GET /v1/status` lists, for each of the kinds `vllm`, `basalt` and `llamacpp`, the name of every flag the agent accepts, sorted, made from the tables it checks a request against. A caller sends an optional setting only when its name is there. An agent built before `flags` answers none, and accepts none of the settings above.
 
 ### The engine's port
 

@@ -47,6 +47,10 @@ var (
 	keyRe  = regexp.MustCompile(`^[\x21-\x7E]{16,256}$`)
 	intRe  = regexp.MustCompile(`^[1-9][0-9]{0,6}$`)
 	fracRe = regexp.MustCompile(`^0\.([0-9]{1,2})$`)
+
+	// draftRe is the one drafting value, with the draft head inside the model. A "model" in it would make the engine load a second repository nobody
+	// checked, so it is one fixed text with one digit and is never read as JSON.
+	draftRe = regexp.MustCompile(`^\{"method":"mtp","num_speculative_tokens":[1-4]\}$`)
 )
 
 func validID(id string) bool { return idRe.MatchString(id) }
@@ -98,6 +102,26 @@ var flags = map[string]rule{
 	"--enable-per-request-metrics":   {},
 	"--enable-auto-tool-choice":      {},
 	"--language-model-only":          {}, // a model that also reads images is served as a text chat: no image tower is built
+
+	// The speed settings. Each name and value form is the same in vLLM 0.30.0 and 0.35.0 (vllm/engine/arg_utils.py).
+	"--max-num-batched-tokens": {between(2048, 65536)},
+	"--kv-offloading-size":     {between(1, 1024)}, // GiB of the conversation cache in RAM: see offloadGiB
+	"--speculative-config":     {matches(draftRe)},
+}
+
+// offloadSpareGiB is the RAM that must stay free beside the cache of --kv-offloading-size, for the engine, Docker and the system: our judgment, not
+// measured.
+const offloadSpareGiB = 16
+
+// offloadGiB is the size of --kv-offloading-size in arguments validate has accepted, 0 without it. The cache is a file in /dev/shm, so the number sizes
+// that and must fit the machine's RAM. Only the vllm table holds the flag, and no value or repository starts with a dash.
+func offloadGiB(args []string) int {
+	i := slices.Index(args, "--kv-offloading-size")
+	if i < 0 {
+		return 0
+	}
+	n, _ := strconv.Atoi(args[i+1])
+	return n
 }
 
 var required = []string{"--revision", "--served-model-name", "--host", "--port"}
@@ -188,7 +212,7 @@ const (
 
 // Spec is what the agent asks Docker to create. The Docker settings of PLAN 3.6 (all GPUs, shm 2 GiB, the cache volume,
 // the engine port published on one host address only (config.bind), stop timeout 660, no restart, no-new-privileges) belong to the
-// Docker client, never to the request.
+// Docker client, never to the request; the one thing a request moves is how far shm grows (ShmExtraGiB).
 type Spec struct {
 	ID    string // the label carmona.engine
 	Name  string // carmona-engine-<id>
@@ -198,7 +222,7 @@ type Spec struct {
 	Env   map[string]string
 	Repo  string // the label carmona.repo: the repository the engine serves
 
-	ShmExtraGiB int
+	ShmExtraGiB int // shm over the 2 GiB of every engine: offloadGiB of the arguments
 }
 
 // Container is the one container that carries the label carmona.engine.
@@ -553,14 +577,15 @@ func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := struct {
-		Version       string        `json:"version"`
-		Images        []string      `json:"images"`
-		Engine        *engineRef    `json:"engine"`
-		Download      bool          `json:"download"`
-		DiskFreeBytes *uint64       `json:"diskFreeBytes"`
-		Machine       machineInfo   `json:"machine"`
-		Cached        []cachedModel `json:"cached"`
-	}{Version: "3", Images: a.images, Download: true, Machine: a.machine, Cached: a.cached(e, loading)} // the disk is walked outside a.mu
+		Version       string              `json:"version"`
+		Images        []string            `json:"images"`
+		Engine        *engineRef          `json:"engine"`
+		Download      bool                `json:"download"`
+		DiskFreeBytes *uint64             `json:"diskFreeBytes"`
+		Machine       machineInfo         `json:"machine"`
+		Flags         map[string][]string `json:"flags"`
+		Cached        []cachedModel       `json:"cached"`
+	}{Version: "3", Images: a.images, Download: true, Machine: a.machine, Flags: acceptedFlags(), Cached: a.cached(e, loading)} // the disk is walked outside a.mu
 	if e != nil {
 		out.Engine = &engineRef{e.id, e.phase}
 	}
@@ -807,6 +832,12 @@ func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {
 		reply(w, f.status, *f)
 		return
 	}
+	// shm is memory: a cache the machine cannot hold ends with the kernel stopping processes.
+	if n := offloadGiB(req.Args); n > 0 && (a.machine.MemoryBytes == nil || uint64(n+offloadSpareGiB)<<30 > *a.machine.MemoryBytes) {
+		f := notAllowed("--kv-offloading-size")
+		reply(w, f.status, *f)
+		return
+	}
 	body := req.hash()
 	// The check "no other engine" and the reservation of the slot are one step under one lock (PLAN 3.6).
 	a.mu.Lock()
@@ -928,7 +959,7 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	name := containerName(r.id)
 	a.touchUsed(req.Args[0]) // the model is in use from here: the deletion for room puts it last
 	// An engine whose model is complete in the cache starts offline (the container's environment only; the request and its hash stay).
-	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req), Repo: req.Args[0]}); err != nil {
+	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req), Repo: req.Args[0], ShmExtraGiB: offloadGiB(req.Args)}); err != nil {
 		fail("engine_start_failed", "create", err)
 		return
 	}
