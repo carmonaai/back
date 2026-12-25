@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a failed start on several cards gives the worker's cause
+
+On two or more cards the error of the worker that failed is followed by errors of the engine's core that only say a worker failed, and the [event `engine_log`](services/deployment.md#events) could show one of those. Such a line now gives way to any other exception line of the log. The lines were read in the source of vLLM 0.30.0 and 0.35.0, not in the log of a start that failed on two cards.
+
 ## 2026-12-25, a power-limited machine is listed a little later
 
 In the [order of the market's offers](services/catalog.md#machines), a machine whose cards Lium says run under a power limit now counts as if its price were 5 % higher, since such a card is slower. Among nearly equal prices the machine without the limit comes first. No offer is left out, no price shown changes and the answer of the offers has no new field.
