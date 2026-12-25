@@ -205,7 +205,7 @@ to, and it is null for a deployment of the operator's calls, which that job neve
 makes that a rule of the table, since the new states need a `wanted`. Next to it the row keeps `reason` (why it is not live, a fixed word of the
 service), `run` (1 for the first launch, one more at every resume, 0 for an operator's deployment), `step` and `attempts` (where the job is inside the
 state), `next_run_at` and `lease_until` (when the row is looked at next, and who holds it until when), `spec` (what the customer asked for, as JSON),
-`kv_tokens` (the engine's KV cache, read before it goes live), and `idempotency_key` and `request_hash` (so that a launch sent twice gives back one row).
+`kv_tokens` (the engine's KV cache, read before it goes live; 0 when the engine states none, as llama.cpp), and `idempotency_key` and `request_hash` (so that a launch sent twice gives back one row).
 Four more named checks and a key hold the rest: `deployment_managed_has_spec` (a launched row always has its spec),
 `deployment_wanted_known`, `deployment_wanted_matches_state` (a row that has landed in `stopped`, `failed` or `ended` is in the state it wanted),
 `deployment_pipeline_due` (a launched row that has not landed always has a next look, so a step that forgot to set one fails at once and does not freeze the
