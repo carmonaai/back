@@ -203,7 +203,9 @@ lists them and their firing state and never copies them.
   the records left out by reason and the records lost in the last hour (`buffer_full` and `post_failed` only, because `cap` is the designed limit).
 
 **Carmona — service RED** (`carmona-red`) has one repeated row per service: rate by route, error share, duration max and mean,
-and a gateway row by `routeId`. **Carmona — revenue integrity** (`carmona-revenue`) has the 402s served, the usage events
+and a gateway row by `routeId`. The error share of both boards leaves the 503 `model_switching` of a
+[change of model](../services/deployment.md#the-change-of-model) out of inference-service's share, as [`ErrorShareHigh`](alerts.md#errorsharehigh)
+does. The gateway relays those answers and cannot tell them apart, so its share counts them. **Carmona — revenue integrity** (`carmona-revenue`) has the 402s served, the usage events
 received against the `/v1` requests served, the usage events rejected in the last hour, and a collapsed row with the
 reconciliation mismatches, the seal and debit lag and the organizations with `no_credit` set.
 

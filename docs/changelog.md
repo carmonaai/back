@@ -4,6 +4,14 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a deployment changes its model in place
+
+A serving deployment [changes its model](services/deployment.md#the-change-of-model) on the machine it has, with the same model id and keys ([ADR 0015](decisions/0015-a-deployment-changes-its-model-in-place.md)). A [check](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) says first whether the new model fits, and [`POST` and `DELETE .../swap`](api/reference-usage.md#post-organizationsorgdeploymentsnameswap) start the change and cancel it. The old model answers while the new one is fetched, then finishes its open batches. During the switch the deployment is `switching_model` and new requests get 503 `model_switching`; every accepted answer is finished first. A new model that cannot serve brings the old one back. Nothing is billed from the stop of the old engine to the end of the change, and the settings asked by hand go to the new model where it allows them. A stop or a failure during a change also removes its download from a machine of your own. By chat the tools are `deployment_swap` and `deployment_swap_cancel` ([MCP](services/mcp.md)).
+
+## 2026-12-25, the chat server says what to do next
+
+By chat, `confirm_stale`, `scope_too_small` and `result_too_large` now say what to do next, `action_preview` offers only the tools of the token's scope, the instructions name micro-BRL, micro-USD and reais and say that no tool rents, a text that was cut ends in …, the two models of a change are marked as data, and `offers_list` keeps the cheapest by US dollars ([MCP](services/mcp.md)).
+
 ## 2026-12-25, the fit counts more for vLLM on one card
 
 On one card the [fit rule](services/catalog.md#does-a-model-fit) now counts 1.40 GiB plus 5 % of the weights for the engine's own part, since a large model was called fitting and then did not start. For a model whose weights fill most of the card, the automatic context there can be about half of what it was and the automatic slots can fall too, contexts well below the old limit are refused, and a model that barely fit may now be refused. Several cards and GGUF files are counted as before. What the figure rests on is in [known ceilings](reference/gaps-ceilings.md).

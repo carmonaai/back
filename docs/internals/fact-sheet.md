@@ -36,7 +36,7 @@ One Git repository per module, so `back` holds 18 git submodules under `api/` (`
 A **library** holds a module's `XController` Feign interface and its `In`/`Out` records — the contract that
 the service implements and other services call. A **service** is a Spring Boot application with its own
 Postgres schema (`gateway-service`, `inference-service` and `mcp-service` have none). `gateway-service`, `inference-service`,
-`batch-service` and `mcp-service` have no library. No Java code calls `mcp-service` or needs a type of
+`batch-service` and `mcp-service` have no library. No Java code has a client of `mcp-service` (`gateway-service` proxies `/mcp` to it) or needs a type of
 `gateway-service`, and Java callers pass the OpenAI requests to `inference-service` and `batch-service` on as they are.
 deployment-service alone calls one internal route of each of those two, with its own client and records: one route
 with one caller was not worth a library.

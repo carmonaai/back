@@ -9,6 +9,8 @@ date: 2026-11-13
 
 A user who rents a GPU must be able to load and test any model without a restart of the platform, so a deploy tool has to register what it has just started. The list of models therefore needs a home that can change at run time.
 
+> **Amended by [ADR 0015](0015-a-deployment-changes-its-model-in-place.md).** A fifth call, `PUT /models/{id}/switching`, marks an entry whose model is being changed, and the next registration of its model id writes it again.
+
 ## Considered options
 
 - **A service of its own, `model-service`, with the list in Postgres.** Four internal calls guarded by the shared secret register, read and retire an entry. inference-service follows the list on a timer.

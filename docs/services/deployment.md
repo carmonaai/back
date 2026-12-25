@@ -153,7 +153,7 @@ does not start without a valid one), and no gateway route reaches them. The read
 
 A call with no `id-account` is a bare 401; a caller that is not a member, or an organization nobody knows, gets organization-service's own 404, so
 a stranger never learns what the organization has. Any member reads, whatever the role and whatever the organization's state. The eight actions, the change of model and its cancel among them, take an owner or an admin,
-which `Role.managesDeployments()` says (else 403 `manager_required`), and a launch, a resume or a change of model needs an active organization (the cancel of a change does not). Errors carry a fixed text and a
+which `Role.managesDeployments()` says (else 403 `manager_required`), and a launch, a resume, an extend or a change of model needs an active organization (the cancel of a change does not). Errors carry a fixed text and a
 `code`: no handler reads a message from an exception, so nothing from the database, the JSON mapper, a provider or the registry's address can reach a
 response. A field the records do not have is a 400, not read with a default.
 
@@ -239,6 +239,7 @@ pass or the pipeline asks again. A launch reads Hugging Face and calls no machin
 - [DeploymentService.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentService.java): connect, stop, end, the launch and the verbs.
 - [DeploymentPipeline.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentPipeline.java): the steps, the watch and the audit.
 - [ModelSwap.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/ModelSwap.java): the phases of a change of model.
+- [LaunchSteps.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/LaunchSteps.java): the download, the start, the wait and the four checks that a launch and a change of model share.
 - [machine-agent](https://github.com/carmonaai/back/tree/main/machine-agent): the agent on the machine, and [OwnMachineProvider.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/OwnMachineProvider.java), the backend's side of it.
 - [DeploymentSweeper.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/DeploymentSweeper.java) — ending the deployments of a closed organization.
 - [RentalSweeper.java](https://github.com/carmonaai/back/blob/main/api/deployment-service/src/main/java/ai/carmona/deployment/RentalSweeper.java): the sweep of the provider account.

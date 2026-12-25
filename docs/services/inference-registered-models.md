@@ -63,7 +63,8 @@ that left the list. An entry that breaks a rule is skipped alone, with its id an
 customer's model for a typo. **A model that changed is retired and then appeared again**, a changed replica list included, in one
 swap: there is no rule that the replicas of a registered model cannot change. The cost is a transient: leases are keyed by a replica's
 place in the list, so after the list changes the leases of the old model's running requests count against the engine now at that
-place until they end, an over-count for as long as the longest of them and never a lost lease.
+place until they end, an over-count for as long as the longest of them and never a lost lease. A change of the [switching mark](model.md#retire-and-register-again)
+alone closes nothing and rebuilds nothing: the entry and the mark are taken, and the running model stays.
 
 ## Who sees what
 

@@ -78,7 +78,7 @@ wire, so that a caller and the service implementing it compile against one defin
 </div>
 <figcaption>Every line runs from a contract to a service that compiles against it, and none runs back. The
 packet on each library's own line marks the service that implements it; the travelling dashes on the rest show
-the same direction, from the contract to its consumers. The two grey nodes have no incoming line at all, and
+the same direction, from the contract to its consumers. The three grey nodes have no incoming line at all, and
 the one short edge on the left is the only place where a library uses another library.</figcaption>
 </figure>
 
@@ -191,7 +191,7 @@ The wire details that Feign makes awkward are decided once, here, rather than in
 - **batch-service** uses the JDK's `java.net.http.HttpClient`, not Feign: `BatchWorker` posts the line's body
   to `carmona.batch.inference-url` + `/v1/chat/completions` with the `batch-line` header the gateway would
   otherwise strip. A shared interface would only get in the way of passing a body through untouched.
-- **mcp-service** calls the gateway over plain HTTP and passes the JSON on, and no Java code calls it.
+- **mcp-service** calls the gateway over plain HTTP and passes the JSON on, and no Java code has a client of it: the gateway proxies `/mcp` to it.
 - **gateway-service** is in the same position from the other side. It calls auth-service's internal
   `GET /api-keys/{hash}` over plain HTTP, with its own `WebClient`, because a gateway filter
   has nothing to gain from a typed client.

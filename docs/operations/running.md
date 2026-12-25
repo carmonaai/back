@@ -83,8 +83,10 @@ summary carries the key `reasoningTokens`, a number or null.
 The stack starts `model` (model-service) and inference-service reads its list every 5 s, so a model that an operator or a deploy tool
 registers is served within a few seconds, with no restart. The calls are internal: they carry the shared secret, so they run from
 the `tools` container, which has it, and the port of `model` is not published. (How the list is read and refreshed is on
-[Models registered while the service runs](../services/inference-registered-models.md).) There is no change in place: retire a model and
-register it again, with the new address in the body, to move it.
+[Models registered while the service runs](../services/inference-registered-models.md).) To move a model that was registered by hand,
+retire it and register it again, with the new address in the body; only a deployment
+[changes its model in place](../services/deployment.md#the-change-of-model). model-service and deployment-service are upgraded together (an older
+deployment-service cannot read an entry that carries `switching`), and model-service is not rolled back while a change of model runs.
 
 ```bash
 cd docker
