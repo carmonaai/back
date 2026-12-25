@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,6 +47,10 @@ var (
 	keyRe  = regexp.MustCompile(`^[\x21-\x7E]{16,256}$`)
 	intRe  = regexp.MustCompile(`^[1-9][0-9]{0,6}$`)
 	fracRe = regexp.MustCompile(`^0\.([0-9]{1,2})$`)
+
+	// draftRe is the one drafting value, with the draft head inside the model. A "model" in it would make the engine load a second repository nobody
+	// checked, so it is one fixed text with one digit and is never read as JSON.
+	draftRe = regexp.MustCompile(`^\{"method":"mtp","num_speculative_tokens":[1-4]\}$`)
 )
 
 func validID(id string) bool { return idRe.MatchString(id) }
@@ -97,6 +102,26 @@ var flags = map[string]rule{
 	"--enable-per-request-metrics":   {},
 	"--enable-auto-tool-choice":      {},
 	"--language-model-only":          {}, // a model that also reads images is served as a text chat: no image tower is built
+
+	// The speed settings. Each name and value form is the same in vLLM 0.30.0 and 0.35.0 (vllm/engine/arg_utils.py).
+	"--max-num-batched-tokens": {between(2048, 65536)},
+	"--kv-offloading-size":     {between(1, 1024)}, // GiB of the conversation cache in RAM: see offloadGiB
+	"--speculative-config":     {matches(draftRe)},
+}
+
+// offloadSpareGiB is the RAM that must stay free beside the cache of --kv-offloading-size, for the engine, Docker and the system: our judgment, not
+// measured.
+const offloadSpareGiB = 16
+
+// offloadGiB is the size of --kv-offloading-size in arguments validate has accepted, 0 without it. The cache is a file in /dev/shm, so the number sizes
+// that and must fit the machine's RAM. Only the vllm table holds the flag, and no value or repository starts with a dash.
+func offloadGiB(args []string) int {
+	i := slices.Index(args, "--kv-offloading-size")
+	if i < 0 {
+		return 0
+	}
+	n, _ := strconv.Atoi(args[i+1])
+	return n
 }
 
 var required = []string{"--revision", "--served-model-name", "--host", "--port"}
@@ -187,7 +212,7 @@ const (
 
 // Spec is what the agent asks Docker to create. The Docker settings of PLAN 3.6 (all GPUs, shm 2 GiB, the cache volume,
 // the engine port published on one host address only (config.bind), stop timeout 660, no restart, no-new-privileges) belong to the
-// Docker client, never to the request.
+// Docker client, never to the request; the one thing a request moves is how far shm grows (ShmExtraGiB).
 type Spec struct {
 	ID    string // the label carmona.engine
 	Name  string // carmona-engine-<id>
@@ -195,6 +220,9 @@ type Spec struct {
 	Image string
 	Args  []string
 	Env   map[string]string
+	Repo  string // the label carmona.repo: the repository the engine serves
+
+	ShmExtraGiB int // shm over the 2 GiB of every engine: offloadGiB of the arguments
 }
 
 // Container is the one container that carries the label carmona.engine.
@@ -203,12 +231,15 @@ type Container struct {
 	Body     string // the label carmona.body
 	State    string // Docker's State.Status: created, running, paused, restarting, removing, exited, dead
 	ExitCode int
+	Repo     string // the label carmona.repo; "" for a container of an older agent
 }
 
 // Docker is the part of the container runtime the agent uses; docker.go implements it over the unix socket. Any error
 // is a 503 docker_unavailable on a request and a FAILED engine in the background. Calls made for a request (Find, Logs)
 // must have a timeout of their own: the agent's lock is held around Find.
 type Docker interface {
+	// HasImage says whether the image is on the machine.
+	HasImage(ctx context.Context, image string) (bool, error)
 	// EnsureImage inspects the image and pulls it when it is missing; a pull that fails, also inside a 200 stream, is an error.
 	// report gets the figures after every message of a pull's stream that is not a repeat.
 	EnsureImage(ctx context.Context, image string, report func(pullFigures)) error
@@ -231,8 +262,10 @@ type Docker interface {
 	ExecRunning(ctx context.Context, id string) (bool, error)
 }
 
-// gpuCmd is the one command the agent runs in an engine's container. Nothing of a request is in it.
-var gpuCmd = []string{"nvidia-smi", "--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw", "--format=csv,noheader,nounits"}
+// gpuCmd is the one command the agent runs in an engine's container. Nothing of a request is in it. nvidia-smi refuses the whole command for a name
+// it does not know, so a name comes in only after a check against its --help-query-gpu.
+var gpuCmd = []string{"nvidia-smi", "--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw," +
+	"driver_version,power.limit,power.max_limit,pcie.link.gen.max,pcie.link.width.current", "--format=csv,noheader,nounits"}
 
 func containerName(id string) string { return "carmona-engine-" + id }
 
@@ -240,6 +273,7 @@ func containerName(id string) string { return "carmona-engine-" + id }
 // Everything else is the container (found by its label), so a restart of the agent loses only a running pull.
 type record struct {
 	id, body string
+	repo     string   // the repository the engine serves, "" when its container has no label
 	phase    string   // PULLING, STARTING or FAILED
 	err      string   // the FAILED code
 	why      []string // FAILED: what the failed call said, as lines, without the secrets; the log of the answer
@@ -248,17 +282,17 @@ type record struct {
 	done     chan struct{} // closed when the goroutine of run has returned
 }
 
-// Agent holds the one slot. ponytail: one mutex, also around the Docker lookup; a hung daemon blocks the handlers until
+// Agent holds one engine and one download. ponytail: one mutex, also around the Docker lookup; a hung daemon blocks the handlers until
 // the client's timeout, which is fine for a machine that runs one engine.
 type Agent struct {
 	key     string
 	images  []string // the bare references, what /v1/status answers
-	entries []string // AGENT_ALLOWED_IMAGES as set: "kind=ref" or a bare ref (vllm)
+	entries []string // AGENT_ALLOWED_IMAGES and then AGENT_MORE_IMAGES, as set: "kind=ref" or a bare ref (vllm)
 	docker  Docker
 	log     *log.Logger
 	mu      sync.Mutex
 	rec     *record
-	dl      *dlRecord // the download, active or finished; its slot is the engine's (under mu)
+	dl      *dlRecord // the download, active or finished; it may run beside a running engine (under mu)
 	pull    *pull     // the image pull under way, one at a time (under mu)
 	ident   *identity // TLS mode only (tls.go): the certificate made at start and what GET /v1/identity answers
 
@@ -273,6 +307,8 @@ type Agent struct {
 	gpu        sync.Mutex    // held by the one GPU read at a time, for its whole exec
 	gpuPending string        // the exec of a read that did not end cleanly; under gpu
 	gpuTimeout time.Duration // the three calls of a read, together
+
+	machine machineInfo // read once, at the start
 }
 
 // newAgent takes the allow list as set: "kind=ref" entries and bare refs (vllm). images keeps the bare references, never nil.
@@ -283,38 +319,46 @@ func newAgent(key string, entries []string, d Docker, l *log.Logger) *Agent {
 		images = append(images, ref)
 	}
 	return &Agent{key: key, images: images, entries: slices.Clone(entries), docker: d, log: l, gpuTimeout: 5 * time.Second,
-		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second, free: freeBytes, mem: memAvailable}
+		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second, free: freeBytes, mem: memAvailable,
+		machine: readMachine(memTotal)}
 }
 
-// engine is what is on the machine, or nil. The caller holds a.mu.
+// engine is what is on the machine as an engine, or nil.
 type engine struct {
 	id, body, phase, errCode string
+	repo                     string // the repository it serves, "" when nothing says
 	exit                     *int
 	container                bool
-	download                 bool     // a download holds the slot: no container, no log
+	download                 bool     // there is no engine, and the download shows as one: no container, no log
 	log                      []string // a record's why
 }
 
+// engine answers the record, else the container, else the download that has not ended (a caller that reads only the status
+// then sees a busy machine). The caller holds a.mu.
 func (a *Agent) engine(ctx context.Context) (*engine, error) {
 	if r := a.rec; r != nil {
-		e := &engine{id: r.id, body: r.body, phase: r.phase, errCode: r.err, log: r.why}
+		e := &engine{id: r.id, body: r.body, repo: r.repo, phase: r.phase, errCode: r.err, log: r.why}
 		if r.stopping {
 			e.phase = phaseStopping
 		}
 		return e, nil
 	}
-	if d := a.dl; d != nil && !terminal(d.phase) { // a finished download is not an engine
-		e := &engine{id: d.id, phase: phasePulling, download: true}
+	c, err := a.docker.Find(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		d := a.dl
+		if d == nil || terminal(d.phase) { // a finished download is not an engine
+			return nil, nil
+		}
+		e := &engine{id: d.id, repo: d.repo, phase: phasePulling, download: true}
 		if d.cancelling {
 			e.phase = phaseStopping
 		}
 		return e, nil
 	}
-	c, err := a.docker.Find(ctx)
-	if c == nil || err != nil {
-		return nil, err
-	}
-	e := &engine{id: c.ID, body: c.Body, container: true}
+	e := &engine{id: c.ID, body: c.Body, repo: c.Repo, container: true}
 	switch c.State {
 	case "running", "paused", "restarting":
 		e.phase = phaseRunning
@@ -332,6 +376,7 @@ func (a *Agent) engine(ctx context.Context) (*engine, error) {
 
 // pull is the image pull under way. fig and the times are under a.mu.
 type pull struct {
+	image                   string
 	over                    chan struct{} // closed when the pull has ended
 	fig                     pullFigures
 	start, last, downloaded time.Time // of the start, of the last change, and of the end of the last layer's download
@@ -361,7 +406,7 @@ func (a *Agent) pullImage(ctx context.Context, image string) error {
 		a.mu.Lock()
 	}
 	now := time.Now()
-	p := &pull{over: make(chan struct{}), start: now, last: now}
+	p := &pull{image: image, over: make(chan struct{}), start: now, last: now}
 	a.pull = p
 	a.mu.Unlock()
 	go sample(p.over, p.done.Load, &p.bps, a.speedTick)
@@ -379,6 +424,9 @@ func (a *Agent) pullImage(ctx context.Context, image string) error {
 	a.mu.Lock()
 	a.pull = nil
 	fig, down := p.fig, p.downloaded
+	if d := a.dl; d != nil && d.image == image && fig.layers > 0 { // a download that waits for this image keeps the figures
+		d.fig = fig
+	}
 	a.mu.Unlock()
 	close(p.over)
 	if err == nil && fig.layers > 0 { // no layer: the image was there
@@ -500,22 +548,49 @@ func causes(text string) []string {
 	return lines
 }
 
+// machineInfo is what GET /v1/status says the machine is; what cannot be read is null.
+type machineInfo struct {
+	Cores       int     `json:"cores"`
+	MemoryBytes *uint64 `json:"memoryBytes"`
+}
+
+// readMachine takes the cores from the Go runtime, which counts the CPU affinity and the container's CPU quota (rounded up, and never below 2 on a
+// machine that has 2).
+func readMachine(mem func() (uint64, error)) machineInfo {
+	m := machineInfo{Cores: runtime.GOMAXPROCS(0)}
+	if n, err := mem(); err == nil {
+		m.MemoryBytes = &n
+	}
+	return m
+}
+
 func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	e, err := a.engine(r.Context())
+	loading := "" // the model folder of a download that has not ended
+	if d := a.dl; d != nil && !terminal(d.phase) {
+		loading = modelDir(d.repo)
+	}
 	a.mu.Unlock()
 	if err != nil {
 		a.unavailable(w, "GET /v1/status", err)
 		return
 	}
 	out := struct {
-		Version  string     `json:"version"`
-		Images   []string   `json:"images"`
-		Engine   *engineRef `json:"engine"`
-		Download bool       `json:"download"`
-	}{"2", a.images, nil, true}
+		Version       string              `json:"version"`
+		Images        []string            `json:"images"`
+		Engine        *engineRef          `json:"engine"`
+		Download      bool                `json:"download"`
+		DiskFreeBytes *uint64             `json:"diskFreeBytes"`
+		Machine       machineInfo         `json:"machine"`
+		Flags         map[string][]string `json:"flags"`
+		Cached        []cachedModel       `json:"cached"`
+	}{Version: "3", Images: a.images, Download: true, Machine: a.machine, Flags: acceptedFlags(), Cached: a.cached(e, loading)} // the disk is walked outside a.mu
 	if e != nil {
 		out.Engine = &engineRef{e.id, e.phase}
+	}
+	if free, err := a.free(a.cacheDir); err == nil {
+		out.DiskFreeBytes = &free
 	}
 	reply(w, 200, out)
 }
@@ -565,14 +640,15 @@ func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 // ---- the GPU read ----
 
 var (
-	gpuIntRe   = regexp.MustCompile(`^[0-9]{1,9}$`)
-	gpuDecRe   = regexp.MustCompile(`^[0-9]{1,9}(\.[0-9]{1,3})?$`)
-	gpuPowerRe = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,3})?$`)
+	gpuIntRe    = regexp.MustCompile(`^[0-9]{1,9}$`)
+	gpuDecRe    = regexp.MustCompile(`^[0-9]{1,9}(\.[0-9]{1,3})?$`)
+	gpuPowerRe  = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,3})?$`)
+	gpuDriverRe = regexp.MustCompile(`^[0-9.]{1,20}$`)
 )
 
 const maxGPUs = 16
 
-// gpuCard is one card as the customer's backend reads it: a value the card does not report is null.
+// gpuCard is one card as the agent answers it (the backend reads the first six): a value the card does not report is null.
 type gpuCard struct {
 	Index              int      `json:"index"`
 	MemoryUsedMib      *int     `json:"memoryUsedMib"`
@@ -580,6 +656,13 @@ type gpuCard struct {
 	UtilizationPercent *int     `json:"utilizationPercent"`
 	TemperatureC       *int     `json:"temperatureC"`
 	PowerWatts         *float64 `json:"powerWatts"`
+
+	// The five below never cost the reading: a text that is not a value is null and the card is still answered.
+	Driver          *string  `json:"driver"`
+	PowerLimitWatts *float64 `json:"powerLimitWatts"`
+	PowerMaxWatts   *float64 `json:"powerMaxWatts"`
+	PcieGen         *int     `json:"pcieGen"`   // the highest this card reaches in this machine
+	PcieWidth       *int     `json:"pcieWidth"` // the lanes in use now
 }
 
 func unreported(s string) bool { return s == "" || s == "[N/A]" || s == "[Not Supported]" }
@@ -612,8 +695,23 @@ func optPower(s string) (v *float64, ok bool) {
 	return &w, gpuPowerRe.MatchString(s) && err == nil
 }
 
-// parseGPUs reads the lines of nvidia-smi (index, memory.used, memory.total, utilization.gpu, temperature.gpu, power.draw): one line per card, at most
-// 16, each of six fields, the index from 0 to 255 and rising. False is no reading.
+func optDriver(s string) *string {
+	if !gpuDriverRe.MatchString(s) {
+		return nil
+	}
+	return &s
+}
+
+// orNull drops the value of a text that optInt or optPower did not accept.
+func orNull[T any](v *T, ok bool) *T {
+	if !ok {
+		return nil
+	}
+	return v
+}
+
+// parseGPUs reads the lines of nvidia-smi, the fields in the order of gpuCmd: one line per card, at most 16, each of eleven fields, the index from 0 to
+// 255 and rising. False is no reading. The first six fields are strict, the five after them are not.
 func parseGPUs(lines []string) ([]gpuCard, bool) {
 	if len(lines) == 0 || len(lines) > maxGPUs {
 		return nil, false
@@ -621,7 +719,7 @@ func parseGPUs(lines []string) ([]gpuCard, bool) {
 	cards := make([]gpuCard, 0, len(lines))
 	for _, line := range lines {
 		f := strings.Split(line, ",")
-		if len(f) != 6 {
+		if len(f) != 11 {
 			return nil, false
 		}
 		for i := range f {
@@ -641,6 +739,11 @@ func parseGPUs(lines []string) ([]gpuCard, bool) {
 		if slices.Contains(oks[:], false) {
 			return nil, false
 		}
+		c.Driver = optDriver(f[6])
+		c.PowerLimitWatts = orNull(optPower(f[7]))
+		c.PowerMaxWatts = orNull(optPower(f[8]))
+		c.PcieGen = orNull(optInt(f[9]))
+		c.PcieWidth = orNull(optInt(f[10]))
 		cards = append(cards, c)
 	}
 	return cards, true
@@ -729,6 +832,12 @@ func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {
 		reply(w, f.status, *f)
 		return
 	}
+	// shm is memory: a cache the machine cannot hold ends with the kernel stopping processes.
+	if n := offloadGiB(req.Args); n > 0 && (a.machine.MemoryBytes == nil || uint64(n+offloadSpareGiB)<<30 > *a.machine.MemoryBytes) {
+		f := notAllowed("--kv-offloading-size")
+		reply(w, f.status, *f)
+		return
+	}
 	body := req.hash()
 	// The check "no other engine" and the reservation of the slot are one step under one lock (PLAN 3.6).
 	a.mu.Lock()
@@ -752,7 +861,7 @@ func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	a.dl = nil // a finished download is not wanted any more: e is nil, so it is not active
 	ctx, cancel := context.WithCancel(context.Background())
-	rec := &record{id: id, body: body, phase: phasePulling, cancel: cancel, done: make(chan struct{})}
+	rec := &record{id: id, body: body, repo: req.Args[0], phase: phasePulling, cancel: cancel, done: make(chan struct{})}
 	a.rec = rec
 	go a.run(ctx, rec, req)
 	reply(w, 202, engineRef{id, phasePulling})
@@ -804,7 +913,7 @@ func (a *Agent) del(w http.ResponseWriter, r *http.Request, id string) {
 	if a.rec == nil { // a container with no record: a record makes the slot busy while it is stopped
 		done := make(chan struct{})
 		close(done)
-		a.rec = &record{id: id, body: e.body, cancel: func() {}, done: done}
+		a.rec = &record{id: id, body: e.body, repo: e.repo, cancel: func() {}, done: done}
 	}
 	if rec := a.rec; !rec.stopping {
 		rec.stopping = true
@@ -850,7 +959,7 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	name := containerName(r.id)
 	a.touchUsed(req.Args[0]) // the model is in use from here: the deletion for room puts it last
 	// An engine whose model is complete in the cache starts offline (the container's environment only; the request and its hash stay).
-	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req)}); err != nil {
+	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req), Repo: req.Args[0], ShmExtraGiB: offloadGiB(req.Args)}); err != nil {
 		fail("engine_start_failed", "create", err)
 		return
 	}
@@ -868,8 +977,8 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	a.mu.Unlock()
 }
 
-// bootPull is the pull at start (AGENT_PULL_AT_START, a rented machine): the one allowed image, while the model downloads. A failure is one line of
-// the log and no more: the start of an engine pulls by itself.
+// bootPull is the pull at start (AGENT_PULL_AT_START, a rented machine): the one image of AGENT_ALLOWED_IMAGES, while the model downloads. A
+// failure is one line of the log and no more: the start of an engine pulls by itself.
 func (a *Agent) bootPull(ctx context.Context) {
 	if err := a.pullImage(ctx, a.images[0]); err != nil && ctx.Err() == nil {
 		a.log.Printf("pull at start: %s", a.redact(err))

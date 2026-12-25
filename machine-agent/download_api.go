@@ -1,8 +1,10 @@
 package main
 
-// The download routes of the agent: PUT, GET and DELETE /v1/download/{id}. A download is its own resource and shares the one
-// slot with the engine. The Hugging Face token travels in the body of the PUT, lives in the closure of the transfer's goroutine
-// and nowhere else: not in the record, the engine's container, a log line, an answer or an error text.
+// The download routes of the agent: PUT, GET and DELETE /v1/download/{id}. A download is its own resource: one transfer at a
+// time, beside an engine only while its container runs, and no engine starts while one runs. The Hugging Face token travels
+// in the body of the PUT, lives in the closure of the transfer's goroutine and nowhere else: not in the record, the engine's
+// container, a log line, an answer or an error text. A body may also name an image of the allow list: the download is then
+// DONE only when that image is on the machine too.
 
 import (
 	"bytes"
@@ -40,6 +42,7 @@ type dlRequest struct {
 	Files       []string `json:"files"`
 	HFToken     string   `json:"hfToken"`
 	MemoryBytes int64    `json:"memoryBytes"`
+	Image       string   `json:"image,omitempty"` // of the allow list; the download is done only when it is on the machine too
 }
 
 // check answers nil or the refusal of the first member that is wrong: the member's name for a value, never the value.
@@ -71,14 +74,15 @@ func (q dlRequest) check() *refusal {
 	return nil
 }
 
-// hash is the identity of a download: the model, the revision and the set of files. The token and the memory are not in it,
-// so a retry with a new token is the same download.
+// hash is the identity of a download: the model, the revision, the set of files and the image. The token and the memory are not
+// in it, so a retry with a new token is the same download.
 func (q dlRequest) hash() string {
 	b, _ := json.Marshal(struct {
 		Repo     string   `json:"repo"`
 		Revision string   `json:"revision"`
 		Files    []string `json:"files"`
-	}{q.Repo, q.Revision, slices.Sorted(slices.Values(q.Files))})
+		Image    string   `json:"image,omitempty"`
+	}{q.Repo, q.Revision, slices.Sorted(slices.Values(q.Files)), q.Image})
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:])
 }
@@ -86,8 +90,10 @@ func (q dlRequest) hash() string {
 // dlRecord is the in-memory state of one download. It never holds the token. The fields up to cancelling are under a.mu.
 type dlRecord struct {
 	id, repo, body       string
-	phase, err           string // phase is the last word only once it is terminal; while the transfer runs the answer reads prog
-	needBytes, freeBytes int64  // filled when the error is disk_short or memory_short
+	phase, err           string      // phase is the last word only once it is terminal; while the transfer runs the answer reads prog
+	needBytes, freeBytes int64       // filled when the error is disk_short or memory_short
+	image                string      // the image the transfer has to pull; "" when none is named or it is on the machine
+	fig                  pullFigures // of the last pull of image that has ended
 	cancelling           bool
 	prog                 *progress
 	cancel               context.CancelFunc
@@ -97,13 +103,29 @@ type dlRecord struct {
 
 func terminal(phase string) bool { return phase == dlDone || phase == dlFailed || phase == dlCancelled }
 
+// ownPull is the pull under way of the image d waits for (its own or the one at start), or nil. The caller holds a.mu.
+func (a *Agent) ownPull(d *dlRecord) *pull {
+	if a.pull != nil && a.pull.image == d.image {
+		return a.pull
+	}
+	return nil
+}
+
 // shown is the phase an answer gives. The caller holds a.mu. A part file whose start is being re-hashed shows CHECKING
-// (reported), so the backend sees a check and not a stall.
+// (reported), so the backend sees a check and not a stall. With an image to pull, the files being done is not the end:
+// DOWNLOADING while a layer is still to download, else CHECKING (Docker unpacks, which the backend counts as movement).
 func (a *Agent) shown(d *dlRecord) string {
 	if terminal(d.phase) {
 		return d.phase
 	}
-	if p := d.prog.reported(); p != "" {
+	p := d.prog.reported()
+	if p == dlDone && d.image != "" {
+		if img := a.ownPull(d); img != nil && img.fig.left > 0 {
+			return dlDownloading
+		}
+		return dlChecking
+	}
+	if p != "" {
 		return p
 	}
 	return dlChecking
@@ -130,6 +152,10 @@ func (a *Agent) putDownload(w http.ResponseWriter, r *http.Request, id string) {
 		reply(w, f.status, *f)
 		return
 	}
+	if _, ok := kindOf(a.entries, q.Image); q.Image != "" && !ok {
+		reply(w, 422, refusal{code: "image_not_allowed"})
+		return
+	}
 	body := q.hash()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -139,24 +165,22 @@ func (a *Agent) putDownload(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	d := a.dl
+	same := d != nil && d.id == id
 	switch {
-	case e != nil && !e.download: // an engine, or the start of one
+	case same && d.body != body:
+		reply(w, 409, refusal{code: "download_conflict"})
+		return
+	case same && d.cancelling && !terminal(d.phase):
 		reply(w, 409, refusal{code: "machine_busy"})
 		return
-	case d != nil && d.id == id:
-		switch {
-		case d.body != body:
-			reply(w, 409, refusal{code: "download_conflict"})
-			return
-		case terminal(d.phase) && d.phase != dlDone: // FAILED or CANCELLED: the same PUT goes on from the part files
-		case d.cancelling && !terminal(d.phase):
-			reply(w, 409, refusal{code: "machine_busy"})
-			return
-		default:
-			reply(w, 200, engineRef{id, a.shown(d)})
-			return
-		}
-	case e != nil: // the download of another id
+	case same && (!terminal(d.phase) || d.phase == dlDone): // it runs or it is done, whatever the engine does
+		reply(w, 200, engineRef{id, a.shown(d)})
+		return
+	// From here on a transfer would start; FAILED or CANCELLED of the same id goes on from the part files.
+	case e != nil && !e.download && !(e.container && e.phase == phaseRunning): // beside an engine only when it runs
+		reply(w, 409, refusal{code: "machine_busy"})
+		return
+	case d != nil && !terminal(d.phase): // another id's: one transfer at a time
 		reply(w, 409, refusal{code: "machine_busy"})
 		return
 	}
@@ -173,8 +197,7 @@ func (a *Agent) putDownload(w http.ResponseWriter, r *http.Request, id string) {
 func (a *Agent) transfer(ctx context.Context, rec *dlRecord, q dlRequest) {
 	defer close(rec.done)
 	say := func(f string, v ...any) { a.log.Printf("download "+rec.id+": "+f, v...) }
-	job := dlJob{repo: q.Repo, rev: q.Revision, files: q.Files, token: q.HFToken, log: say, check: a.room(ctx, rec, q.MemoryBytes, say)}
-	err := a.hub.fetch(ctx, a.cacheDir, job, rec.prog)
+	err := a.bring(ctx, rec, q, say)
 	phase, code := dlDone, ""
 	var de *dlError
 	switch {
@@ -196,6 +219,49 @@ func (a *Agent) transfer(ctx context.Context, rec *dlRecord, q dlRequest) {
 	} else {
 		say("%s", phase)
 	}
+}
+
+// imageRoom is kept free, on top of the files, for an image that has to be pulled.
+// ponytail: one figure (vLLM is 30.7 GB); per kind once measured.
+const imageRoom = 40 << 30
+
+// bring fetches the files and then the image q names, when the machine does not have it. The room for both is asked before
+// the first byte.
+func (a *Agent) bring(ctx context.Context, rec *dlRecord, q dlRequest, say func(string, ...any)) error {
+	noImage := func(err error) error { // Docker's words go on a line of their own; the download's line holds the code only
+		if ctx.Err() == nil {
+			a.log.Printf("pull: %s", a.redact(err))
+		}
+		return &dlError{"image_pull_failed"}
+	}
+	var extra int64 // the room the image takes; 0 with no image to pull
+	if q.Image != "" {
+		has, err := a.docker.HasImage(ctx, q.Image)
+		if err != nil {
+			return noImage(err)
+		}
+		if !has {
+			extra = imageRoom
+			a.mu.Lock()
+			rec.image = q.Image
+			a.mu.Unlock()
+		}
+	}
+	room, asked := a.room(ctx, rec, q.MemoryBytes, say), false
+	job := dlJob{repo: q.Repo, rev: q.Revision, files: q.Files, token: q.HFToken, log: say,
+		check: func(need int64) *dlError { asked = true; return room(need + extra) }}
+	if err := a.hub.fetch(ctx, a.cacheDir, job, rec.prog); err != nil || extra == 0 {
+		return err
+	}
+	if !asked { // every file was in the cache: the image still needs its room
+		if e := room(extra); e != nil {
+			return e
+		}
+	}
+	if err := a.pullImage(ctx, q.Image); err != nil {
+		return noImage(err)
+	}
+	return nil
 }
 
 // sample keeps the last speedRing readings of a byte counter until over is closed; the speed is the rise over the time they span.
@@ -227,6 +293,29 @@ func sample(over <-chan struct{}, count func() int64, bps *atomic.Int64, tick ti
 	}
 }
 
+// dlTiming is the member timing of GET /v1/download/{id}: where the time of the files went (see progress). The image's pull is not in it.
+type dlTiming struct {
+	ElapsedMs int64   `json:"elapsedMs"`
+	NetworkMs int64   `json:"networkMs"`
+	WriteMs   int64   `json:"writeMs"`
+	HashMs    int64   `json:"hashMs"`
+	SyncMs    int64   `json:"syncMs"`
+	Protocol  *string `json:"protocol"`
+}
+
+// timingOf is nil while no byte of a file has been fetched, and so for a model that was all in the cache.
+func timingOf(p *progress) *dlTiming {
+	if p.fetched.Load() == 0 {
+		return nil
+	}
+	ms := func(v *atomic.Int64) int64 { return time.Duration(v.Load()).Milliseconds() }
+	t := &dlTiming{ElapsedMs: p.elapsed().Milliseconds(), NetworkMs: ms(&p.network), WriteMs: ms(&p.write), HashMs: ms(&p.hashing), SyncMs: ms(&p.syncing)}
+	if s := p.protocol(); s != "" {
+		t.Protocol = &s
+	}
+	return t
+}
+
 func (a *Agent) getDownload(w http.ResponseWriter, id string) {
 	a.mu.Lock()
 	d := a.dl
@@ -236,22 +325,42 @@ func (a *Agent) getDownload(w http.ResponseWriter, id string) {
 		return
 	}
 	phase, errCode, need, free := a.shown(d), d.err, d.needBytes, d.freeBytes
+	total, done, fig := d.prog.total.Load(), d.prog.done.Load(), d.fig
+	var bps int64
+	if phase == dlDownloading {
+		bps = d.bps.Load()
+	}
+	if img := a.ownPull(d); img != nil {
+		fig = img.fig
+		if phase == dlDownloading && d.prog.reported() == dlDone { // the bytes that move are the image's
+			bps = img.bps.Load()
+		}
+	}
+	if d.image != "" { // the image's bytes beside the files'; the total is 0 while the pull's is not known
+		done += fig.done
+		switch {
+		case phase == dlDone:
+			total = done
+		case fig.total == 0:
+			total = 0
+		default:
+			total += fig.total
+		}
+	}
 	a.mu.Unlock()
 	out := struct {
-		ID             string  `json:"id"`
-		Phase          string  `json:"phase"`
-		TotalBytes     int64   `json:"totalBytes"`
-		DoneBytes      int64   `json:"doneBytes"`
-		BytesPerSecond int64   `json:"bytesPerSecond"`
-		FilesDone      int32   `json:"filesDone"`
-		FilesTotal     int32   `json:"filesTotal"`
-		NeedBytes      int64   `json:"needBytes"`
-		FreeBytes      int64   `json:"freeBytes"`
-		Error          *string `json:"error"`
-	}{d.id, phase, d.prog.total.Load(), d.prog.done.Load(), 0, d.prog.filesDone.Load(), d.prog.filesTotal.Load(), need, free, nil}
-	if phase == dlDownloading {
-		out.BytesPerSecond = d.bps.Load()
-	}
+		ID             string    `json:"id"`
+		Phase          string    `json:"phase"`
+		TotalBytes     int64     `json:"totalBytes"`
+		DoneBytes      int64     `json:"doneBytes"`
+		BytesPerSecond int64     `json:"bytesPerSecond"`
+		FilesDone      int32     `json:"filesDone"`
+		FilesTotal     int32     `json:"filesTotal"`
+		NeedBytes      int64     `json:"needBytes"`
+		FreeBytes      int64     `json:"freeBytes"`
+		Error          *string   `json:"error"`
+		Timing         *dlTiming `json:"timing"`
+	}{d.id, phase, total, done, bps, d.prog.filesDone.Load(), d.prog.filesTotal.Load(), need, free, nil, timingOf(d.prog)}
 	if errCode != "" {
 		out.Error = &errCode
 	}

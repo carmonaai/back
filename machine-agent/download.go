@@ -4,10 +4,11 @@ package main
 // requested files with Range resume and a sha256 or git sha1 check, and lays them out the way huggingface_hub's cache
 // does (blobs/<hash>, snapshots/<rev>/<path> as relative links). There is no route here: the download route calls fetch.
 //
-// What may reach a log: counts, status numbers and the final code. Never a token, a URL (signed query strings are
+// What may reach a log: counts, status numbers, times, the protocol and the final code. Never a token, a URL (signed query strings are
 // secrets), a Go network error text, or a repository, revision or file name. Errors leave this file as *dlError, a code.
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -99,6 +100,37 @@ type progress struct {
 	filesTotal, filesDone atomic.Int32
 	rehashing             atomic.Int32 // part files whose start is being re-hashed: the phase shows CHECKING meanwhile
 	phase                 atomic.Value // string: dlChecking, dlDownloading, dlDone
+
+	// Where the time of the files went. network, write, hashing and syncing are nanoseconds summed over the files that run at once, so together they
+	// may be more than the clock from began to ended. The re-hash of a part file is in none of the four.
+	network, write, hashing, syncing atomic.Int64
+	fetched                          atomic.Int64              // bytes of files that came from the hub
+	began, ended                     atomic.Pointer[time.Time] // the first request for a file, and the end of the last file
+	proto                            atomic.Value              // string: of the last file's response, "" for any but HTTP/1.1 and HTTP/2.0
+}
+
+// elapsed is the clock from the first request for a file to the end of the last one; it still rises while files are fetched.
+func (p *progress) elapsed() time.Duration {
+	began, ended := p.began.Load(), p.ended.Load()
+	switch {
+	case began == nil:
+		return 0
+	case ended != nil:
+		return ended.Sub(*began)
+	}
+	return time.Since(*began)
+}
+
+func (p *progress) protocol() string {
+	s, _ := p.proto.Load().(string)
+	return s
+}
+
+// lap adds the time since from to sum and answers the time now.
+func lap(sum *atomic.Int64, from time.Time) time.Time {
+	now := time.Now()
+	sum.Add(int64(now.Sub(from)))
+	return now
 }
 
 func (p *progress) setPhase(s string) { p.phase.Store(s) }
@@ -579,7 +611,8 @@ func (h *hubClient) fetchAll(ctx context.Context, root string, j dlJob, p *progr
 	defer r.cancel()
 	todo := make(chan *remote)
 	var wg sync.WaitGroup
-	for range min(parallelFiles, len(pending)) {
+	atOnce := min(parallelFiles, len(pending))
+	for range atOnce {
 		wg.Go(func() {
 			for f := range todo {
 				if err := r.file(f); err != nil {
@@ -598,6 +631,13 @@ feed:
 	}
 	close(todo)
 	wg.Wait()
+	now := time.Now()
+	p.ended.Store(&now)
+	if n := p.fetched.Load(); n > 0 { // the one line that says where the time went: numbers and the protocol only
+		sec := func(v *atomic.Int64) float64 { return time.Duration(v.Load()).Seconds() }
+		j.logf("timing: %d bytes in %.1f s: network %.1f s, write %.1f s, hash %.1f s, sync %.1f s, %d files at once, %s",
+			n, p.elapsed().Seconds(), sec(&p.network), sec(&p.write), sec(&p.hashing), sec(&p.syncing), atOnce, cmp.Or(p.protocol(), "another protocol"))
+	}
 	if r.err != nil {
 		return r.err
 	}
@@ -652,6 +692,8 @@ func (r *run) attempt(f *remote, k int) *attemptErr {
 	}
 	got := n // bytes of the file on disk after this try
 	if n < f.size {
+		asked := time.Now()
+		r.p.began.CompareAndSwap(nil, &asked)
 		s, ae := r.h.send(r.ctx, r.j.token, r.h.base+"/"+r.j.repo+"/resolve/"+r.j.rev+"/"+escPath(f.path), n)
 		var status int
 		if ae != nil {
@@ -664,6 +706,11 @@ func (r *run) attempt(f *remote, k int) *attemptErr {
 			return ae
 		}
 		defer s.close()
+		proto := ""
+		if s.Proto == "HTTP/1.1" || s.Proto == "HTTP/2.0" {
+			proto = s.Proto
+		}
+		r.p.proto.Store(proto)
 		switch s.StatusCode {
 		case http.StatusPartialContent:
 			if !strings.HasPrefix(s.Header.Get("Content-Range"), "bytes "+strconv.FormatInt(n, 10)+"-") {
@@ -693,12 +740,18 @@ func (r *run) attempt(f *remote, k int) *attemptErr {
 		buf := make([]byte, copyChunk)
 		body := io.LimitReader(s, f.size-n+1) // one byte more than the rest: a longer body is seen, not stored without limit
 		for {
+			from := time.Now()
 			m, rerr := body.Read(buf)
+			from = lap(&r.p.network, from)
 			if m > 0 {
-				if _, err := fh.Write(buf[:m]); err != nil {
+				_, err := fh.Write(buf[:m])
+				from = lap(&r.p.write, from)
+				if err != nil {
 					return &attemptErr{code: localCode(err)}
 				}
 				f.sum.Write(buf[:m])
+				lap(&r.p.hashing, from)
+				r.p.fetched.Add(int64(m)) // before done: who sees the byte sees a timing
 				r.p.done.Add(int64(m))
 				f.counted += int64(m)
 				f.written += int64(m)
@@ -714,7 +767,10 @@ func (r *run) attempt(f *remote, k int) *attemptErr {
 				return &attemptErr{code: "network", retry: true}
 			}
 		}
-		if err := fh.Sync(); err != nil {
+		from := time.Now()
+		err = fh.Sync()
+		lap(&r.p.syncing, from)
+		if err != nil {
 			return &attemptErr{code: localCode(err)}
 		}
 		if err := fh.Close(); err != nil {

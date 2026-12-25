@@ -28,16 +28,30 @@ const (
 // modelFolderRe is a folder of the cache that holds a model: models--org--name. Nothing else in the cache is ever removed.
 var modelFolderRe = regexp.MustCompile(`^models--[^/]+--[^/]+$`)
 
-// parseMeminfo is the MemAvailable line of /proc/meminfo (kB), in bytes.
-func parseMeminfo(text string) (uint64, error) {
+// totalMemory is the MemTotal line of /proc/meminfo, or the container's own limit (memory.max of its cgroup) when that is smaller. "max" and no
+// file are no limit.
+// ponytail: cgroup v2 only; on a cgroup v1 host the container's limit is not seen and the machine's memory is answered.
+func totalMemory(meminfo, limit string) (uint64, error) {
+	total, err := parseMeminfo(meminfo, "MemTotal")
+	if err != nil {
+		return 0, err
+	}
+	if n, err := strconv.ParseUint(strings.TrimSpace(limit), 10, 64); err == nil {
+		total = min(total, n)
+	}
+	return total, nil
+}
+
+// parseMeminfo is the line of /proc/meminfo with this name (kB), in bytes.
+func parseMeminfo(text, name string) (uint64, error) {
 	for _, line := range strings.Split(text, "\n") {
-		if f := strings.Fields(line); len(f) == 3 && f[0] == "MemAvailable:" && f[2] == "kB" {
+		if f := strings.Fields(line); len(f) == 3 && f[0] == name+":" && f[2] == "kB" {
 			if kb, err := strconv.ParseUint(f[1], 10, 64); err == nil {
 				return kb * 1024, nil
 			}
 		}
 	}
-	return 0, errors.New("no MemAvailable line")
+	return 0, errors.New("no " + name + " line")
 }
 
 // touchUsed stamps the model of repo as used now. A repository with no folder in the cache gets no stamp, and a stamp that
@@ -86,13 +100,46 @@ func (a *Agent) oldModels(skip string) []oldModel {
 	return out
 }
 
+// servedDir is the model folder of the engine e, "" with no engine. known is false for an engine that says no model (a
+// container that an older agent started has no label): any folder may then be the served one.
+func servedDir(e *engine) (dir string, known bool) {
+	switch {
+	case e == nil:
+		return "", true
+	case e.repo == "":
+		return "", false
+	}
+	return modelDir(e.repo), true
+}
+
+// cachedModel is one model of the cache as GET /v1/status says it.
+type cachedModel struct {
+	Repo  string `json:"repo"`
+	Bytes int64  `json:"bytes"` // the part files too
+	InUse bool   `json:"inUse"`
+}
+
+// cached lists the models of the cache, the one unused for the longest first. In use: the model of the engine e, and the one
+// in the folder loading (a download that has not ended, "" with none).
+func (a *Agent) cached(e *engine, loading string) []cachedModel {
+	served, known := servedDir(e)
+	out := []cachedModel{}
+	for _, m := range a.oldModels("") {
+		dir := filepath.Base(m.dir)
+		repo := strings.Replace(strings.TrimPrefix(dir, "models--"), "--", "/", 1)
+		out = append(out, cachedModel{repo, m.size, !known || dir == served || dir == loading})
+	}
+	return out
+}
+
 // room is the dlJob.check of one download: it is given the bytes still to fetch and answers nil, or the error that ends the
 // download before any byte moves, with needBytes and freeBytes of the record set for disk_short and memory_short. memory is
 // the memory the backend said the model needs (0: no number, no check).
 //
 // The disk must hold what is still to fetch plus diskMargin. When it does not, whole old models are deleted, oldest first,
 // until it does; but only if all of them together could make it fit, so a download that cannot fit deletes nothing.
-// A model of the download itself is never a candidate (an engine cannot exist during a download: the machine has one slot).
+// Never a candidate: the model of the download itself, and the model of the engine that may run beside it. When nothing says
+// which that is (Docker does not answer, or a container with no label), no model is removed.
 func (a *Agent) room(ctx context.Context, rec *dlRecord, memory int64, say func(string, ...any)) func(int64) *dlError {
 	short := func(code string, need, free uint64) *dlError {
 		a.mu.Lock()
@@ -116,7 +163,13 @@ func (a *Agent) room(ctx context.Context, rec *dlRecord, memory int64, say func(
 		if free >= goal {
 			return nil
 		}
-		old := a.oldModels(modelDir(rec.repo))
+		a.mu.Lock()
+		e, err := a.engine(ctx)
+		a.mu.Unlock()
+		var old []oldModel
+		if served, known := servedDir(e); err == nil && known {
+			old = slices.DeleteFunc(a.oldModels(modelDir(rec.repo)), func(m oldModel) bool { return filepath.Base(m.dir) == served })
+		}
 		reach := free
 		for _, m := range old {
 			reach += uint64(m.size)

@@ -25,7 +25,7 @@ import (
 type config struct {
 	listen, key, bind, volume, socket, cacheDir, engineTLS string // bind: the address Docker publishes the engine's port on
 	door                                                   string // plain mode: where the agent serves the engine's port itself, or empty
-	entries                                                []string
+	entries                                                []string // of AGENT_ALLOWED_IMAGES, then of AGENT_MORE_IMAGES
 	tls, pullAtStart                                       bool
 }
 
@@ -59,16 +59,27 @@ func loadConfig(getenv func(string) string) (config, error) {
 		}
 	}
 
-	refs := map[string]bool{}
-	for _, e := range strings.Split(getenv("AGENT_ALLOWED_IMAGES"), ",") {
-		e = strings.TrimSpace(e)
-		kind, ref := parseEntry(e)
-		_, known := kinds[kind]
-		if !known || !imageRe.MatchString(ref) || refs[ref] {
-			return fail("AGENT_ALLOWED_IMAGES", "must be a comma list of entries, each an image reference that ends in @sha256: and 64 hex, once, optionally after vllm=, basalt= or llamacpp=")
+	refs := map[string]bool{} // over both lists: a reference appears once
+	add := func(list string) bool {
+		for _, e := range strings.Split(list, ",") {
+			e = strings.TrimSpace(e)
+			kind, ref := parseEntry(e)
+			_, known := kinds[kind]
+			if !known || !imageRe.MatchString(ref) || refs[ref] {
+				return false
+			}
+			refs[ref] = true
+			c.entries = append(c.entries, e)
 		}
-		refs[ref] = true
-		c.entries = append(c.entries, e)
+		return true
+	}
+	const listRule = "must be a comma list of entries, each an image reference that ends in @sha256: and 64 hex, once in the two image lists, optionally after vllm=, basalt= or llamacpp="
+	if !add(getenv("AGENT_ALLOWED_IMAGES")) {
+		return fail("AGENT_ALLOWED_IMAGES", listRule)
+	}
+	allowed := len(c.entries) // the pull at start counts these only
+	if more := getenv("AGENT_MORE_IMAGES"); more != "" && !add(more) {
+		return fail("AGENT_MORE_IMAGES", listRule)
 	}
 
 	c.bind = getenv("AGENT_ENGINE_BIND")
@@ -109,7 +120,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 	switch getenv("AGENT_PULL_AT_START") {
 	case "":
 	case "1":
-		if len(c.entries) != 1 {
+		if allowed != 1 {
 			return fail("AGENT_PULL_AT_START", "needs exactly one entry in AGENT_ALLOWED_IMAGES")
 		}
 		c.pullAtStart = true

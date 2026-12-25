@@ -11,10 +11,28 @@ batch-service has a new internal call, [`PUT /internal/batch-holds`](services/ba
 ## 2026-12-25, a model being changed says so to new chats
 
 While the model of a deployment is being changed, a new chat for it gets [503 `model_switching`](services/inference.md#what-the-service-refuses), which names the old model and the new one and carries a `Retry-After`; requests accepted before, also the queued ones, finish. It is not billed, it leaves a refusal record, and [`ErrorShareHigh`](operations/alerts.md#errorsharehigh) leaves it out. inference-service also answers [`GET /internal/in-flight`](services/inference.md#the-routes), the requests in flight of a registered model over all its replicas.
+## 2026-12-25, the agent accepts speed settings and lists its flags
+
+The machine agent now accepts `--max-num-batched-tokens`, `--kv-offloading-size` and `--speculative-config` (drafting with the model's own head only) for vLLM and `-t` for llama.cpp, each within a closed range, and its status lists the flags it accepts for each engine kind. With `--kv-offloading-size` the engine's shared memory grows by that much, and the machine needs 16 GiB of RAM beyond it. The platform sends none of the four yet. See [the speed settings](operations/own-machine.md#the-speed-settings) and [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
+
+## 2026-12-25, the agent says what the machine is and where a download's time went
+
+The status of the machine agent now holds `machine`, the cores and the memory in bytes. Its [GPU read](operations/own-machine.md#the-gpu-read) gives each card's driver version, power limit, highest power limit, PCIe generation and PCIe width too, and a download answers `timing`: the milliseconds the files took and those spent on the network, writing, hashing and flushing to disk, with the protocol. The backend does not read these yet, and the customer's answers do not change. See [the download routes](operations/own-machine.md#the-download-routes).
 
 ## 2026-12-25, a registry entry can be marked as changing its model
 
 A new internal call, [`PUT /models/{id}/switching`](services/model.md#the-five-calls), marks an active entry with the model it runs, the one it will run and when; the entry and the list of active models answer the mark. The next registration of that model id writes the entry again, with the same or other content, and takes the mark off.
+## 2026-12-25, a second list of engine images for the agent
+
+The machine agent reads an optional `AGENT_MORE_IMAGES`, engine images in the form of `AGENT_ALLOWED_IMAGES`. It starts them and names them in its status, but pulls one only when an engine or a download asks, and the pull at start still takes the one image of the first list. See [Run on an own machine](operations/own-machine.md).
+
+## 2026-12-25, the agent's download can bring the engine image
+
+A `PUT /v1/download/{id}` of the machine agent may name an `image` of its allow list. The download is then `DONE` only when that image is on the machine too, when it has to be pulled 40 GiB of room are asked for it before the first byte, and a failed pull ends it as `image_pull_failed`. See [the download routes](operations/own-machine.md#the-download-routes).
+
+## 2026-12-25, the agent downloads beside a running engine
+
+The machine agent accepts a model download while an engine runs, so the files of the next model can come down while the old one answers. It never removes the model the engine serves to make room, and its status answers version `"3"` with the free disk and the models in the cache. See [the download routes](operations/own-machine.md#the-download-routes).
 
 ## 2026-12-25, the fit of new settings before a pause
 
