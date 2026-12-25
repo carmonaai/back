@@ -331,7 +331,6 @@ One more route is internal: no gateway route reaches it, and it needs the
 | Key | Default | Meaning |
 |---|---|---|
 | `carmona.batch.inference-url` | `http://inference:8080` | where lines run |
-| `carmona.internal.token-file` | `/run/secrets/internal_token` | the secret of the internal route; the service does not start without it |
 | `workers` | `2` | lines in flight per instance |
 | `poll-every` | `500ms` | how often an idle worker looks |
 | `finish-every` | `2s` | the finisher |
@@ -342,6 +341,7 @@ One more route is internal: no gateway route reaches it, and it needs the
 | `storage.max-downloads` | `16` | downloads streaming at once (`STORAGE_MAX_DOWNLOADS`) |
 | `storage.download-timeout` | `15m` | one download in total (`STORAGE_DOWNLOAD_TIMEOUT`) |
 | `storage.attempt-timeout`, `call-timeout` | `30s`, `2m` | one S3 attempt, one S3 call with retries |
+| `carmona.internal.token-file` | `/run/secrets/internal_token` | the secret of the internal route; the service does not start without it |
 
 ### Calls out and metrics
 
