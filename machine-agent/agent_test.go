@@ -235,6 +235,7 @@ func TestValidateEveryFlagRule(t *testing.T) {
 		{"drafting 5", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":5}`), "--speculative-config"},
 		{"drafting with a model after", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1,"model":"org/other"}`), "--speculative-config"},
 		{"drafting with a model before", goodWith("--speculative-config", `{"model":"org/other","method":"mtp","num_speculative_tokens":1}`), "--speculative-config"},
+		{"drafting with text before", goodWith("--speculative-config", `x{"method":"mtp","num_speculative_tokens":1}`), "--speculative-config"},
 		{"drafting another method", goodWith("--speculative-config", `{"method":"ngram","num_speculative_tokens":1}`), "--speculative-config"},
 		{"drafting with a space", goodWith("--speculative-config", `{"method":"mtp", "num_speculative_tokens":1}`), "--speculative-config"},
 		{"drafting with a further member", goodWith("--speculative-config", `{"method":"mtp","num_speculative_tokens":1,"draft_tensor_parallel_size":1}`), "--speculative-config"},
