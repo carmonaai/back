@@ -147,7 +147,8 @@ The request is given that cap, or the estimated room when that is less: the wind
 the whole window, or when an organization's own deployment has less estimated room than the margin. A model of the configuration with a smaller
 default cap is always sent a number, at least 1. vLLM given no
 number also keeps a `max_new_tokens` of the model's own generation configuration. The output allowance of the rate limits sets aside the number
-sent; when none is sent, the number named or the default cap, on an organization's own deployment no more than the window less the input estimate.
+sent; when none is sent, the number named or the default cap, on an organization's own deployment no more than the window less the input estimate
+(at least 1).
 In a replica's token budget an answer counts 8,192 at most
 ([admission](../requests/admission.md)).
 
