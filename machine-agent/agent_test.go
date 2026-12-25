@@ -1526,7 +1526,7 @@ func TestStatusAnswersWithAnUnreadableMemory(t *testing.T) {
 	a := newTestAgent(newFake())
 	cores := strconv.Itoa(runtime.GOMAXPROCS(0))
 	for want, mem := range map[string]func() (uint64, error){
-		`"machine":{"cores":` + cores + `,"memoryBytes":null},`:          func() (uint64, error) { return 0, errors.New("no reading") },
+		`"machine":{"cores":` + cores + `,"memoryBytes":null},`:         func() (uint64, error) { return 0, errors.New("no reading") },
 		`"machine":{"cores":` + cores + `,"memoryBytes":134217728000},`: func() (uint64, error) { return 134_217_728_000, nil },
 	} {
 		a.machine = readMachine(mem)

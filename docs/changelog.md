@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, the agent says what the machine is and where a download's time went
+
+The status of the machine agent now holds `machine`, the cores and the memory in bytes. Its [GPU read](operations/own-machine.md#the-gpu-read) gives each card's driver version, power limit, highest power limit, PCIe generation and PCIe width too, and a download answers `timing`: the milliseconds the files took and those spent on the network, writing, hashing and flushing to disk, with the protocol. The backend does not read these yet, and the customer's answers do not change. See [the download routes](operations/own-machine.md#the-download-routes).
+
 ## 2026-12-25, a registry entry can be marked as changing its model
 
 A new internal call, [`PUT /models/{id}/switching`](services/model.md#the-five-calls), marks an active entry with the model it runs, the one it will run and when; the entry and the list of active models answer the mark. The next registration of that model id writes the entry again, with the same or other content, and takes the mark off.
@@ -13,7 +17,7 @@ The machine agent reads an optional `AGENT_MORE_IMAGES`, engine images in the fo
 
 ## 2026-12-25, the agent's download can bring the engine image
 
-A `PUT /v1/download/{id}` of the machine agent may name an `image` of its allow list. The download is then `DONE` only when that image is on the machine too, 40 GiB of room are asked for it before the first byte, and a failed pull ends it as `image_pull_failed`. See [the download routes](operations/own-machine.md#the-download-routes).
+A `PUT /v1/download/{id}` of the machine agent may name an `image` of its allow list. The download is then `DONE` only when that image is on the machine too, when it has to be pulled 40 GiB of room are asked for it before the first byte, and a failed pull ends it as `image_pull_failed`. See [the download routes](operations/own-machine.md#the-download-routes).
 
 ## 2026-12-25, the agent downloads beside a running engine
 

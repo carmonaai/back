@@ -1,6 +1,6 @@
 package main
 
-// The engine kinds of the agent. AGENT_ALLOWED_IMAGES entries are "kind=ref@sha256:..." (bare = vllm); the kind of the image
+// The engine kinds of the agent. Entries of AGENT_ALLOWED_IMAGES and AGENT_MORE_IMAGES are "kind=ref@sha256:..." (bare = vllm); the kind of the image
 // picks the flag table and the command the container gets. The request never says which engine it is for.
 
 import "strings"
@@ -73,7 +73,7 @@ func snapshotFile(repo, rev, file string) string {
 	return cacheTarget + "/hub/" + modelDir(repo) + "/snapshots/" + rev + "/" + file
 }
 
-// parseEntry splits an AGENT_ALLOWED_IMAGES entry: "basalt=ref" is basalt and ref, a bare ref is vllm. A kind that is not in
+// parseEntry splits an entry of the two image lists: "basalt=ref" is basalt and ref, a bare ref is vllm. A kind that is not in
 // kinds comes back as written, for the caller to refuse.
 func parseEntry(e string) (kind, ref string) {
 	if k, r, ok := strings.Cut(e, "="); ok && !strings.Contains(k, "@") {
