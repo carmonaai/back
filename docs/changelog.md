@@ -6,7 +6,7 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 
 ## 2026-12-25, a launch on vLLM sizes its cache as before
 
-The platform now sends `--no-enable-extensible-kv-cache` with every new vLLM engine, at a launch and at a resume with new settings, so that a model that fits its cards tightly still starts on v0.35.0. A deployment made on the older engine is resumed as it was. A machine whose agent does not know the switch is started once more without it and without `--reasoning-parser`: update that agent. See [the speed settings](operations/own-machine.md#the-speed-settings).
+The platform now sends `--no-enable-extensible-kv-cache` with every new vLLM engine, at a launch and at a resume with new settings, so that a model that fits its cards tightly still starts on v0.35.0. A deployment made on the older engine and resumed without new settings stays as it was. On a machine whose agent does not know the switch, the engine is started once more without it and without `--reasoning-parser`: update that agent. See [the speed settings](operations/own-machine.md#the-speed-settings).
 
 ## 2026-12-25, the vLLM engine image is v0.35.0
 
