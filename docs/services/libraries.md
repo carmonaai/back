@@ -98,8 +98,9 @@ the one short edge on the left is the only place where a library uses another li
    billing's prices to explain a charge, and billing-service reads usage's sealed windows to make one.
    deployment-service also compiles against `api/billing`, to debit the machine time of a run and to read
    whether an organization is out of credit before a launch.
-5. **`gateway-service`, `inference-service` and `mcp-service` have no line at all.** None has a library, because no Java
-   caller needs its types.
+5. **`gateway-service`, `inference-service` and `mcp-service` have no line at all.** None has a library, so no service
+   compiles against them. deployment-service calls one route of inference-service with a client of its own
+   ([below](#the-services-with-no-library)).
 6. **Each packet travels the line from a library to the service that implements it** — `api/auth` to
    auth-service, `api/organization` to organization-service, and so on for the other five.
 7. **`api/model` has two users: model-service, which implements it, and deployment-service, which calls it to register
@@ -182,11 +183,10 @@ The wire details that Feign makes awkward are decided once, here, rather than in
 
 ## The services with no library
 
-`inference-service` and `batch-service` have none, and the reason is the same for both: **no Java caller needs
-their types.**
+`inference-service` and `batch-service` have none. The traffic they were built for needs no Java type:
 
 - **inference-service** is spoken to in HTTP by the gateway, which is a proxy and not a Feign client, and by
-  batch-service, which posts the customer's own JSON. There is no Java type to share — the body is the
+  batch-service, which posts the customer's own JSON. Neither needs a Java type for it: the body is the
   contract, and it is OpenAI's.
 - **batch-service** uses the JDK's `java.net.http.HttpClient`, not Feign: `BatchWorker` posts the line's body
   to `carmona.batch.inference-url` + `/v1/chat/completions` with the `batch-line` header the gateway would
@@ -196,8 +196,14 @@ their types.**
   `GET /api-keys/{hash}` over plain HTTP, with its own `WebClient`, because a gateway filter
   has nothing to gain from a typed client.
 
-The rule that falls out: a library exists where a Java caller and a Java implementation share types, and
-nowhere else. Seven services, seven libraries. `api/model` is the loosest fit: its one production caller is deployment-service, and the tests of model-service
+**One internal route of each has a Java caller.** During a [change of model](deployment.md#the-change-of-model)
+deployment-service calls `PUT /internal/batch-holds` of batch-service and `GET /internal/in-flight` of
+inference-service, with a Feign client for each (`BatchHoldClient`, `InFlightClient`) and records of its own.
+There is still no library: it is the only caller of both, and a library for each would be two new repositories.
+The price is that the compiler does not check those records against the two servers.
+
+The rule that falls out: a library is written where a Java caller and a Java implementation share a contract,
+and one route with one caller has not been worth a repository. Seven services, seven libraries. `api/model` is the loosest fit: its one production caller is deployment-service, and the tests of model-service
 build a Feign client from the interface so that a drift between `ModelResource` and `ModelController` fails the build.
 inference-service, the reader of the list, does not use it: it reads the registry with a `WebClient` and records of its own
 (`RegisteredModel`), as it reads usage-service's contract with its own `UsageEvent`. The pair follows the shape of the others, so that

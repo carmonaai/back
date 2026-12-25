@@ -28,12 +28,12 @@ Three rules catch most mistakes:
 | database URL (every service except the gateway, inference and mcp-service) | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_DB`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | no default | Postgres. The password is a secret, set in the environment. Every URL sets `statement_timeout=5000`, so the database cancels a statement or a lock wait after 5 s. |
 | Valkey | `VALKEY_HOST`, `VALKEY_PORT`, `VALKEY_PASSWORD` | no default | Used by the gateway, auth, billing and inference only. The password is a secret, set in the environment. |
 | `carmona.internal.token-file` | `INTERNAL_TOKEN_FILE` | `/run/secrets/internal_token` | The file that holds the shared secret of the internal endpoints. account, auth, batch, billing, deployment, model and organization do not start without a valid file. inference reads the same file only when `carmona.inference.registry.url` is set: to ask model-service for the registered models, and to check the callers of its own route `GET /internal/in-flight`. |
-| `spring.cloud.openfeign.client.config.<client>` (every service except the gateway, inference and mcp-service) | | `connect-timeout` 1000 ms, `read-timeout` 3000 ms | The timeouts of each service-to-service call. Two exceptions are below. |
+| `spring.cloud.openfeign.client.config.<client>` (every service except the gateway, inference and mcp-service) | | `connect-timeout` 1000 ms, `read-timeout` 3000 ms | The timeouts of each service-to-service call. Three exceptions are below. |
 | `resilience4j.circuitbreaker.configs.default` (same services) | | window 20, minimum 10 calls, 50 % failures, 30 s open, 3 probes | One breaker setting for every Feign client. A 4xx answer does not count as a failure. |
 | `resilience4j.bulkhead.configs.default` (same services) | | 25 concurrent calls, no wait | One bulkhead setting for every Feign client. |
 | `logging.structured.format.console` | | `ecs` | JSON lines on stdout. Ids and counts only, never bodies. |
 
-The two exceptions are deployment-service's `model` and `billing` clients: connect 1000 ms, read 5000 ms.
+The three exceptions are deployment-service's `model`, `billing` and `batch` clients: connect 1000 ms, read 5000 ms.
 
 mcp-service has no database, Feign, breaker or bulkhead setting. Its one setting is [`carmona.mcp.gateway-url`](../services/mcp.md#settings).
 
