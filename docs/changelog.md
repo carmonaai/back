@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, the agent counts the CPU limit at the root of its container
+
+The `machine.cores` of the machine agent's status is now lowered to the CPU quota in `cpu.max` at the root of its container's cgroup, rounded down and at least 1. A rented machine can hold its provider's limit only there, and the agent then said more CPUs than the machine gave it. See [the download routes](operations/own-machine.md#the-download-routes).
+
 ## 2026-12-25, a broken pull of an engine image is tried again
 
 The machine agent tries a pull that breaks up to 5 times, with waits of 2, 4, 8 and 16 seconds, before it answers `image_pull_failed`; one reset connection no longer ends a launch. What a new try cannot help, an image the registry does not have or refuses, or a full disk, still fails at once. See [the image pull](operations/own-machine.md#the-image-pull).

@@ -1653,6 +1653,34 @@ func TestTheContainersMemoryLimitWinsWhenItIsSmaller(t *testing.T) {
 	}
 }
 
+func TestTheContainersCPUQuotaWinsWhenItIsSmaller(t *testing.T) {
+	for limit, want := range map[string]int{
+		"1500000 100000\n": 15,
+		"150000 100000":    1,
+		"50000 100000":     1,
+		"6400000 100000":   32,
+		"max 100000\n":     32,
+		"":                 32,
+		"abc":              32,
+		"100000":           32,
+		"100000 0":         32,
+		"-100000 100000":   32,
+	} {
+		if got := usableCores(limit, 32); got != want {
+			t.Errorf("%q: got %d cores, want %d", limit, got, want)
+		}
+	}
+}
+
+func TestStatusSaysTheCoresOfTheContainersQuota(t *testing.T) {
+	a := newTestAgent(newFake())
+	a.machine.Cores = 32 // what the Go runtime said
+	a.cpuMax = func() string { return "1500000 100000\n" }
+	if _, body := callAgent(a, "GET", "/v1/status", "", agentKey); !strings.Contains(body, `"machine":{"cores":15,`) {
+		t.Errorf("want 15 cores, got %s", body)
+	}
+}
+
 // ---- a broken pull is tried again ----
 
 // noBackoff is the pull's wait in the tests that do not look at it.
