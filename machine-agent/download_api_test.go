@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -68,7 +69,16 @@ func (d *dlRig) del(id, query string) (int, string) {
 }
 func (d *dlRig) status() string {
 	_, b := callAgent(d.a, "GET", "/v1/status", "", agentKey)
-	return b
+	return statusHead(b)
+}
+
+// runEngine starts the engine e1 (it serves org/model) and waits until it runs.
+func (d *dlRig) runEngine() {
+	d.t.Helper()
+	if code, body := putEngine(d.a, "e1", goodArgs()); code != 202 {
+		d.t.Fatalf("engine put: %d %s", code, body)
+	}
+	waitPhase(d.t, d.a, "e1", "RUNNING")
 }
 
 type dlStatus struct {
@@ -156,7 +166,7 @@ func awaitEntered(t *testing.T, entered <-chan struct{}) {
 }
 
 func idle(engine string) string {
-	return `{"version":"2","images":["` + testImage + `"],"engine":` + engine + `,"download":true}`
+	return `{"version":"3","images":["` + testImage + `"],"engine":` + engine + `,"download":true}`
 }
 
 // ---- PUT and the status ----
@@ -171,7 +181,7 @@ func TestDownloadPutNewIs202AndStatusSaysDownloadTrue(t *testing.T) {
 	}
 }
 
-func TestStatusVersionIs2(t *testing.T) {
+func TestStatusShowsADownloadAsTheEngineWhenThereIsNone(t *testing.T) {
 	d := newDL(t, threeFiles(), "model.safetensors")
 	wantCall(t, "idle", 200, d.status(), 200, idle("null"))
 	gate := make(chan struct{})
@@ -213,17 +223,260 @@ func TestDownloadOtherBodyIs409Conflict(t *testing.T) {
 	wantCall(t, "other id", code, body, 409, `{"code":"machine_busy"}`)
 }
 
-func TestDownloadWhileEngineExistsIs409Busy(t *testing.T) {
+func TestDownloadBesideARunningEngineIs202AndTheEngineStaysTheAnswer(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.runEngine()
+	gate := make(chan struct{})
+	d.hold("model.safetensors", 10_000, gate)
+	code, body := d.put("e1-s1", dlBody("", "model.safetensors"))
+	wantCall(t, "beside a running engine", code, body, 202, `{"id":"e1-s1","phase":"CHECKING"}`)
+	d.waitPhase("e1-s1", "DOWNLOADING")
+	if got, want := d.status(), idle(`{"id":"e1","phase":"RUNNING"}`); got != want {
+		t.Errorf("status: %s, want %s", got, want)
+	}
+	code, body = callAgent(d.a, "GET", "/v1/engine/e1", "", agentKey)
+	if code != 200 || !strings.Contains(body, `"phase":"RUNNING"`) {
+		t.Errorf("GET engine: %d %s", code, body)
+	}
+	code, body = callAgent(d.a, "GET", "/v1/engine/e1-s1", "", agentKey)
+	wantCall(t, "the download is not an engine", code, body, 404, `{"code":"unknown_engine"}`)
+	d.f.execLines = []string{"0, 1, 2, 3, 4, 5"}
+	if code, body = callAgent(d.a, "GET", "/v1/engine/e1/gpu", "", agentKey); code != 200 {
+		t.Errorf("GPU read beside a download: %d %s", code, body)
+	}
+	code, body = d.del("e1-s1", "") // never touches the engine
+	wantCall(t, "delete the download", code, body, 200, `{"id":"e1-s1","phase":"CANCELLED"}`)
+	if got, want := d.status(), idle(`{"id":"e1","phase":"RUNNING"}`); got != want || d.f.count(&d.f.stops) != 0 {
+		t.Errorf("after the delete: %s, stops %d", got, d.f.stops)
+	}
+}
+
+func TestDownloadBesideAnEngineThatIsNotRunningIs409Busy(t *testing.T) {
+	for name, make_ := range map[string]func(*dlRig){
+		"pulling": func(d *dlRig) {
+			d.f.gate = make(chan struct{})
+			putEngine(d.a, "e1", goodArgs())
+		},
+		"starting": func(d *dlRig) {
+			release := make(chan struct{})
+			d.t.Cleanup(func() { close(release) })
+			d.f.onCreate = func() { <-release }
+			putEngine(d.a, "e1", goodArgs())
+			eventually(d.t, "the create", func() bool { return d.f.count(&d.f.creates) == 1 })
+		},
+		"failed": func(d *dlRig) {
+			d.f.ensureErr = errors.New("registry unreachable")
+			putEngine(d.a, "e1", goodArgs())
+			waitPhase(d.t, d.a, "e1", "FAILED")
+		},
+		"stopping": func(d *dlRig) {
+			d.runEngine()
+			release := make(chan struct{})
+			d.t.Cleanup(func() { close(release) })
+			d.f.stopGate = release
+			callAgent(d.a, "DELETE", "/v1/engine/e1", "", agentKey)
+		},
+		"exited":   func(d *dlRig) { d.runEngine(); d.f.setState("exited", 1) },
+		"removing": func(d *dlRig) { d.runEngine(); d.f.setState("removing", 0) },
+		"created":  func(d *dlRig) { d.runEngine(); d.f.setState("created", 0) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDL(t, threeFiles())
+			make_(d)
+			for _, id := range []string{"e1", "e1-s1"} {
+				code, body := d.put(id, dlBody("", "config.json"))
+				wantCall(t, "download "+id, code, body, 409, `{"code":"machine_busy"}`)
+			}
+			if d.hub.count("tree") != 0 {
+				t.Error("a refused download reached the hub")
+			}
+		})
+	}
+}
+
+func TestASecondDownloadBesideTheEngineIs409AndTheFirstGoesOn(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.runEngine()
+	gate := make(chan struct{})
+	d.hold("model.safetensors", 10_000, gate)
+	d.put("e1-s1", dlBody("", "model.safetensors"))
+	code, body := d.put("e1-s2", dlBody("", "config.json"))
+	wantCall(t, "a second id", code, body, 409, `{"code":"machine_busy"}`)
+	code, body = d.put("e1-s1", dlBody("", "config.json"))
+	wantCall(t, "other files, same id", code, body, 409, `{"code":"download_conflict"}`)
+	close(gate)
+	d.waitPhase("e1-s1", "DONE")
+}
+
+func TestTheSameDownloadIs200WhateverTheEngineDoes(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.runEngine()
+	gate := make(chan struct{})
+	d.hold("model.safetensors", 10_000, gate)
+	d.put("e1-s1", dlBody("", "model.safetensors"))
+	d.waitPhase("e1-s1", "DOWNLOADING")
+	release := make(chan struct{})
+	d.f.stopGate = release
+	callAgent(d.a, "DELETE", "/v1/engine/e1", "", agentKey)
+	code, body := d.put("e1-s1", dlBody("", "model.safetensors"))
+	wantCall(t, "running, the engine stops", code, body, 200, `{"id":"e1-s1","phase":"DOWNLOADING"}`)
+	close(gate)
+	d.waitPhase("e1-s1", "DONE")
+	code, body = d.put("e1-s1", dlBody("", "model.safetensors"))
+	wantCall(t, "done, the engine stops", code, body, 200, `{"id":"e1-s1","phase":"DONE"}`)
+	code, body = d.put("e1-s2", dlBody("", "config.json"))
+	wantCall(t, "a new one while the engine stops", code, body, 409, `{"code":"machine_busy"}`)
+	close(release)
+	waitGone(t, d.a, "e1")
+}
+
+func TestDeleteOfTheEngineLeavesTheDownloadBeside(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.runEngine()
+	d.hold("model.safetensors", 10_000, make(chan struct{}))
+	d.put("e1-s1", dlBody("", "model.safetensors"))
+	d.waitPhase("e1-s1", "DOWNLOADING")
+	code, body := callAgent(d.a, "DELETE", "/v1/engine/e1", "", agentKey)
+	wantCall(t, "delete the engine", code, body, 202, `{"id":"e1","phase":"STOPPING"}`)
+	waitGone(t, d.a, "e1")
+	code, body = callAgent(d.a, "DELETE", "/v1/engine/e1", "", agentKey)
+	wantCall(t, "delete the engine again", code, body, 200, `{}`)
+	if got, want := d.status(), idle(`{"id":"e1-s1","phase":"PULLING"}`); got != want {
+		t.Errorf("the download as the engine: %s, want %s", got, want)
+	}
+	if s := d.read("e1-s1"); s.Phase != "DOWNLOADING" {
+		t.Errorf("the download after the engine went: %+v", s)
+	}
+	code, body = d.del("e1-s1", "")
+	wantCall(t, "delete the download", code, body, 200, `{"id":"e1-s1","phase":"CANCELLED"}`)
+	if got := d.status(); got != idle("null") {
+		t.Errorf("after both deletes: %s", got)
+	}
+}
+
+// The id of a download may be the engine's own: DELETE of the engine stops the engine and leaves the download.
+func TestDeleteOfTheEngineWithADownloadOfItsIdStopsTheEngine(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.runEngine()
+	d.hold("model.safetensors", 10_000, make(chan struct{}))
+	d.put("e1", dlBody("", "model.safetensors"))
+	d.waitPhase("e1", "DOWNLOADING")
+	code, body := callAgent(d.a, "DELETE", "/v1/engine/e1", "", agentKey)
+	wantCall(t, "delete the engine", code, body, 202, `{"id":"e1","phase":"STOPPING"}`)
+	eventually(t, "the engine to stop", func() bool { return d.f.count(&d.f.stops) == 1 })
+	if s := d.read("e1"); s.Phase != "DOWNLOADING" {
+		t.Errorf("the download of the same id: %+v", s)
+	}
+}
+
+func TestEnginePutBesideADownloadAnswersAsBefore(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.runEngine()
+	d.hold("model.safetensors", 10_000, make(chan struct{}))
+	d.put("e1-s1", dlBody("", "model.safetensors"))
+	code, body := putEngine(d.a, "e1", goodArgs())
+	wantCall(t, "the same engine", code, body, 200, `{"id":"e1","phase":"RUNNING"}`)
+	code, body = putEngine(d.a, "e1", goodWith("--max-num-seqs", "8"))
+	wantCall(t, "another body", code, body, 409, `{"code":"engine_conflict"}`)
+	for _, id := range []string{"e2", "e1-s1"} {
+		code, body = putEngine(d.a, id, goodArgs())
+		wantCall(t, "engine "+id, code, body, 409, `{"code":"machine_busy"}`)
+	}
+	if code, _ := d.get("e1-s1"); code != 200 {
+		t.Errorf("the download went with an engine put: %d", code)
+	}
+}
+
+func TestDockerDownDuringADownloadIs503ExceptForTheDownloadRead(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.hold("model.safetensors", 10_000, make(chan struct{}))
+	d.put("d1", dlBody("", "model.safetensors"))
+	d.f.mu.Lock()
+	d.f.findErr = errors.New("docker is gone")
+	d.f.mu.Unlock()
+	for _, c := range [][2]string{{"GET", "/v1/status"}, {"GET", "/v1/engine/d1"}, {"GET", "/v1/engine/d1/gpu"}, {"DELETE", "/v1/engine/d1"}} {
+		code, body := callAgent(d.a, c[0], c[1], "", agentKey)
+		wantCall(t, c[0]+" "+c[1], code, body, 503, `{"code":"docker_unavailable"}`)
+	}
+	code, body := d.put("d1", dlBody("", "model.safetensors"))
+	wantCall(t, "PUT download", code, body, 503, `{"code":"docker_unavailable"}`)
+	d.read("d1")
+}
+
+// ---- the status: the disk and the cache ----
+
+// cached is the end of a status body: the member cached with these models.
+func cached(models ...string) string { return `,"cached":[` + strings.Join(models, ",") + `]}` }
+
+func model(repo string, bytes int, inUse bool) string {
+	return fmt.Sprintf(`{"repo":%q,"bytes":%d,"inUse":%t}`, repo, bytes, inUse)
+}
+
+func TestStatusVersion3SaysTheFreeDiskAndTheCachedModels(t *testing.T) {
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.a.free = func(string) (uint64, error) { return 5_000_000_000, nil } // room for the download below
+	full := func() string {
+		_, body := callAgent(d.a, "GET", "/v1/status", "", agentKey)
+		return body
+	}
+	if got, want := full(), strings.TrimSuffix(idle("null"), "}")+`,"diskFreeBytes":5000000000`+cached(); got != want {
+		t.Errorf("an empty cache: %s, want %s", got, want)
+	}
+	now := time.Now()
+	old := savedModel(t, d.root, "old/one", 1000, now.Add(-72*time.Hour))
+	if err := os.WriteFile(filepath.Join(old, "blobs", "x.incomplete"), make([]byte, 500), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	served := savedModel(t, d.root, "org/model", 2000, now.Add(-48*time.Hour))
+	savedModel(t, d.root, "new/two", 3000, now.Add(-24*time.Hour))
+	d.runEngine()
+	d.hold("model.safetensors", 10_000, make(chan struct{}))
+	d.put("e1-s1", dlBody("", "model.safetensors"))
+	d.wait("e1-s1", "the first bytes", func(s dlStatus) bool { return s.DoneBytes == 10_000 })
+	chtimes(t, d.dir(), now.Add(-96*time.Hour)) // the order is by use: the one being fetched has no stamp yet
+	chtimes(t, filepath.Join(served, usedStamp), now.Add(-48*time.Hour))
+	want := strings.TrimSuffix(idle(`{"id":"e1","phase":"RUNNING"}`), "}") + `,"diskFreeBytes":5000000000` +
+		cached(model("acme/model-x", 10_000, true), model("old/one", 1500, false), model("org/model", 2000, true), model("new/two", 3000, false))
+	if got := full(); got != want {
+		t.Errorf("served and downloading:\n%s, want\n%s", got, want)
+	}
+	d.a.free = func(string) (uint64, error) { return 0, errors.New("no reading") }
+	d.del("e1-s1", "")
+	code, body := callAgent(d.a, "GET", "/v1/status", "", agentKey)
+	if code != 200 || !strings.Contains(body, `"diskFreeBytes":null,`) || !strings.Contains(body, model("acme/model-x", 10_000, false)) {
+		t.Errorf("unreadable disk, the download cancelled: %d %s", code, body)
+	}
+	d.f.mu.Lock()
+	d.f.ctr.Repo = "" // an engine an older agent started: what it serves is not known
+	d.f.mu.Unlock()
+	if got := full(); strings.Contains(got, `"inUse":false`) || !strings.Contains(got, model("old/one", 1500, true)) {
+		t.Errorf("an engine without the label: %s", got)
+	}
+}
+
+func TestCachedKnowsTheServedModelWhileTheEnginePullsAndStops(t *testing.T) {
 	d := newDL(t, threeFiles())
+	now := time.Now()
+	savedModel(t, d.root, "old/one", 1000, now.Add(-72*time.Hour))
+	savedModel(t, d.root, "org/model", 2000, now.Add(-48*time.Hour))
+	want := cached(model("old/one", 1000, false), model("org/model", 2000, true))
+	check := func(when string) {
+		t.Helper()
+		if _, body := callAgent(d.a, "GET", "/v1/status", "", agentKey); !strings.HasSuffix(body, want) {
+			t.Errorf("%s: %s", when, body)
+		}
+	}
+	gate, release := make(chan struct{}), make(chan struct{})
+	d.f.gate, d.f.stopGate = gate, release
 	putEngine(d.a, "e1", goodArgs())
+	check("pulling")
+	close(gate)
 	waitPhase(t, d.a, "e1", "RUNNING")
-	for _, id := range []string{"e1", "d1"} {
-		code, body := d.put(id, dlBody("", "config.json"))
-		wantCall(t, "download "+id, code, body, 409, `{"code":"machine_busy"}`)
-	}
-	if d.hub.count("tree") != 0 {
-		t.Error("a refused download reached the hub")
-	}
+	check("running")
+	callAgent(d.a, "DELETE", "/v1/engine/e1", "", agentKey)
+	check("stopping")
+	close(release)
+	waitGone(t, d.a, "e1")
 }
 
 func TestEnginePutWhileDownloadActiveIs409Busy(t *testing.T) {
@@ -361,7 +614,7 @@ func TestUnknownMemberIs400(t *testing.T) {
 	good := dlBody(goodToken, "config.json")
 	for name, body := range map[string]string{
 		"an extra member":  strings.Replace(good, "{", `{"extra":1,`, 1),
-		"an engine member": strings.Replace(good, "{", `{"image":"x",`, 1),
+		"an engine member": strings.Replace(good, "{", `{"args":[],`, 1),
 		"two objects":      good + good,
 		"cut off":          good[:len(good)-3],
 		"empty":            "",
@@ -560,6 +813,8 @@ func TestDeleteEngineCancelsTheDownloadOfThatId(t *testing.T) {
 	awaitEntered(t, entered)
 	code, body := callAgent(d.a, "DELETE", "/v1/engine/d1", "", agentKey)
 	wantCall(t, "delete engine", code, body, 202, `{"id":"d1","phase":"STOPPING"}`)
+	code, body = d.put("d1", dlBody("", "model.safetensors")) // not "it runs": it is going away
+	wantCall(t, "the same put while it is cancelled", code, body, 409, `{"code":"machine_busy"}`)
 	code, body = callAgent(d.a, "GET", "/v1/engine/d1", "", agentKey)
 	if code != 200 || !strings.Contains(body, `"phase":"STOPPING"`) {
 		t.Errorf("GET engine while it stops: %d %s", code, body)
@@ -605,6 +860,239 @@ func TestRestartResumes(t *testing.T) {
 		t.Errorf("the second transfer asked for %q, want only the missing bytes", last.rng)
 	}
 	r.mustRead(filepath.Join(r.dir(), "snapshots", testRev, "model.safetensors"), data)
+}
+
+func TestRestartResumesBesideTheEngine(t *testing.T) {
+	data := fill(9, 600_000)
+	r := newRig(t, map[string][]byte{"model.safetensors": data}, "model.safetensors")
+	first := dlAgent(t, r, log.New(io.Discard, "", 0))
+	first.runEngine()
+	gate := make(chan struct{})
+	first.hold("model.safetensors", 200_000, gate)
+	first.put("e1-s1", dlBody("", "model.safetensors"))
+	first.wait("e1-s1", "the bytes before the restart", func(s dlStatus) bool { return s.DoneBytes == 200_000 })
+	first.del("e1-s1", "")
+	close(gate)
+
+	again := dlAgent(t, r, log.New(io.Discard, "", 0))
+	again.a.docker, again.f = first.f, first.f // the container stays; the agent's memory does not
+	code, body := again.get("e1-s1")
+	wantCall(t, "the new agent", code, body, 404, `{"code":"unknown_download"}`)
+	_, body = callAgent(again.a, "GET", "/v1/status", "", agentKey)
+	if !strings.HasPrefix(body, strings.TrimSuffix(idle(`{"id":"e1","phase":"RUNNING"}`), "}")) || !strings.Contains(body, model("acme/model-x", 200_000, false)) {
+		t.Errorf("status after the restart: %s", body)
+	}
+	code, body = again.put("e1-s1", dlBody("", "model.safetensors"))
+	wantCall(t, "put on the new agent", code, body, 202, `{"id":"e1-s1","phase":"CHECKING"}`)
+	again.waitPhase("e1-s1", "DONE")
+	cdn := r.hub.seen("cdn")
+	if last := cdn[len(cdn)-1]; last.rng != "bytes=200000-" {
+		t.Errorf("the second transfer asked for %q, want only the missing bytes", last.rng)
+	}
+}
+
+// ---- the image ----
+
+var otherImage = "registry.example/engine@sha256:" + strings.Repeat("0", 64)
+
+// imageBody is dlBody with the member image.
+func imageBody(image string, files ...string) string {
+	return strings.Replace(dlBody("", files...), "{", `{"image":"`+image+`",`, 1)
+}
+
+// roomy gives the machine a disk with room for any image.
+func (d *dlRig) roomy() { d.a.free = func(string) (uint64, error) { return 1 << 40, nil } }
+
+// pulling makes the fake's next pull report what the test sends and end when the gate is closed.
+func (d *dlRig) pulling() (figs chan pullFigures, gate chan struct{}) {
+	figs, gate = make(chan pullFigures), make(chan struct{})
+	d.f.mu.Lock()
+	defer d.f.mu.Unlock()
+	d.f.figs, d.f.gate = figs, gate
+	return
+}
+
+func said(t *testing.T, figs chan pullFigures, f pullFigures) {
+	t.Helper()
+	select {
+	case figs <- f:
+	case <-time.After(5 * time.Second):
+		t.Error("no pull takes the figures")
+	}
+}
+
+// waitFigures waits until the download's answer has this phase and these bytes, every file being done.
+func (d *dlRig) waitFigures(id, phase string, done, total int64) {
+	d.t.Helper()
+	var last dlStatus
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		if last = d.read(id); last.Phase == phase && last.DoneBytes == done && last.TotalBytes == total && last.FilesDone == last.FilesTotal {
+			return
+		}
+	}
+	d.t.Fatalf("want %s %d of %d, got %+v", phase, done, total, last)
+}
+
+func TestADownloadWithAnImageIsDoneOnlyWhenTheImageIsPulled(t *testing.T) {
+	const size = 6 + 600_000 // config.json and model.safetensors
+	d := newDL(t, threeFiles(), "model.safetensors")
+	d.roomy()
+	d.runEngine()
+	figs, gate := d.pulling()
+	body := imageBody(testImage, "config.json", "model.safetensors")
+	code, got := d.put("e1-s1", body)
+	wantCall(t, "put", code, got, 202, `{"id":"e1-s1","phase":"CHECKING"}`)
+	eventually(t, "the pull of the download", func() bool { return d.f.count(&d.f.ensured) == 2 }) // the engine's was the first
+	d.waitFigures("e1-s1", "CHECKING", size, 0) // before the first figure
+	code, got = d.put("e1-s1", body)
+	wantCall(t, "the same PUT while the image is pulled", code, got, 200, `{"id":"e1-s1","phase":"CHECKING"}`)
+	said(t, figs, pullFigures{done: 100, layers: 2, left: 2})
+	d.waitFigures("e1-s1", "DOWNLOADING", size+100, 0) // a total nobody knows yet
+	said(t, figs, pullFigures{done: 1000, total: 4000, layers: 2, left: 1})
+	d.waitFigures("e1-s1", "DOWNLOADING", size+1000, size+4000)
+	n := int64(1000)
+	d.wait("e1-s1", "the speed of the pull", func(s dlStatus) bool {
+		n++
+		said(t, figs, pullFigures{done: n, total: 4000, layers: 2, left: 1})
+		return s.BytesPerSecond > 0
+	})
+	said(t, figs, pullFigures{done: 4000, total: 4000, layers: 2}) // Docker unpacks
+	d.waitFigures("e1-s1", "CHECKING", size+4000, size+4000)
+	if s := d.read("e1-s1"); s.BytesPerSecond != 0 {
+		t.Errorf("speed while it unpacks: %+v", s)
+	}
+	close(gate)
+	d.waitPhase("e1-s1", "DONE")
+	d.waitFigures("e1-s1", "DONE", size+4000, size+4000)
+	code, got = d.put("e1-s1", body)
+	wantCall(t, "the same PUT when done", code, got, 200, `{"id":"e1-s1","phase":"DONE"}`)
+}
+
+// The pull at start is under way when the download wants its image. Only a pull of that very image is the download's.
+func TestOnlyThePullOfItsOwnImageCountsForADownload(t *testing.T) {
+	for name, c := range map[string]struct {
+		image, phase string
+		bytes        int64 // of the image, in the end
+	}{
+		"the pull at start brings it":    {testImage, "DOWNLOADING", 4000},
+		"the pull at start is of another": {otherImage, "CHECKING", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDL(t, threeFiles())
+			d.roomy()
+			d.a.entries = append(d.a.entries, otherImage) // a.images[0] stays the one of the pull at start
+			figs, gate := d.pulling()
+			ended := atStart(d.a)
+			said(t, figs, pullFigures{done: 1000, total: 4000, layers: 2, left: 1})
+			d.put("d1", imageBody(c.image, "config.json"))
+			if c.bytes > 0 {
+				d.waitFigures("d1", c.phase, 6+1000, 6+4000)
+				said(t, figs, pullFigures{done: 4000, total: 4000, layers: 2})
+			} else {
+				d.waitFigures("d1", c.phase, 6, 0)
+			}
+			close(gate)
+			awaitEnd(t, ended)
+			d.waitPhase("d1", "DONE")
+			d.waitFigures("d1", "DONE", 6+c.bytes, 6+c.bytes)
+		})
+	}
+}
+
+func TestAnImageThatIsNotAllowedIs422AndAnotherImageIsAConflict(t *testing.T) {
+	d := newDL(t, threeFiles())
+	code, got := d.put("d1", imageBody(otherImage, "config.json"))
+	wantCall(t, "not allowed", code, got, 422, `{"code":"image_not_allowed"}`)
+	if code, _ := d.get("d1"); code != 404 || d.hub.count("tree") != 0 {
+		t.Errorf("a refused image started something: GET %d, %d tree calls", code, d.hub.count("tree"))
+	}
+	d.a.entries = append(d.a.entries, otherImage)
+	d.f.has = true
+	d.put("d1", imageBody(testImage, "config.json"))
+	d.waitPhase("d1", "DONE")
+	for what, body := range map[string]string{"another image": imageBody(otherImage, "config.json"), "no image": dlBody("", "config.json")} {
+		code, got = d.put("d1", body)
+		wantCall(t, what+" on the same id", code, got, 409, `{"code":"download_conflict"}`)
+	}
+}
+
+func TestAFailedImagePullIsImagePullFailedAndTheSamePutStartsAgain(t *testing.T) {
+	for name, c := range map[string]struct{ inspect, pull error }{
+		"the inspect": {inspect: errors.New("docker: 500 no daemon")},
+		"the pull":    {pull: errors.New("docker: pull failed: manifest unknown")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := &syncBuf{}
+			d := dlAgent(t, newRig(t, threeFiles()), log.New(logs, "", 0))
+			d.roomy()
+			d.f.hasErr, d.f.ensureErr = c.inspect, c.pull
+			body := imageBody(testImage, "config.json")
+			d.put("d1", body)
+			if s := d.waitPhase("d1", "FAILED"); s.Error == nil || *s.Error != "image_pull_failed" {
+				t.Errorf("failed: %+v", s)
+			}
+			for _, line := range []string{"pull: " + errors.Join(c.inspect, c.pull).Error() + "\n", "download d1: image_pull_failed\n"} {
+				if !strings.Contains(logs.String(), line) {
+					t.Errorf("the log lacks %q: %s", line, logs.String())
+				}
+			}
+			if c.inspect != nil && d.hub.count("tree") != 0 {
+				t.Error("a machine whose images cannot be read fetched files")
+			}
+			d.f.mu.Lock()
+			d.f.hasErr, d.f.ensureErr = nil, nil
+			d.f.mu.Unlock()
+			code, got := d.put("d1", body)
+			wantCall(t, "the same PUT", code, got, 202, `{"id":"d1","phase":"CHECKING"}`)
+			d.waitPhase("d1", "DONE")
+		})
+	}
+}
+
+func TestDeleteDuringTheImagePullIsCancelled(t *testing.T) {
+	logs := &syncBuf{}
+	d := dlAgent(t, newRig(t, threeFiles()), log.New(logs, "", 0))
+	d.roomy()
+	d.pulling()
+	d.put("d1", imageBody(testImage, "config.json"))
+	eventually(t, "the pull", func() bool { return d.f.count(&d.f.ensured) == 1 })
+	code, got := d.del("d1", "")
+	wantCall(t, "delete", code, got, 200, `{"id":"d1","phase":"CANCELLED"}`)
+	if s := d.read("d1"); s.Error != nil || strings.Contains(logs.String(), "pull:") {
+		t.Errorf("a cancel is no failed pull: %+v, log %s", s, logs.String())
+	}
+}
+
+func TestNoRoomForTheImageMovesNoByte(t *testing.T) {
+	d := newDL(t, threeFiles())
+	d.a.free = func(string) (uint64, error) { return 30 << 30, nil }
+	short := func(id string, need int64) {
+		t.Helper()
+		d.put(id, imageBody(testImage, "config.json"))
+		s := d.waitPhase(id, "FAILED")
+		if s.Error == nil || *s.Error != "disk_short" || s.NeedBytes != need || s.FreeBytes != 30<<30 {
+			t.Errorf("%s: %+v, want disk_short with needBytes %d", id, s, need)
+		}
+		if d.f.count(&d.f.ensured) != 0 {
+			t.Errorf("%s: an image was pulled into a disk that has no room for it", id)
+		}
+	}
+	short("d1", 6+40<<30+1<<30) // the file, the image and the margin
+	if n := d.hub.count("resolve"); n != 0 {
+		t.Errorf("%d file requests before the room was there", n)
+	}
+	d.put("d2", dlBody("", "config.json"))
+	d.waitPhase("d2", "DONE")
+	short("d3", 40<<30+1<<30) // every file is cached: the image still needs its room
+	d.f.mu.Lock()
+	d.f.has = true
+	d.f.mu.Unlock()
+	d.put("d4", imageBody(testImage, "config.json")) // the image is there: no extra room
+	d.waitPhase("d4", "DONE")
+	d.waitFigures("d4", "DONE", 6, 6)
+	if d.f.count(&d.f.ensured) != 0 {
+		t.Error("an image that is there was pulled")
+	}
 }
 
 // ---- the token ----
