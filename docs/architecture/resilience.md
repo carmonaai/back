@@ -139,10 +139,13 @@ a retry would replay tokens the client has — the stream carries the error and 
 | deployment → engine (watch and checks) | 3 s | health 3 s; the three reads of the check 5 s each; the first completion 60 s; each for the whole exchange, no retry; bodies cut at 64 KiB, the metrics at 2 MiB; the completion goes out on a connection of its own, because an engine may close its socket after each answer and a POST is never repeated; a missed check is one log line (deployment, run, code, try) | `EngineProbe` |
 | gateway/inference → Valkey | 1 s | 1 s in the gateway, 500 ms in inference | `spring.data.redis` |
 
-The engine pool is its own `ConnectionProvider` with `maxConnections: 64`, a 1 s `pendingAcquireTimeout` and
-a 4 s `maxIdleTime` — under the engines' 5 s keep-alive, so a closed socket is never reused. A full pool
-refuses at once instead of queueing for reactor-netty's 45 s default. The readers of an engine's `/metrics` and
-`/v1/models` use a second pool with the same 4 s `maxIdleTime`.
+The engine pool is its own `ConnectionProvider` with `maxConnections: 64` and a 1 s `pendingAcquireTimeout`.
+An idle connection to an `http` engine is closed after 4 s — under the engines' 5 s keep-alive, so a closed
+socket is never reused. One to a rented machine (`https`, pinned) may stay idle for 90 s: its far end is the
+agent's TLS proxy, which closes no idle connection, so a chat after a quiet minute pays no new handshake. An
+open connection carries no further request once its address has another pin, or none. A full pool refuses at
+once instead of queueing for reactor-netty's 45 s default. The readers of an engine's `/metrics` and
+`/v1/models` use a second pool with a 4 s `maxIdleTime` for every address.
 
 ## Circuit breakers and bulkheads, per route
 
