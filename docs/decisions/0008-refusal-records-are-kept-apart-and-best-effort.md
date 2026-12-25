@@ -27,7 +27,7 @@ Chosen: the first option.
 ### Consequences
 
 - The window read shows refusals as their own count (`refused`, a floor in a capped minute) beside the deployment's error rate. The error rate counts only the requests that reached the engine.
-- The operator alert `ErrorShareHigh` is a separate ratio over `carmona_inference_requests_total`, and it does count a refusal that names a model.
+- The operator alert `ErrorShareHigh` is a separate ratio over `carmona_inference_requests_total`, and it does count a refusal that names a model, except `model_switching`.
 - A restart without the last post loses what the buffer held.
 - Refusals before the deployment is known leave no record at all. That is recorded in [known gaps](../reference/gaps.md).
 
