@@ -4,6 +4,24 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-25, a broken pull of an engine image is tried again
+
+The machine agent tries a pull that breaks up to 5 times, with waits of 2, 4, 8 and 16 seconds, before it answers `image_pull_failed`; one reset connection no longer ends a launch. What a new try cannot help, an image the registry does not have or refuses, or a full disk, still fails at once. See [the image pull](operations/own-machine.md#the-image-pull).
+
+## 2026-12-25, batches wait for a model change
+
+batch-service has a new internal call, [`PUT /internal/batch-holds`](services/batch.md#batches-wait-while-a-model-is-changed): while it is repeated, the batches of a model made after a given time wait, and the answer counts the lines the older ones still have to run. A worker answered `503 model_switching` now takes other batches until the answer's `Retry-After`, without counting an attempt. batch-service mounts the internal secret from now on and does not start without it.
+
+## 2026-12-25, a model being changed says so to new chats
+
+While the model of a deployment is being changed, a new chat for it gets [503 `model_switching`](services/inference.md#what-the-service-refuses), which names the old model and the new one and carries a `Retry-After`; requests accepted before, also the queued ones, finish. It is not billed, it leaves a refusal record, and [`ErrorShareHigh`](operations/alerts.md#errorsharehigh) leaves it out. inference-service also answers [`GET /internal/in-flight`](services/inference.md#the-routes), the requests in flight of a registered model over all its replicas.
+## 2026-12-25, the agent accepts speed settings and lists its flags
+
+The machine agent now accepts `--max-num-batched-tokens`, `--kv-offloading-size` and `--speculative-config` (drafting with the model's own head only) for vLLM and `-t` for llama.cpp, each within a closed range, and its status lists the flags it accepts for each engine kind. With `--kv-offloading-size` the engine's shared memory grows by that much, and the machine needs 16 GiB of RAM beyond it. The platform sends none of the four yet. See [the speed settings](operations/own-machine.md#the-speed-settings) and [ADR 0011](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md).
+
+## 2026-12-25, the agent says what the machine is and where a download's time went
+
+The status of the machine agent now holds `machine`, the cores and the memory in bytes. Its [GPU read](operations/own-machine.md#the-gpu-read) gives each card's driver version, power limit, highest power limit, PCIe generation and PCIe width too, and a download answers `timing`: the milliseconds the files took and those spent on the network, writing, hashing and flushing to disk, with the protocol. The backend does not read these yet, and the customer's answers do not change. See [the download routes](operations/own-machine.md#the-download-routes).
 ## 2026-12-25, a check before another model goes onto a running machine
 
 A new read, [`GET /organizations/{org}/deployments/{name}/swap-check`](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check), says whether another model could take the place of the one a deployment serves on the machine it has, what it would run with and how long the change would take; it writes nothing, and nothing changes the model yet. It has its own gateway route.
@@ -17,7 +35,7 @@ The machine agent reads an optional `AGENT_MORE_IMAGES`, engine images in the fo
 
 ## 2026-12-25, the agent's download can bring the engine image
 
-A `PUT /v1/download/{id}` of the machine agent may name an `image` of its allow list. The download is then `DONE` only when that image is on the machine too, 40 GiB of room are asked for it before the first byte, and a failed pull ends it as `image_pull_failed`. See [the download routes](operations/own-machine.md#the-download-routes).
+A `PUT /v1/download/{id}` of the machine agent may name an `image` of its allow list. The download is then `DONE` only when that image is on the machine too, when it has to be pulled 40 GiB of room are asked for it before the first byte, and a failed pull ends it as `image_pull_failed`. See [the download routes](operations/own-machine.md#the-download-routes).
 
 ## 2026-12-25, the agent downloads beside a running engine
 

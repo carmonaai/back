@@ -368,6 +368,7 @@ services:
     environment:
       <<: *database
       CARMONA_BATCH_ERASE_EVERY: 5s   # prototype: a closed organization's batch data goes within seconds
+    secrets: [internal_token]   # BE-24: the internal-endpoint secret; the gateway has no such line on purpose
     depends_on:
       db: { condition: service_healthy }
       organization: { condition: service_healthy }

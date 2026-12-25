@@ -10,3 +10,5 @@ var errNoSpaceInfo = errors.New("no space information on this system")
 func freeBytes(string) (uint64, error) { return 0, errNoSpaceInfo }
 
 func memAvailable() (uint64, error) { return 0, errNoSpaceInfo }
+
+func memTotal() (uint64, error) { return 0, errNoSpaceInfo }

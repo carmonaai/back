@@ -57,10 +57,10 @@ entry that was never confirmed is claimed again after `carmona.inference.usage-c
 ## Refusal records and the request id in the logs
 
 A request refused for an organization's own deployment is no usage event. If the refusal came after
-the model was found, the model is the caller's own, and the code is one of fifteen (`unsupported_n`, `unsupported_parameter`,
+the model was found, the model is the caller's own, and the code is one of sixteen (`unsupported_n`, `unsupported_parameter`,
 `invalid_messages`, `unsupported_content`, `invalid_max_tokens`, `unsupported_service_tier`, `invalid_reasoning_effort`,
 `context_length_exceeded`, `control_token_in_content`, `invalid_role`, `nesting_too_deep`, `rate_limit_exceeded`, `model_busy`,
-`resource_unavailable`, `engine_unavailable`), `RefusalRecords` leaves a record. A refusal of a public model, of a batch line, before the
+`resource_unavailable`, `engine_unavailable`, `model_switching`), `RefusalRecords` leaves a record. A refusal of a public model, of a batch line, before the
 model is found or by the gateway leaves none.
 
 The record is best effort ([why](../decisions/0008-refusal-records-are-kept-apart-and-best-effort.md)), the opposite of a usage event, because money is charged from the event and nothing from a refusal. On the

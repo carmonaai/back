@@ -143,8 +143,8 @@ appears to pass behind a service rather than through it. The edge to deployment-
 | `model-service` | `models` | `model`, `model_clock` | none: five internal calls, no gateway route |
 | `usage-service` | `usage` | `usage_event` and `refused_request` (daily partitions, 90 days), `usage_window`, `usage_seal` | `/usage/organizations/{id}/summary`, and `/usage/organizations/{organization}/deployments/{name}/requests` and `/window`, and `/usage/organizations/{organization}/deployment-requests` |
 | `billing-service` | `billing` | `price`, `ledger_entry`, `balance`, `billing_cursor`, `unpriced_charge` | `/billing/organizations/{id}/balance`, `/billing/organizations/{id}/ledger` |
-| `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line` | `/v1/files/**`, `/v1/batches/**` |
-| `inference-service` | — | nothing durable; usage goes to a Valkey stream | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` |
+| `batch-service` | `batch` | `file` (the content is in S3), `batch`, `batch_line`, `batch_hold` | `/v1/files/**`, `/v1/batches/**`; one internal route that has no gateway route |
+| `inference-service` | — | nothing durable; usage goes to a Valkey stream | `/v1/chat/completions`, `/v1/models`, `/v1/models/**`; with the registry on, one internal route that has no gateway route |
 | `mcp-service` | — | nothing | `/mcp` |
 
 Eight services hold a schema in one Postgres, created by Flyway and versioned by date. Where Hibernate is used

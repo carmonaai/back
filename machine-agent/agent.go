@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,6 +47,10 @@ var (
 	keyRe  = regexp.MustCompile(`^[\x21-\x7E]{16,256}$`)
 	intRe  = regexp.MustCompile(`^[1-9][0-9]{0,6}$`)
 	fracRe = regexp.MustCompile(`^0\.([0-9]{1,2})$`)
+
+	// draftRe is the one drafting value, with the draft head inside the model. A "model" in it would make the engine load a second repository nobody
+	// checked, so it is one fixed text with one digit and is never read as JSON.
+	draftRe = regexp.MustCompile(`^\{"method":"mtp","num_speculative_tokens":[1-4]\}$`)
 )
 
 func validID(id string) bool { return idRe.MatchString(id) }
@@ -97,6 +102,26 @@ var flags = map[string]rule{
 	"--enable-per-request-metrics":   {},
 	"--enable-auto-tool-choice":      {},
 	"--language-model-only":          {}, // a model that also reads images is served as a text chat: no image tower is built
+
+	// The speed settings. Each name and value form is the same in vLLM 0.30.0 and 0.35.0 (vllm/engine/arg_utils.py).
+	"--max-num-batched-tokens": {between(2048, 65536)},
+	"--kv-offloading-size":     {between(1, 1024)}, // GiB of the conversation cache in RAM: see offloadGiB
+	"--speculative-config":     {matches(draftRe)},
+}
+
+// offloadSpareGiB is the RAM that must stay free beside the cache of --kv-offloading-size, for the engine, Docker and the system: our judgment, not
+// measured.
+const offloadSpareGiB = 16
+
+// offloadGiB is the size of --kv-offloading-size in arguments validate has accepted, 0 without it. The cache is a file in /dev/shm, so the number sizes
+// that and must fit the machine's RAM. Only the vllm table holds the flag, and no value or repository starts with a dash.
+func offloadGiB(args []string) int {
+	i := slices.Index(args, "--kv-offloading-size")
+	if i < 0 {
+		return 0
+	}
+	n, _ := strconv.Atoi(args[i+1])
+	return n
 }
 
 var required = []string{"--revision", "--served-model-name", "--host", "--port"}
@@ -187,7 +212,7 @@ const (
 
 // Spec is what the agent asks Docker to create. The Docker settings of PLAN 3.6 (all GPUs, shm 2 GiB, the cache volume,
 // the engine port published on one host address only (config.bind), stop timeout 660, no restart, no-new-privileges) belong to the
-// Docker client, never to the request.
+// Docker client, never to the request; the one thing a request moves is how far shm grows (ShmExtraGiB).
 type Spec struct {
 	ID    string // the label carmona.engine
 	Name  string // carmona-engine-<id>
@@ -196,6 +221,8 @@ type Spec struct {
 	Args  []string
 	Env   map[string]string
 	Repo  string // the label carmona.repo: the repository the engine serves
+
+	ShmExtraGiB int // shm over the 2 GiB of every engine: offloadGiB of the arguments
 }
 
 // Container is the one container that carries the label carmona.engine.
@@ -235,8 +262,10 @@ type Docker interface {
 	ExecRunning(ctx context.Context, id string) (bool, error)
 }
 
-// gpuCmd is the one command the agent runs in an engine's container. Nothing of a request is in it.
-var gpuCmd = []string{"nvidia-smi", "--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw", "--format=csv,noheader,nounits"}
+// gpuCmd is the one command the agent runs in an engine's container. Nothing of a request is in it. nvidia-smi refuses the whole command for a name
+// it does not know, so a name comes in only after a check against its --help-query-gpu.
+var gpuCmd = []string{"nvidia-smi", "--query-gpu=index,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw," +
+	"driver_version,power.limit,power.max_limit,pcie.link.gen.max,pcie.link.width.current", "--format=csv,noheader,nounits"}
 
 func containerName(id string) string { return "carmona-engine-" + id }
 
@@ -258,7 +287,7 @@ type record struct {
 type Agent struct {
 	key     string
 	images  []string // the bare references, what /v1/status answers
-	entries []string // AGENT_ALLOWED_IMAGES as set: "kind=ref" or a bare ref (vllm)
+	entries []string // AGENT_ALLOWED_IMAGES and then AGENT_MORE_IMAGES, as set: "kind=ref" or a bare ref (vllm)
 	docker  Docker
 	log     *log.Logger
 	mu      sync.Mutex
@@ -275,9 +304,13 @@ type Agent struct {
 	free func(dir string) (uint64, error) // free bytes under dir (space_linux.go); tests replace it
 	mem  func() (uint64, error)           // available memory in bytes (space_linux.go); tests replace it
 
+	pullBackoff func(try int) time.Duration // the wait after try number try of a pull that broke (pullImage)
+
 	gpu        sync.Mutex    // held by the one GPU read at a time, for its whole exec
 	gpuPending string        // the exec of a read that did not end cleanly; under gpu
 	gpuTimeout time.Duration // the three calls of a read, together
+
+	machine machineInfo // read once, at the start
 }
 
 // newAgent takes the allow list as set: "kind=ref" entries and bare refs (vllm). images keeps the bare references, never nil.
@@ -288,7 +321,8 @@ func newAgent(key string, entries []string, d Docker, l *log.Logger) *Agent {
 		images = append(images, ref)
 	}
 	return &Agent{key: key, images: images, entries: slices.Clone(entries), docker: d, log: l, gpuTimeout: 5 * time.Second,
-		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second, free: freeBytes, mem: memAvailable}
+		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second, free: freeBytes, mem: memAvailable,
+		machine: readMachine(memTotal), pullBackoff: pullWait}
 }
 
 // engine is what is on the machine as an engine, or nil.
@@ -342,7 +376,7 @@ func (a *Agent) engine(ctx context.Context) (*engine, error) {
 
 // ---- the image pull ----
 
-// pull is the image pull under way. fig and the times are under a.mu.
+// pull is the image pull under way. fig and the times are under a.mu. fig and done are those of the try that runs, start is that of the first.
 type pull struct {
 	image                   string
 	over                    chan struct{} // closed when the pull has ended
@@ -359,9 +393,32 @@ type pullAnswer struct {
 	IdleSeconds    int64 `json:"idleSeconds"`
 }
 
+// pullTries is the most tries one pull gets.
+const pullTries = 5
+
+// pullWait is the wait after a broken try: 2, 4, 8 and 16 s, 30 s together. No wait reaches the 30 s without movement after which deployment-service
+// lets the limit of the start run on.
+func pullWait(try int) time.Duration { return time.Second << try }
+
+// hopeless are the words of a pull's error after which a new try cannot help: the registry has no such image, or none for this machine, or refuses it,
+// or the disk is full. The list names the hopeless errors and not the passing ones: an unknown text costs 30 s of waits, giving up costs the rental.
+var hopeless = []string{"manifest unknown", "not found", "denied", "unauthorized", "no matching manifest", "no space left on device"}
+
+// tryAgain says whether a new try of a pull that ended in err may help. A 4xx of Docker says the request is wrong, except a timeout and a rate limit.
+func tryAgain(err error) bool {
+	var ae *apiError
+	if errors.As(err, &ae) && ae.status < 500 && ae.status != 408 && ae.status != 429 {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	return !slices.ContainsFunc(hopeless, func(word string) bool { return strings.Contains(text, word) })
+}
+
 // pullImage makes sure the image is on the machine, one pull at a time. A caller that finds a pull under way (the one at start) waits for its end,
 // or for its own context, and then looks for itself: an image that arrived is only inspected, and after a failed pull it pulls again.
-func (a *Agent) pullImage(ctx context.Context, image string) error {
+// A try that breaks is followed by another (tryAgain, pullTries); the pull stays under way between them. secrets are taken out of the line each such
+// try logs.
+func (a *Agent) pullImage(ctx context.Context, image string, secrets ...string) error {
 	a.mu.Lock()
 	for a.pull != nil {
 		over := a.pull.over
@@ -378,7 +435,7 @@ func (a *Agent) pullImage(ctx context.Context, image string) error {
 	a.pull = p
 	a.mu.Unlock()
 	go sample(p.over, p.done.Load, &p.bps, a.speedTick)
-	err := a.docker.EnsureImage(ctx, image, func(f pullFigures) {
+	report := func(f pullFigures) {
 		p.done.Store(f.done)
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -388,7 +445,23 @@ func (a *Agent) pullImage(ctx context.Context, image string) error {
 		} else if p.downloaded.IsZero() {
 			p.downloaded = p.last
 		}
-	})
+	}
+	var err error
+	for try := 1; ; try++ {
+		if err = a.docker.EnsureImage(ctx, image, report); err == nil || try == pullTries || ctx.Err() != nil || !tryAgain(err) {
+			break
+		}
+		wait := a.pullBackoff(try)
+		a.log.Printf("pull: try %d of %d broke, again in %d s: %s", try, pullTries, int(wait.Seconds()), a.redact(err, secrets...))
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+		}
+		if ctx.Err() != nil { // also when the wait was over at the same moment: no further pull is sent
+			err = ctx.Err()
+			break
+		}
+	}
 	a.mu.Lock()
 	a.pull = nil
 	fig, down := p.fig, p.downloaded
@@ -516,6 +589,22 @@ func causes(text string) []string {
 	return lines
 }
 
+// machineInfo is what GET /v1/status says the machine is; what cannot be read is null.
+type machineInfo struct {
+	Cores       int     `json:"cores"`
+	MemoryBytes *uint64 `json:"memoryBytes"`
+}
+
+// readMachine takes the cores from the Go runtime, which counts the CPU affinity and the container's CPU quota (rounded up, and never below 2 on a
+// machine that has 2).
+func readMachine(mem func() (uint64, error)) machineInfo {
+	m := machineInfo{Cores: runtime.GOMAXPROCS(0)}
+	if n, err := mem(); err == nil {
+		m.MemoryBytes = &n
+	}
+	return m
+}
+
 func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	e, err := a.engine(r.Context())
@@ -529,13 +618,15 @@ func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := struct {
-		Version       string        `json:"version"`
-		Images        []string      `json:"images"`
-		Engine        *engineRef    `json:"engine"`
-		Download      bool          `json:"download"`
-		DiskFreeBytes *uint64       `json:"diskFreeBytes"`
-		Cached        []cachedModel `json:"cached"`
-	}{Version: "3", Images: a.images, Download: true, Cached: a.cached(e, loading)} // the disk is walked outside a.mu
+		Version       string              `json:"version"`
+		Images        []string            `json:"images"`
+		Engine        *engineRef          `json:"engine"`
+		Download      bool                `json:"download"`
+		DiskFreeBytes *uint64             `json:"diskFreeBytes"`
+		Machine       machineInfo         `json:"machine"`
+		Flags         map[string][]string `json:"flags"`
+		Cached        []cachedModel       `json:"cached"`
+	}{Version: "3", Images: a.images, Download: true, Machine: a.machine, Flags: acceptedFlags(), Cached: a.cached(e, loading)} // the disk is walked outside a.mu
 	if e != nil {
 		out.Engine = &engineRef{e.id, e.phase}
 	}
@@ -590,14 +681,15 @@ func (a *Agent) get(w http.ResponseWriter, r *http.Request, id string) {
 // ---- the GPU read ----
 
 var (
-	gpuIntRe   = regexp.MustCompile(`^[0-9]{1,9}$`)
-	gpuDecRe   = regexp.MustCompile(`^[0-9]{1,9}(\.[0-9]{1,3})?$`)
-	gpuPowerRe = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,3})?$`)
+	gpuIntRe    = regexp.MustCompile(`^[0-9]{1,9}$`)
+	gpuDecRe    = regexp.MustCompile(`^[0-9]{1,9}(\.[0-9]{1,3})?$`)
+	gpuPowerRe  = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,3})?$`)
+	gpuDriverRe = regexp.MustCompile(`^[0-9.]{1,20}$`)
 )
 
 const maxGPUs = 16
 
-// gpuCard is one card as the customer's backend reads it: a value the card does not report is null.
+// gpuCard is one card as the agent answers it (the backend reads the first six): a value the card does not report is null.
 type gpuCard struct {
 	Index              int      `json:"index"`
 	MemoryUsedMib      *int     `json:"memoryUsedMib"`
@@ -605,6 +697,13 @@ type gpuCard struct {
 	UtilizationPercent *int     `json:"utilizationPercent"`
 	TemperatureC       *int     `json:"temperatureC"`
 	PowerWatts         *float64 `json:"powerWatts"`
+
+	// The five below never cost the reading: a text that is not a value is null and the card is still answered.
+	Driver          *string  `json:"driver"`
+	PowerLimitWatts *float64 `json:"powerLimitWatts"`
+	PowerMaxWatts   *float64 `json:"powerMaxWatts"`
+	PcieGen         *int     `json:"pcieGen"`   // the highest this card reaches in this machine
+	PcieWidth       *int     `json:"pcieWidth"` // the lanes in use now
 }
 
 func unreported(s string) bool { return s == "" || s == "[N/A]" || s == "[Not Supported]" }
@@ -637,8 +736,23 @@ func optPower(s string) (v *float64, ok bool) {
 	return &w, gpuPowerRe.MatchString(s) && err == nil
 }
 
-// parseGPUs reads the lines of nvidia-smi (index, memory.used, memory.total, utilization.gpu, temperature.gpu, power.draw): one line per card, at most
-// 16, each of six fields, the index from 0 to 255 and rising. False is no reading.
+func optDriver(s string) *string {
+	if !gpuDriverRe.MatchString(s) {
+		return nil
+	}
+	return &s
+}
+
+// orNull drops the value of a text that optInt or optPower did not accept.
+func orNull[T any](v *T, ok bool) *T {
+	if !ok {
+		return nil
+	}
+	return v
+}
+
+// parseGPUs reads the lines of nvidia-smi, the fields in the order of gpuCmd: one line per card, at most 16, each of eleven fields, the index from 0 to
+// 255 and rising. False is no reading. The first six fields are strict, the five after them are not.
 func parseGPUs(lines []string) ([]gpuCard, bool) {
 	if len(lines) == 0 || len(lines) > maxGPUs {
 		return nil, false
@@ -646,7 +760,7 @@ func parseGPUs(lines []string) ([]gpuCard, bool) {
 	cards := make([]gpuCard, 0, len(lines))
 	for _, line := range lines {
 		f := strings.Split(line, ",")
-		if len(f) != 6 {
+		if len(f) != 11 {
 			return nil, false
 		}
 		for i := range f {
@@ -666,6 +780,11 @@ func parseGPUs(lines []string) ([]gpuCard, bool) {
 		if slices.Contains(oks[:], false) {
 			return nil, false
 		}
+		c.Driver = optDriver(f[6])
+		c.PowerLimitWatts = orNull(optPower(f[7]))
+		c.PowerMaxWatts = orNull(optPower(f[8]))
+		c.PcieGen = orNull(optInt(f[9]))
+		c.PcieWidth = orNull(optInt(f[10]))
 		cards = append(cards, c)
 	}
 	return cards, true
@@ -751,6 +870,12 @@ func (a *Agent) put(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if f := validate(a.entries, req); f != nil {
+		reply(w, f.status, *f)
+		return
+	}
+	// shm is memory: a cache the machine cannot hold ends with the kernel stopping processes.
+	if n := offloadGiB(req.Args); n > 0 && (a.machine.MemoryBytes == nil || uint64(n+offloadSpareGiB)<<30 > *a.machine.MemoryBytes) {
+		f := notAllowed("--kv-offloading-size")
 		reply(w, f.status, *f)
 		return
 	}
@@ -846,11 +971,11 @@ func (a *Agent) del(w http.ResponseWriter, r *http.Request, id string) {
 func (a *Agent) run(ctx context.Context, r *record, req request) {
 	defer close(r.done)
 	kind, _ := kindOf(a.entries, req.Image) // validate has found it
+	key := req.Env[kinds[kind].keyEnv]      // the one value the request's environment can hold (validate)
 	fail := func(code, step string, err error) {
 		if ctx.Err() != nil { // cancelled: the DELETE owns the end
 			return
 		}
-		key := req.Env[kinds[kind].keyEnv] // the one value the request's environment can hold (validate)
 		a.log.Printf("engine %s: %s: %s", r.id, step, a.redact(err, key))
 		// The record keeps Docker's own words: "docker: 500" says nothing to a customer, and a refusal with no words has no line.
 		var ae *apiError
@@ -862,7 +987,7 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 		r.phase, r.err, r.why = phaseFailed, code, why
 		a.mu.Unlock()
 	}
-	if err := a.pullImage(ctx, req.Image); err != nil {
+	if err := a.pullImage(ctx, req.Image, key); err != nil {
 		fail("image_pull_failed", "pull", err)
 		return
 	}
@@ -875,7 +1000,7 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	name := containerName(r.id)
 	a.touchUsed(req.Args[0]) // the model is in use from here: the deletion for room puts it last
 	// An engine whose model is complete in the cache starts offline (the container's environment only; the request and its hash stay).
-	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req), Repo: req.Args[0]}); err != nil {
+	if err := a.docker.Create(ctx, Spec{ID: r.id, Name: name, Body: r.body, Image: req.Image, Args: engineCmd(kind, req.Args), Env: a.offline(req), Repo: req.Args[0], ShmExtraGiB: offloadGiB(req.Args)}); err != nil {
 		fail("engine_start_failed", "create", err)
 		return
 	}
@@ -893,8 +1018,8 @@ func (a *Agent) run(ctx context.Context, r *record, req request) {
 	a.mu.Unlock()
 }
 
-// bootPull is the pull at start (AGENT_PULL_AT_START, a rented machine): the one allowed image, while the model downloads. A failure is one line of
-// the log and no more: the start of an engine pulls by itself.
+// bootPull is the pull at start (AGENT_PULL_AT_START, a rented machine): the one image of AGENT_ALLOWED_IMAGES, while the model downloads. A
+// failure, after the tries of pullImage, is one line of the log and no more: the start of an engine pulls by itself.
 func (a *Agent) bootPull(ctx context.Context) {
 	if err := a.pullImage(ctx, a.images[0]); err != nil && ctx.Err() == nil {
 		a.log.Printf("pull at start: %s", a.redact(err))

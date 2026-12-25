@@ -42,7 +42,7 @@ The integration tests use Testcontainers, so Docker must be running while Maven 
 ### The build fails on a new JDK with Lombok
 
 The Spring Boot version the modules use manages Lombok 1.18.46, which fails when the build JDK is 27. The `pom.xml` of every module that uses
-Lombok pins 1.18.48, which builds on 25 and 27 (inference-service, batch-service and gateway-service do not use it). If you
+Lombok pins 1.18.48, which builds on 25 and 27 (gateway-service, inference-service and mcp-service do not use it). If you
 changed the version, put the pin back.
 
 ### `build.sh`: "no simulator source at ..." or "is not llm-d-inference-sim v0.11.4"
