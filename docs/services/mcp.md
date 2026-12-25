@@ -96,11 +96,11 @@ The tools of scope `manage`:
 A tool that takes `confirm` acts only with the sentence `action_preview` returned for the same account, tool and arguments,
 passed whole and unchanged (white space at its ends does not count). The sentence ends in a short digest of those
 three, of the facts that define the action and of a 5-minute window; the window before still counts. The acting tool reads
-the facts again, and when the text is not the current one (changed, moved on or already used) it answers `confirm_stale`
-(409) with a new preview and changes nothing. Where the preview itself is now refused or blocked, also by what the
-confirmation's own action did, the acting call answers that `code` instead, with no preview, and changes nothing; only a
-held machine or a moved state does not block the acting call of a launch or a resume (below). A call without `confirm` is
-`invalid_arguments`.
+the facts again, and when the text is not the current one (changed, moved on or, except for a launch and a resume, already
+used) it answers `confirm_stale` (409) with a new preview and changes nothing. Where the preview itself is now refused or
+blocked, also by what the confirmation's own action did, the acting call answers that `code` instead, with no preview, and
+changes nothing; only a held machine or a moved state does not block the acting call of a launch or a resume (below). A
+call without `confirm` is `invalid_arguments`.
 The text is not signed: it stops a slip, not a model that has been fooled. A `member_add` e-mail with white space, a
 quotation mark or a square bracket is `invalid_arguments`.
 
@@ -127,16 +127,18 @@ machine above it.
 `deployment_swap` changes the model of a serving deployment, on a rented machine too: it rents nothing. It first reads the
 API's [check of the change](../api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check): where that does not
 say `fits`, the answer has the check's reason as its `code` (409 for `swap_running`, `not_serving`, `machine_too_old`,
-`same_model` and `too_little_time`, else 422) and nothing is written. The sentence names both models, about how long the
+`same_model` and `too_little_time`, else 422) and nothing is written. The sentence names both models, the context, slots
+and queue the new model runs with and each of those asked for by hand that it cannot keep, about how long the
 new files download (when a speed was measured) and new requests are then refused, and either the US dollar price of a
-rented machine, which goes on, or that the switch on a machine of your own is not billed. `deployment_swap_cancel` asks to
+rented machine, which goes on, or that the switch on a machine of your own is not billed. When one of those three numbers
+changes between the preview and the call, the confirmation is stale. `deployment_swap_cancel` asks to
 take the change back, which the API refuses with `swap_too_late` once the old engine is being stopped, and when the
 run has had no change.
 
 `context_tokens`, `slots` and `queue` of `deployment_resume` are optional. With any of them the deployment starts with
 new settings, the confirmation names them, and the service chooses the ones left out (`queue` 2). With none it keeps what it
-has. A change of model (`deployment_swap`) takes none of the three: the new model runs with context, slots and queue all
-chosen by the service again (`queue` 2).
+has. A change of model (`deployment_swap`) takes none of the three: what the deployment was asked for by hand (context,
+slots, queue) is kept where the new model allows it, and the service chooses the rest for the new model (`queue` 2).
 
 `chat_test` makes an API key named `mcp-test` that lasts 10 minutes, sends one request of at most 64 tokens with it and
 revokes it. The secret is in no result and no log. The request needs no credit: the deployment's model is the
@@ -181,7 +183,7 @@ send again with the same arguments, and its `detail` says so.
 | `scope_too_small` | 403 | the token's scope is below the tool's; `detail` names both |
 | `invalid_arguments` | 400 | an argument is missing, unknown, of the wrong type or out of range |
 | `result_too_large` | 413 | the result is over 50,000 characters, or a read's inner answer over 8 MB; `detail` says to ask for less where the tool has an argument for that, else to use the website |
-| `confirm_stale` | 409 | `confirm` is not the current text: not the whole sentence, the facts or the 5-minute window moved, or it was already used; the result carries `preview`, and the call did nothing |
+| `confirm_stale` | 409 | `confirm` is not the current text: not the whole sentence, the facts or the 5-minute window moved, or it was already used (except for a launch and a resume); the result carries `preview`, and the call did nothing |
 | `conflict` | 409 | the API key is already revoked |
 | `not_found` | 404 | the member, API key or personal token is not in the list |
 | `rental_not_by_chat` | 403 | the offer is not one of the organization's own machines |
