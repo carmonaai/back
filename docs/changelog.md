@@ -6,7 +6,7 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 
 ## 2026-12-25, a failed engine start gives its cause in more log shapes
 
-The [event `engine_log`](services/deployment.md#events) now takes the engine's exception also from a line with the engine logger's `ERROR` prefix, and from a bare `ValueError: ...` line that is not the wrapper's own. Two failed starts of vLLM 0.35.0 had only these two shapes, so the event showed the last five lines, which end in `Engine core initialization failed`.
+The [event `engine_log`](services/deployment.md#events) now takes the engine's exception also from a line with the engine logger's `ERROR` prefix, and from a bare `ValueError: ...` line that is not the wrapper's own. Two failed starts of vLLM 0.35.0, made outside the platform, had only these two shapes: by the old rule the event would have shown the last five lines, which end in `Engine core initialization failed`.
 
 ## 2026-12-25, ended processes no longer pile up on a rented machine
 
