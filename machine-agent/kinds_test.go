@@ -521,6 +521,7 @@ func TestRunRedactsTheLlamaKey(t *testing.T) {
 	f := newFake()
 	f.ensureErr = fmt.Errorf("pull failed with %s", canary) // a daemon that echoes what it was given
 	a := newAgent(agentKey, threeEntries, f, log.New(&out, "", 0))
+	a.pullBackoff = noBackoff
 	b, _ := json.Marshal(request{Image: testLlama, Args: llamaGood(), Env: map[string]string{llamaKey: canary}})
 	if code, body := callAgent(a, "PUT", "/v1/engine/e1", string(b), agentKey); code != 202 {
 		t.Fatalf("%d %s", code, body)

@@ -438,6 +438,7 @@ type fakeDocker struct {
 	gate                                    chan struct{} // EnsureImage waits for it to close (nil: no wait)
 	ignoreCtx                               bool          // the wait goes on after the context ends, like a pull that finishes at the wrong moment
 	ensureErr, createErr, startErr, findErr error
+	ensureErrs                              []error // what the first calls of EnsureImage answer, one each; then ensureErr
 	findDelay                               time.Duration
 	onCreate                                func()
 	stopGate                                chan struct{} // Stop waits for it to close (nil: no wait)
@@ -500,6 +501,9 @@ func (f *fakeDocker) EnsureImage(ctx context.Context, image string, report func(
 	f.mu.Lock()
 	f.ensured++
 	gate, ignore, err, figs := f.gate, f.ignoreCtx, f.ensureErr, f.figs
+	if len(f.ensureErrs) > 0 {
+		err, f.ensureErrs = f.ensureErrs[0], f.ensureErrs[1:]
+	}
 	f.mu.Unlock()
 	f.entered <- struct{}{}
 	if gate != nil {
@@ -985,6 +989,7 @@ func TestPullAndStartFailuresAreFailed(t *testing.T) {
 	f := newFake()
 	f.ensureErr = errors.New("registry unreachable")
 	a := newTestAgent(f)
+	a.pullBackoff = noBackoff
 	putEngine(a, "e1", goodArgs())
 	waitPhase(t, a, "e1", "FAILED")
 	_, body := callAgent(a, "GET", "/v1/engine/e1", "", agentKey)
@@ -993,7 +998,7 @@ func TestPullAndStartFailuresAreFailed(t *testing.T) {
 	}
 	code, body := putEngine(a, "e1", goodArgs())
 	wantCall(t, "a repeat of a failed engine", code, body, 200, `{"id":"e1","phase":"FAILED"}`)
-	if f.count(&f.ensured) != 1 {
+	if f.count(&f.ensured) != 5 { // the five tries of the first PUT
 		t.Error("a repeat of a failed engine pulled again")
 	}
 	callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
@@ -1139,6 +1144,7 @@ func TestNoBodyOrKeyIsLogged(t *testing.T) {
 	f := newFake()
 	f.ensureErr = fmt.Errorf("pull failed with %s and %s", canary, agentKey) // a daemon that echoes what it was given
 	a := newAgent(agentKey, []string{testImage}, f, log.New(&out, "", 0))
+	a.pullBackoff = noBackoff
 	args := append([]string{"org/canary-model"}, goodArgs()[1:]...)
 	callAgent(a, "PUT", "/v1/engine/e1", putBody(args, canary), agentKey)
 	waitPhase(t, a, "e1", "FAILED")
@@ -1644,5 +1650,120 @@ func TestTheContainersMemoryLimitWinsWhenItIsSmaller(t *testing.T) {
 	}
 	if got, err := totalMemory("MemAvailable: 1 kB\n", "8589934592\n"); err == nil {
 		t.Errorf("with no MemTotal the memory is not known, got %d", got)
+	}
+}
+
+// ---- a broken pull is tried again ----
+
+// noBackoff is the pull's wait in the tests that do not look at it.
+func noBackoff(int) time.Duration { return 0 }
+
+// resetCause is what a reset connection says (made-up addresses); resetPull is the whole error of such a pull.
+const (
+	resetCause = "failed to copy: read tcp 192.0.2.1:40000->192.0.2.2:443: read: connection reset by peer"
+	resetPull  = "docker: pull failed: " + resetCause
+)
+
+func TestAPullThatNoNewTryCanHelpFailsAtOnce(t *testing.T) {
+	for name, err := range map[string]error{
+		"manifest unknown":        errors.New("docker: pull failed: manifest unknown"),
+		"not found":               errors.New("docker: pull failed: manifest for registry.example/engine not found"),
+		"denied":                  errors.New("docker: pull failed: pull access denied for registry.example/engine"),
+		"unauthorized":            errors.New("docker: pull failed: unexpected status from HEAD request: 401 Unauthorized"),
+		"no matching manifest":    errors.New("docker: pull failed: no matching manifest for linux/arm64 in the manifest list entries"),
+		"no space left on device": errors.New("docker: pull failed: write /var/lib/docker/tmp: no space left on device"),
+		"a 404 of Docker":         &apiError{404, "gone"},
+		"a 403 of Docker":         &apiError{403, "no"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out syncBuf
+			f := newFake()
+			f.ensureErr = err
+			a := newAgent(agentKey, []string{testImage}, f, log.New(&out, "", 0))
+			a.pullBackoff = noBackoff
+			code, _ := failedEngine(t, a)
+			if n := f.count(&f.ensured); code != "image_pull_failed" || n != 1 || strings.Contains(out.String(), "broke") {
+				t.Errorf("%s after %d tries, want image_pull_failed after one; log %q", code, n, out.String())
+			}
+		})
+	}
+}
+
+func TestATimeoutAndARateLimitOfDockerAreTriedAgain(t *testing.T) {
+	for _, status := range []int{408, 429} {
+		f := newFake()
+		f.ensureErrs = []error{&apiError{status, "later"}}
+		a := newTestAgent(f)
+		a.pullBackoff = noBackoff
+		putEngine(a, "e1", goodArgs())
+		waitPhase(t, a, "e1", "RUNNING")
+		if n := f.count(&f.ensured); n != 2 {
+			t.Errorf("%d: %d tries, want 2", status, n)
+		}
+	}
+}
+
+func TestABrokenPullGetsFiveTriesAndKeepsTheLastText(t *testing.T) {
+	var out syncBuf
+	f := newFake()
+	for i := 1; i <= 6; i++ { // the sixth is never asked for
+		f.ensureErrs = append(f.ensureErrs, fmt.Errorf("broken try %d", i))
+	}
+	a := newAgent(agentKey, []string{testImage}, f, log.New(&out, "", 0))
+	waits := []time.Duration{a.pullBackoff(1), a.pullBackoff(2), a.pullBackoff(3), a.pullBackoff(4)}
+	if want := []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}; !slices.Equal(waits, want) {
+		t.Errorf("the waits are %v, want %v", waits, want)
+	}
+	var asked []int
+	a.pullBackoff = func(try int) time.Duration {
+		asked = append(asked, try)
+		return 0
+	}
+	code, lines := failedEngine(t, a)
+	if code != "image_pull_failed" || f.count(&f.ensured) != 5 || !slices.Equal(asked, []int{1, 2, 3, 4}) {
+		t.Errorf("%s after %d tries with the waits %v, want image_pull_failed after 5 with 1 to 4", code, f.count(&f.ensured), asked)
+	}
+	sameLines(t, "the engine's log", lines, []string{"broken try 5"})
+	want := "pull: try 1 of 5 broke, again in 0 s: broken try 1\n" +
+		"pull: try 2 of 5 broke, again in 0 s: broken try 2\n" +
+		"pull: try 3 of 5 broke, again in 0 s: broken try 3\n" +
+		"pull: try 4 of 5 broke, again in 0 s: broken try 4\n" +
+		"engine e1: pull: broken try 5\n"
+	if got := out.String(); got != want {
+		t.Errorf("log:\n got  %q\n want %q", got, want)
+	}
+}
+
+func TestDeleteDuringAWaitEndsItAtOnce(t *testing.T) {
+	var out syncBuf
+	f := newFake()
+	f.ensureErr = errors.New(resetPull)
+	a := newAgent(agentKey, []string{testImage}, f, log.New(&out, "", 0))
+	a.pullBackoff = func(int) time.Duration { return time.Hour }
+	waiting := func(n int) {
+		t.Helper()
+		eventually(t, "a wait", func() bool { return strings.Count(out.String(), "broke, again in 3600 s") == n })
+	}
+	putEngine(a, "e1", goodArgs())
+	waiting(1)
+	code, body := callAgent(a, "DELETE", "/v1/engine/e1", "", agentKey)
+	wantCall(t, "delete", code, body, 202, `{"id":"e1","phase":"STOPPING"}`)
+	waitGone(t, a, "e1")
+	if f.count(&f.ensured) != 1 || f.count(&f.creates) != 0 || f.container() != nil {
+		t.Errorf("after the delete: %d tries, %d creates", f.count(&f.ensured), f.count(&f.creates))
+	}
+	// the error of a wait that its context ends is that context's
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() { ended <- a.pullImage(ctx, testImage) }()
+	waiting(2)
+	cancel()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("got %v, want the context's error", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the wait did not end with its context")
 	}
 }

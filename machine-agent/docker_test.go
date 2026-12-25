@@ -63,6 +63,8 @@ type fakeDaemon struct {
 	execRunning         bool          // the exec json says Running
 	startStatus         int           // when set, the start call answers with this status
 	hangStart           bool          // the start call never answers
+
+	first []func(http.ResponseWriter) // what the first pulls answer, one each; a later one gets pull or feed
 }
 
 // frame is one frame of a container log: stream 1 is stdout, 2 is stderr, then the 8-byte header of the Docker API.
@@ -143,6 +145,12 @@ func (d *fakeDaemon) serve(w http.ResponseWriter, r *http.Request) {
 
 // pullAnswer is the 200 stream of a pull; a pull that fails says so inside it. d.mu is held, and released while the test feeds the stream.
 func (d *fakeDaemon) pullAnswer(w http.ResponseWriter, r *http.Request) {
+	if len(d.first) > 0 {
+		next := d.first[0]
+		d.first = d.first[1:]
+		next(w)
+		return
+	}
 	w.WriteHeader(200)
 	feed := d.feed
 	if feed == nil {
@@ -1199,6 +1207,68 @@ func TestEngineAnswerSaysHowFarItsPullIs(t *testing.T) {
 	}
 }
 
+// broke is a pull's answer whose stream ends in this error.
+func broke(text string) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		fmt.Fprintf(w, `{"status":"Pulling from vllm/vllm-openai"}`+"\n"+`{"errorDetail":{"message":%q},"error":%q}`+"\n", text, text)
+	}
+}
+
+func TestABrokenPullIsTriedAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		first func(http.ResponseWriter)
+		said  string // by the log line of the broken try
+	}{
+		"a reset connection":            {broke(resetCause), resetPull},
+		"a stream cut inside a message": {func(w http.ResponseWriter) { io.WriteString(w, `{"status":"Downloading","progr`) }, "unexpected EOF"},
+		"a 500 of Docker":               {func(w http.ResponseWriter) { say(w, 500, "an internal error") }, "docker: 500 an internal error"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDaemon(t)
+			d.with(func() { d.first = []func(http.ResponseWriter){c.first} })
+			logs := &syncBuf{}
+			a := newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(logs, "", 0))
+			a.pullBackoff = noBackoff
+			putEngine(a, "e1", goodArgs())
+			waitPhase(t, a, "e1", "RUNNING")
+			if n := len(d.seen("POST /images/create")); n != 2 {
+				t.Errorf("%d pulls, want the broken one and one more", n)
+			}
+			if got, want := logs.String(), "pull: try 1 of 5 broke, again in 0 s: "+c.said+"\n"; got != want {
+				t.Errorf("log:\n got  %q\n want %q", got, want)
+			}
+		})
+	}
+}
+
+// The engine start that waits for the pull at start goes on waiting while that pull waits for its next try.
+func TestTheWaitAfterABrokenPullKeepsTheOnePull(t *testing.T) {
+	d := newDaemon(t)
+	d.with(func() { d.first = []func(http.ResponseWriter){broke(resetCause)} })
+	a := agentOver(d)
+	release := make(chan struct{})
+	a.pullBackoff = func(int) time.Duration {
+		<-release
+		return 0
+	}
+	ended := atStart(a)
+	eventually(t, "the broken try", func() bool { return len(d.seen("POST /images/create")) == 1 })
+	putEngine(a, "e1", goodArgs())
+	eventually(t, "a second of waiting in the answer", func() bool {
+		body := getE1(a)
+		return strings.Contains(body, `"phase":"PULLING"`) && strings.Contains(body, `"idleSeconds":1}`)
+	})
+	if n := len(d.seen("POST /images/create")); n != 1 {
+		t.Errorf("%d pulls during the wait, want the broken one only", n)
+	}
+	close(release)
+	waitPhase(t, a, "e1", "RUNNING")
+	awaitEnd(t, ended)
+	if n := len(d.seen("POST /images/create")); n != 2 {
+		t.Errorf("%d pulls, want 2", n)
+	}
+}
+
 func TestPullAtStartNeedsExactlyOneImage(t *testing.T) {
 	c, err := loadConfig(cfgEnv(t, map[string]string{"AGENT_PULL_AT_START": "1"}))
 	if err != nil || !c.pullAtStart {
@@ -1264,7 +1334,9 @@ func TestAStartThatDockerRefusesSaysWhyInTheLog(t *testing.T) {
 			}
 		})
 		logs := &syncBuf{}
-		code, lines := failedEngine(t, newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(logs, "", 0)))
+		a := newAgent(agentKey, []string{testImage}, daemonClient(d), log.New(logs, "", 0))
+		a.pullBackoff = noBackoff
+		code, lines := failedEngine(t, a)
 		if code != c.code {
 			t.Errorf("%s: error %q, want %q", name, code, c.code)
 		}

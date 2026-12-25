@@ -304,6 +304,8 @@ type Agent struct {
 	free func(dir string) (uint64, error) // free bytes under dir (space_linux.go); tests replace it
 	mem  func() (uint64, error)           // available memory in bytes (space_linux.go); tests replace it
 
+	pullBackoff func(try int) time.Duration // the wait after try number try of a pull that broke (pullImage)
+
 	gpu        sync.Mutex    // held by the one GPU read at a time, for its whole exec
 	gpuPending string        // the exec of a read that did not end cleanly; under gpu
 	gpuTimeout time.Duration // the three calls of a read, together
@@ -320,7 +322,7 @@ func newAgent(key string, entries []string, d Docker, l *log.Logger) *Agent {
 	}
 	return &Agent{key: key, images: images, entries: slices.Clone(entries), docker: d, log: l, gpuTimeout: 5 * time.Second,
 		hub: newHubClient(), cacheDir: "/cache", speedTick: time.Second, stopWait: 5 * time.Second, free: freeBytes, mem: memAvailable,
-		machine: readMachine(memTotal)}
+		machine: readMachine(memTotal), pullBackoff: pullWait}
 }
 
 // engine is what is on the machine as an engine, or nil.
@@ -390,6 +392,9 @@ type pullAnswer struct {
 	BytesPerSecond int64 `json:"bytesPerSecond"`
 	IdleSeconds    int64 `json:"idleSeconds"`
 }
+
+// pullWait is the wait after a broken try: 2, 4, 8 and 16 s, 30 s together.
+func pullWait(try int) time.Duration { return time.Second << try }
 
 // pullImage makes sure the image is on the machine, one pull at a time. A caller that finds a pull under way (the one at start) waits for its end,
 // or for its own context, and then looks for itself: an image that arrived is only inspected, and after a failed pull it pulls again.
