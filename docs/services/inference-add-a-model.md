@@ -32,7 +32,7 @@ carmona:
 ```
 
 `max-output` is the longest answer a request may name. A model of the configuration also gives that number to a request that names none; an
-organization's own deployment gives such a request at most 8,192 ([the allowlist](inference.md#the-allowlist)).
+organization's own deployment gives such a request at most 8,192, except near the end of its window ([the allowlist](inference.md#the-allowlist)).
 
 When `max-output` of a model of the configuration equals `context-window`, a request that names no `max_tokens` is sent without one and the engine uses the room that is left. Start that engine with `--max-model-len` exactly equal to `context-window`: a larger value lets it answer with more than `max-output`, which admission did not set aside.
 

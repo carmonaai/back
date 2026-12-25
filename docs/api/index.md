@@ -180,7 +180,7 @@ engine is called; nothing was generated.
 | 400 | `unsupported_parameter` | A bad `response_format`, or JSON output on a model that does not offer it; `logprobs`, `top_logprobs`, `logit_bias`, or a bad `chat_template_kwargs` or thinking switch (see [the request fields](reference.md#request-fields)) |
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
 | 400 | `invalid_reasoning_effort` | A level the model does not list (the word `none` is never one: it is the thinking switch) |
-| 400 | `invalid_max_tokens` | Not an integer from 1 to the model's output cap. On a model of your organization's own the cap may be the whole context window: a number above the window less the [input estimate](reference.md#request-fields) is shortened, unless the estimate alone is over the window. The engine can still answer 400 `context_length_exceeded`, for example to a number just below that line |
+| 400 | `invalid_max_tokens` | Not an integer from 1 to the model's output cap. On a model of your organization's own the cap may be the whole context window: a number above the window less the [input estimate](reference.md#request-fields) is shortened to fit, near the end of the window by the engine itself. The engine can still answer 400 `context_length_exceeded`: to a prompt that is over the window and, for example, to a number just below that line |
 | 400 | `control_token_in_content`, `invalid_role`, `nesting_too_deep` | The request guard refused the content, a message role, or the nesting |
 | 404 | `model_not_found` | The model does not exist, or belongs to another organization (the same answer) |
 | 413 | `context_length_exceeded` | The body is larger than the model's context window allows |
