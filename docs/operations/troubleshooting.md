@@ -17,7 +17,7 @@ token's list in the token's settings on GitHub, with `Contents: read-only`. The 
 [the token for the modules](ci.md#the-token-for-the-modules).
 
 If the step says instead that the clone failed and the API limit of the token's account is used up, the token's access could
-not be checked: run the job again later. If it says `the clone of the modules failed, yet the token can read every
+not be checked: run the job again later. If it says `the clone of the modules failed, yet the API answered 200 for every
 repository in .gitmodules`, read git's message above that line: the check only shows that the token sees each repository,
 not that it has `Contents: read-only`.
 

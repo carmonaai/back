@@ -30,5 +30,5 @@ runs:
           fi
           exit 1
         done
-        echo "::error::the clone of the modules failed, yet the token can read every repository in .gitmodules: see git's message above"
+        echo "::error::the clone of the modules failed, yet the API answered 200 for every repository in .gitmodules (their contents were not asked for): see git's message above"
         exit 1
