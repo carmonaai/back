@@ -236,7 +236,7 @@ curl -s "$G/organizations/$ORG/deployments/$DEP/swap-check?model=Qwen/Qwen3-8B" 
 | `model`, `revision`, `file` | what was asked, resolved: the commit, and for a GGUF repository the file judged (the one asked, else the one a launch would pick) |
 | `files` | the files of a GGUF repository, as in the catalog's [fit](../services/catalog.md#does-a-model-fit) |
 | `now`, `then` | `contextTokens`, `slots` and `engine` of what runs and of what would run. The new numbers are all the platform's choice, also for a deployment of a preset |
-| `bytesToDownload` | the weights still to fetch: what the machine's cache holds of another repository is taken off |
+| `bytesToDownload` | the weights still to fetch: what the machine's cache already holds of the asked repository is taken off, when that is not the repository that runs now |
 | `diskFreeBytes` | the free bytes of the model cache, as the machine's agent says them |
 | `downloadSeconds` | the weights, and 40 GiB of engine image when the engine changes, at the speed last measured on this rented machine; `null` with no measurement |
 | `switchSeconds` | an estimate of the time with no answers: `basalt` 20, `vllm` 170, `llamacpp` 60 |
@@ -248,8 +248,8 @@ The reasons, in the order they are tried. The first that holds is the answer:
 |---|---|
 | `swap_running` | a change of model of this deployment is open |
 | `not_serving` | the deployment is not `serving` |
-| a word of the catalog's [fit](../services/catalog.md#does-a-model-fit), such as `model_does_not_fit`, `needs_access` or `model_access_denied` | the model cannot run on this machine, or its numbers could not be had. A gated model is read with the token the deployment holds, on a machine of your own only |
 | `rental_token_refused` | a gated model on a rented machine, to which no token is sent |
+| a word of the catalog's [fit](../services/catalog.md#does-a-model-fit), such as `model_does_not_fit`, `needs_access` or `model_access_denied` | the model cannot run on this machine, or its numbers could not be had. A gated model is read with the token the deployment holds, on a machine of your own only |
 | `same_model` | the repository, the commit and, for GGUF, the file are what runs now |
 | `machine_too_old` | the machine's agent is older than version `3`, or it lists no image of the engine the model needs |
 | `disk_too_small` | the free bytes, with those of the cached models not in use and not the new one, are under the download, the image and 5 GiB. An agent that says no free bytes checks the room itself |
