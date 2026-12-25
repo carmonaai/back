@@ -1131,6 +1131,29 @@ func TestFailedPullAtStartIsOneLineAndTheEngineStartPullsAgain(t *testing.T) {
 	}
 }
 
+// A pull at start that has failed after its tries does not fail the engine start that waited for it: that start pulls by itself, with tries of its own.
+func TestTheStartThatWaitedForAFailedPullAtStartHasItsOwnTries(t *testing.T) {
+	d := newDaemon(t)
+	b := broke(resetCause)
+	d.with(func() { d.first = []func(http.ResponseWriter){b, b, b, b, b, b} }) // five tries at start, then the first of the engine's own
+	a := agentOver(d)
+	release := make(chan struct{})
+	a.pullBackoff = func(int) time.Duration {
+		<-release
+		return 0
+	}
+	ended := atStart(a)
+	eventually(t, "the broken try", func() bool { return len(d.seen("POST /images/create")) == 1 })
+	putEngine(a, "e1", goodArgs())
+	time.Sleep(anyWait) // the engine start now waits for the pull at start
+	close(release)
+	awaitEnd(t, ended)
+	waitPhase(t, a, "e1", "RUNNING")
+	if n := len(d.seen("POST /images/create")); n != 7 {
+		t.Errorf("%d pulls, want five at start and two of the engine's own", n)
+	}
+}
+
 func TestDeleteOfAnEngineThatWaitsLeavesThePullAtStartRunning(t *testing.T) {
 	d, feed := fedDaemon(t)
 	a := agentOver(d)
