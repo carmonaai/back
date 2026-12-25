@@ -135,8 +135,8 @@ does not start without a valid one), and no gateway route reaches them. The read
 | the customer's thirteen: offers, launch, events, `gpu`, `fit`, `swap-check`, `swap` and its cancel, `cancel`, `stop`, `resume`, `end` and `extend` | the [API reference](../api/reference-usage.md#deployments) has the codes and fixed texts |
 
 A call with no `id-account` is a bare 401; a caller that is not a member, or an organization nobody knows, gets organization-service's own 404, so
-a stranger never learns what the organization has. Any member reads, whatever the role and whatever the organization's state. The six actions take an owner or an admin,
-which `Role.managesDeployments()` says (else 403 `manager_required`), and a launch or a resume needs an active organization. Errors carry a fixed text and a
+a stranger never learns what the organization has. Any member reads, whatever the role and whatever the organization's state. The eight actions, the change of model and its cancel among them, take an owner or an admin,
+which `Role.managesDeployments()` says (else 403 `manager_required`), and a launch, a resume or a change of model needs an active organization (the cancel of a change does not). Errors carry a fixed text and a
 `code`: no handler reads a message from an exception, so nothing from the database, the JSON mapper, a provider or the registry's address can reach a
 response. A field the records do not have is a 400, not read with a default.
 

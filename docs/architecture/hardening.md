@@ -233,7 +233,7 @@ until it is marked and the test fails until somebody says which.
   per-request `/auth/solve` and `/<service>/actuator` routed through the gateway are all fine in a classroom
   and all wrong in front of customers. Naming the replacement keeps a reviewer from "fixing" the code back.
 - **Timeouts are per dependency, not global.** Console routes hold 15 s (the catalog reads, the fit of a deployment and the swap check
-  20 s, a launch and the verbs on a deployment 25 s, the deployment request log 30 s), batch 60 s, `/v1` chat 660 s
+  20 s, a launch, the verbs on a deployment and the change of its model 25 s, the deployment request log 30 s), batch 60 s, `/v1` chat 660 s
   because it waits for a stream to *start*, and a Feign call to organization-service holds 3 s.
 - **A 4xx is not a failure, and a maximum size is a control.** A 404 from organization-service must not count
   toward opening a breaker, and an unbounded read of `/accounts` is a denial of service with extra steps.
