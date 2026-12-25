@@ -208,7 +208,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 500 | `internal_error` | anything else |
 
 The **`Retry-After`** values are these. A 429 from admission carries `retry-after` in whole seconds, at least 1, and
-`retry-after-ms`. Every 503 but `model_switching` carries `Retry-After: 5`, because the error handler sets it
+`retry-after-ms`. Every 503 of `/v1` but `model_switching` carries `Retry-After: 5`, because the error handler sets it
 (`ApiErrorHandler`). That overwrites the value admission set for `engine_unavailable`, so for that code the exact
 wait is only in `retry-after-ms`. The `Retry-After` of `model_switching` is the seconds left until the new model is
 ready, held from 5 to 120. `engine_error` and `engine_rejected` carry none.
