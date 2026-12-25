@@ -185,7 +185,7 @@ looked at.
 
 | Scope needed | Routes and methods |
 |---|---|
-| `read` | `GET` on `auth` (whoami), `personal-tokens`, `account`, `organization`, `organization-members`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-fit`, `usage-deployment`, `usage-deployment-requests`, `catalog`, `catalog-offers`, `catalog-smaller`, `catalog-presets` |
+| `read` | `GET` on `auth` (whoami), `personal-tokens`, `account`, `organization`, `organization-members`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads`, `deployment-fit`, `deployment-swap-check`, `usage-deployment`, `usage-deployment-requests`, `catalog`, `catalog-offers`, `catalog-smaller`, `catalog-presets` |
 | `manage` | `POST` on `auth-logout-all`, `organization`, `organization-members`, `api-keys`; `PUT` on `account-rename`, `organization-rename`, `organization-member`; `DELETE` on `personal-token`, `organization`, `organization-member`, `api-keys`; `GET` on `account-export` |
 | `spend` | `POST` on `deployment-launch` and `deployment-actions` (cancel, stop, resume, end, extend) |
 
@@ -264,6 +264,7 @@ forgot to declare one.
 | `deployments` | `GET` | `/organizations/{organization}/deployments`, `.../deployments/{name}` | `deployment:8080` | 15 s | — |
 | `deployment-reads` | `GET` | `/organizations/{organization}/deployments/{name}/events`, `/organizations/{organization}/offers`, `/organizations/{organization}/deployments/{name}/gpu` | `deployment:8080` | 15 s | — |
 | `deployment-fit` | `GET` | `/organizations/{organization}/deployments/{name}/fit` | `deployment:8080` | 20 s | — |
+| `deployment-swap-check` | `GET` | `/organizations/{organization}/deployments/{name}/swap-check` | `deployment:8080` | 20 s | — |
 | `deployment-launch` | `POST` | `/organizations/{organization}/deployments/launch` | `deployment:8080` | 25 s | — |
 | `deployment-actions` | `POST` | `/organizations/{organization}/deployments/{name}/{action}`, where `action` is `cancel`, `stop`, `resume`, `end` or `extend` | `deployment:8080` | 25 s | — |
 | `usage-deployment` | `GET` | `/usage/organizations/{organization}/deployments/{name}/requests`, `.../requests/{requestId}`, `.../window` | `usage:8080` | 30 s | — |
@@ -285,8 +286,8 @@ outside. The two `/v1` routes also carry
 headers instead. A client reads the same routes in the [API reference](../api/reference.md#all-routes); the
 settings behind this page are in the [configuration reference](../operations/configuration.md#gateway-service).
 
-The four `deployment-` routes carry what a member does with a deployment: the offers, the events and what the cards show,
-the fit of other settings, the launch and the five verbs. Like `deployments`, they take an account's token and no API key. `deployment-launch` and
+The five `deployment-` routes carry what a member does with a deployment: the offers, the events and what the cards show,
+the fit of other settings, the check of another model, the launch and the five verbs. Like `deployments`, they take an account's token and no API key. `deployment-launch` and
 `deployment-actions` wait 25 s because deployment-service reads the model's facts from Hugging Face (two calls of up to
 6 s each, three for a GGUF) before it writes anything, at a launch and at a resume with `settings`. The gateway passes the `Idempotency-Key` header of a launch on untouched, and its flood brake counts these
 calls in the account's bucket as it counts any other. A word after the name that is none of the five verbs has no

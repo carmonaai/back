@@ -106,6 +106,8 @@ A budget counts from the start of the state. Past one of the first six the deplo
 
 **The fit before a pause.** New settings for a running deployment are a `stop` and a `resume`, and a refusal of the resume comes when the model is offline and a rented machine is given back. [`GET .../fit`](../api/reference-usage.md#get-organizationsorgdeploymentsnamefit) asks first and writes nothing: the catalog's rule on the pinned file, with the numbers that resume would run. It reads Hugging Face as the catalog does, from its cache and its own places, so a page that asks often takes no place from a launch.
 
+**The check before a change of model.** [`GET .../swap-check`](../api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) says whether another model could run on the machine of a serving deployment, and writes nothing. It sizes the model as a launch does, with the platform's own numbers and no preset, and asks the machine's agent once what it holds: its version, the engine images it allows, the free bytes and the cached models. The engine image is the one the machine lists, which may be an older build than the platform's. A gated model is read with the token the row holds, and never for a rented machine. Its reasons and estimates are in the [API reference](../api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check).
+
 ### Is a machine there
 
 The service looks at every configured machine by itself: `GET /v1/status` on its agent, at the start and then every 10 seconds. A look has 5 seconds for the whole exchange, at most 3 of them to connect, and each machine has one look open at most, so a machine that hangs holds up no other. A look that answers 200 is a good one. A machine is there while its last good look is at most 60 seconds old, about six missed looks, and one good look brings it back.
@@ -130,7 +132,7 @@ does not start without a valid one), and no gateway route reaches them. The read
 | `DELETE /organizations/{organization}/deployments/{name}` ends | `204`: for good, its name stays taken and its history stays |
 | `GET /organizations/{organization}/deployments?page=&size=` lists | `200`, every deployment of the organization, ended ones included, newest first; `size` is 20 when left out and cut to 100; a bad page or size is a `400` |
 | `GET /organizations/{organization}/deployments/{name}` reads one | `200`, the same shape as an item of the list; `404 deployment_not_found` |
-| the customer's ten: offers, launch, events, `gpu`, `fit`, `cancel`, `stop`, `resume`, `end` and `extend` | the [API reference](../api/reference-usage.md#deployments) has the codes and fixed texts |
+| the customer's eleven: offers, launch, events, `gpu`, `fit`, `swap-check`, `cancel`, `stop`, `resume`, `end` and `extend` | the [API reference](../api/reference-usage.md#deployments) has the codes and fixed texts |
 
 A call with no `id-account` is a bare 401; a caller that is not a member, or an organization nobody knows, gets organization-service's own 404, so
 a stranger never learns what the organization has. Any member reads, whatever the role and whatever the organization's state. The six actions take an owner or an admin,

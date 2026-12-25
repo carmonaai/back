@@ -18,6 +18,9 @@ The machine agent now accepts `--max-num-batched-tokens`, `--kv-offloading-size`
 ## 2026-12-25, the agent says what the machine is and where a download's time went
 
 The status of the machine agent now holds `machine`, the cores and the memory in bytes. Its [GPU read](operations/own-machine.md#the-gpu-read) gives each card's driver version, power limit, highest power limit, PCIe generation and PCIe width too, and a download answers `timing`: the milliseconds the files took and those spent on the network, writing, hashing and flushing to disk, with the protocol. The backend does not read these yet, and the customer's answers do not change. See [the download routes](operations/own-machine.md#the-download-routes).
+## 2026-12-25, a check before another model goes onto a running machine
+
+A new read, [`GET /organizations/{org}/deployments/{name}/swap-check`](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check), says whether another model could take the place of the one a deployment serves on the machine it has, what it would run with and how long the change would take; it writes nothing, and nothing changes the model yet. It has its own gateway route.
 
 ## 2026-12-25, a registry entry can be marked as changing its model
 
