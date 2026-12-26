@@ -700,13 +700,18 @@ tests:
     alert_rule_test:
       - {eval_time: 20m, alertname: UsageIngestionStalled, exp_alerts: []}
 
-  # Every request is refused with a 503 that the client sends again: nothing is served, so there is no usage to miss.
-  - name: UsageIngestionStalled stays quiet while every request is a 503
+  # Every request is refused (no valid key, no credit, over a limit, a 503 the client sends again): nothing is served and nothing bills, so there is no
+  # usage to miss, however long it goes on with nothing stored.
+  - name: UsageIngestionStalled stays quiet while every request is refused
     interval: 15s
     input_series:
+      - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="401"}', values: '0+10x100'}
+      - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="402"}', values: '0+10x100'}
+      - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="429"}', values: '0+10x100'}
       - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="503"}', values: '0+10x100'}
       - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="202"}', values: '80x100'}
     alert_rule_test:
+      - {eval_time: 10m, alertname: UsageIngestionStalled, exp_alerts: []}
       - {eval_time: 20m, alertname: UsageIngestionStalled, exp_alerts: []}
 
   # Every report is refused (a wrong internal secret) while answers are served: nothing is stored. No 2xx series has ever been born, as with a secret
