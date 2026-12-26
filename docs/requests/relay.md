@@ -135,8 +135,10 @@ whole non-streamed answer.</figcaption>
    chunk for timing and usage and does not keep its text.
 7. **Between tokens there is a second thirty-second deadline.** A stream that has gone silent is treated as
    a failed one, so a hung engine ends the request instead of holding the connection open. The deadline runs only
-   while the next event is asked for. A caller that stops reading stops the asking, and is ended by its own deadline
-   of the same length, as `cancelled` ([The end, however it ends](ending.md)).
+   while the next event is asked for. A caller that stops reading stops the asking once the buffers on the way are
+   full, and is then ended by its own deadline of the same length, as `cancelled`. That deadline runs only on a write
+   that cannot be taken: an answer that fits in the buffers ends `ok` and nothing is closed
+   ([The end, however it ends](ending.md)).
 8. **After the first byte, an error ends the stream instead of changing the status**: an OpenAI-shaped error
    event, then `[DONE]`. An engine that fails a generation after its 200 says so in an event of its own, an `error`
    object with no `choices`. After a part of the answer it ends the stream in the same way, whatever code it carries:

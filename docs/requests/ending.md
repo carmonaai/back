@@ -134,13 +134,15 @@ stored.</figcaption>
 3. **A failure after the first byte is not a signal.** By then the status is already sent, so the relay
    turns the error into an error event followed by `[DONE]`, the stream completes normally, and the tracker
    sets a `failed` flag instead. Without that flag the ending would look like a success.
-   **A caller that takes nothing of its stream is ended.** Each write to it has the model's `idle-timeout`
-   (30 s) to be taken. When one is not, the service closes the connection: the engine's stream is cancelled, the
-   slot, the rate reservation and the bytes of the request body are given back, and the event is `cancelled` with
-   what was counted, marked so whatever signal comes after. No error event and no `[DONE]` follow, because
-   nothing more reaches that caller. A caller that reads slowly, but takes each write within the time, is not
-   touched. An answer that the service had already handed to the connection in full has ended `ok`; only the
-   connection is closed. A non-streamed answer has no such limit.
+   **A caller that takes nothing of its stream is ended.** While part of the answer waits to be written to it, some
+   of it has to be taken within the model's `idle-timeout` (30 s). When nothing is, the service closes the
+   connection: the engine's stream is cancelled, the slot, the rate reservation and the bytes of the request body are
+   given back, and the event is `cancelled` with what was counted, marked so whatever signal comes after. No error
+   event and no `[DONE]` follow, because nothing more reaches that caller. A caller that keeps reading is not
+   touched, unless it is very slow (see below). The time runs only on a write that cannot be taken: an answer that
+   fits in the buffers on the way, as most ordinary answers do, is written in full, ends `ok` and nothing is closed.
+   Where the engine's stream has ended and part of the answer still waits to be written, the event says `ok` and only
+   the connection is closed. A non-streamed answer has no such limit.
 4. **The usage event is built from what the tracker saw**: the last usage the engine reported, the time to
    the first token, the gaps between tokens, and the outcome. It keeps no text.
 5. **The buckets are settled first**, with the real counts: the input estimate's error, and the output
@@ -216,8 +218,10 @@ log, the access log and a database dump for a canary string to prove it.
   empty delta count 0), of which the reasoning ones are the thinking part. A chunk holds at least one token, so
   the count is never more than was written and is a floor, not the engine's own number. The same count stands
   for a stream that ended in error or timed out; only a request with usage is left exactly as the engine said.
-- **A caller slower than the network buffers count is taken for one that reads nothing.** The service sees a write
-  taken only when the buffers have room again, about a third of the send buffer at a time. A smaller send buffer
+- **A very slow caller is taken for one that reads nothing.** The service sees something taken only when the send
+  buffer of the connection has room again, which is once about a third of it is free. It holds that buffer at 64 KiB
+  for a stream (Linux counts it twice), because with the one a kernel grows by itself, megabytes long, a caller that
+  keeps reading could be ended. A caller that takes less than that third per idle time is ended; a smaller buffer
   makes that finer.
 - **The usage event id is a random UUID minted as the request ends.** A time-ordered UUIDv7 minted at
   admission was the other option; nothing in the pipeline depends on which of the two it is.

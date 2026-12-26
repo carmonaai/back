@@ -309,8 +309,9 @@ bill, and a client that could set `priority` would be scheduling itself ahead of
 diagram separates it: the client may be reading the first token while the last one has not been decided. That
 is also why the timeouts are what they are — a first token within 30 s, silence between tokens never longer
 than 30 s while the caller reads, and a whole non-streamed answer within 600 s (the shipped defaults; each model may
-set its own). A caller that takes nothing of its stream for the same 30 s is disconnected
-([The end, however it ends](../requests/ending.md)).
+set its own). A caller that takes nothing for the same 30 s while part of its stream waits to be written is
+disconnected. The time runs only on a write that cannot be taken: an answer that fits in the buffers on the way ends
+`ok` and nothing is closed ([The end, however it ends](../requests/ending.md)).
 
 **The usage event is written after the request ends, deliberately.** Settlement of the rate buckets happens
 before it, so a client cannot be billed twice by a retry of the accounting, and the event describes a request

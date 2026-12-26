@@ -257,8 +257,10 @@ Usage is in the stream only when you ask: `"stream_options": {"include_usage": t
 The engine must send its first event within 30 seconds and a next event within 30 seconds of the last, counted only
 while your client is taking the stream; a non-streamed answer has 600 seconds. A client that hangs up stops the
 generation, and the request is recorded as cancelled with the tokens it had received. So does a client that takes
-nothing of its stream for 30 seconds: its connection is closed, with no error event and no `[DONE]`. Read a stream
-as it arrives; a model may set another time than 30 seconds.
+nothing for 30 seconds while part of its stream waits to be sent: its connection is closed, with no error event and
+no `[DONE]`. The time runs only then: an answer that fits in the network buffers on the way, as most ordinary answers
+do, is sent in full, ends normally and nothing is closed. Read a stream as it arrives; a model may set another time
+than 30 seconds.
 
 ## Where to look
 
