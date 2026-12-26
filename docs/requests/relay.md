@@ -148,8 +148,22 @@ whole non-streamed answer.</figcaption>
     alone, is the same 502 `engine_error`. One whose first event is an `error` object with no `choices` is answered as an HTTP answer of its
     code would be (vLLM refuses a schema so): a 4xx is the engine's refusal, with its body, and anything else the same
     502. It is not retried and not billed.
+11. **An engine's answer comes in a bounded number of lines and pieces.** A piece is a chunk of the body as the service
+    receives it. One event of a stream, which is what stands between two blank lines, is at most 1 MiB, in at most 4,096
+    lines and pieces together, and never more characters than the
+    [codecs' limit](../services/inference-request-limits.md#the-size-limit). Every other answer read from an engine (a
+    whole answer, an error body, the `/metrics` and `/v1/models` pages) comes in at most one piece for every 256 bytes
+    of that limit. Past a bound the reading ends and the connection is closed. To the caller it is the engine's failure:
+    502 `engine_error` before the first event, the `engine_error` event and `[DONE]` after it. An answer with status 200
+    is not asked for again. A `/metrics` page past the bound is not read, and its replica counts as having answered.
 
 ## Why it is like this
+
+**A limit in bytes alone does not say what an answer holds in memory.** Every line of an event and every received
+piece of a body that is not complete is an object of its own, however small. So what is read with a limit of L bytes is
+held in at most L / 256 such objects, which no honest answer comes near. An event can be large:
+a tool call's arguments may arrive as one event, and 1 MiB is about twice the longest answer of a 131,072-token
+window as one JSON string (an estimate).
 
 **The upstream request is built from scratch, headers and body alike.** A field the client sends is a client
 decision: `priority` would let a caller buy a place in the engine's queue, `cache_salt` would let one tenant
@@ -217,6 +231,8 @@ deadline — and 600 s sits under the gateway's 660 s so the error comes from th
 
 - [`Engine.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Engine.java)
   — the pool, the retry rule and the two streaming timeouts.
+- [`EngineBody.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/EngineBody.java)
+  — the lines and pieces an engine's answer may come in.
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java)
   — the SSE response and what happens to an error before and after the first byte.
 - [`Tracker.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Tracker.java)

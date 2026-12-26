@@ -213,7 +213,7 @@ which has `"choices": []` and the usage.
 | 411 | `length_required`: a POST with no `Content-Length` |
 | 413 | `request_too_large` or `context_length_exceeded` |
 | 429 | A limit: `rate_limit_exceeded`, `model_busy`, `resource_unavailable` or `gateway_busy` |
-| 500, 502 | `internal_error`; `engine_error` (the engine failed or sent no answer) or `bad_gateway` |
+| 500, 502 | `internal_error`; `engine_error` (the engine failed, sent no answer, or sent one [past what is read of it](../requests/relay.md)) or `bad_gateway` |
 | 503 | `engine_unavailable`, `engine_timeout`, `model_switching`, `server_busy`, `inference_unavailable` or `server_draining` |
 | 504 | `upstream_timeout` |
 
