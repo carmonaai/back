@@ -192,6 +192,8 @@ looked at.
 | `manage` | `POST` on `auth-logout-all`, `organization`, `organization-members`, `api-keys`; `PUT` on `account-rename`, `organization-rename`, `organization-member`; `DELETE` on `personal-token`, `organization`, `organization-member`, `api-keys`; `GET` on `account-export` |
 | `spend` | `POST` on `deployment-launch` and `deployment-actions` (cancel, stop, resume, end, extend); `POST` and `DELETE` on `deployment-swap` |
 
+A tool may ask for more than its route: [`member_set_role`](mcp.md#the-tools) needs `spend` for a role other than `member`.
+
 Everything else is closed to a personal token whatever its scope: closing an account, signing in, registering and the
 mailed links, changing an e-mail address, creating a personal token, the model check that takes a Hugging Face token, and all of `/v1`.
 
