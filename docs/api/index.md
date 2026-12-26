@@ -232,15 +232,20 @@ requests, input tokens or output tokens ran out, and `Retry-After`, `Retry-After
 `/v1/chat/completions` that got this far carries `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`,
 `x-ratelimit-limit-tokens` and `x-ratelimit-remaining-tokens` (the token pair is the input allowance). A model you
 registered for your own organization (an id that starts with `org-`) has none of these limits, and so no `x-ratelimit-*`
-headers, unless its registration names limits for your tier: only the flood brake above and the machine's capacity bound it
+headers, unless its registration names limits for your tier. It is still bound by the flood brake above, your organization's
+64 calls at once on the inference route (per gateway replica, 429 `gateway_busy`; item 3) and the machine's capacity
 ([Admission](../requests/admission.md#an-own-deployment-has-no-tier-limits)).
 
-**3. Capacity.** The tier's share of the model's slots, and the organization's requests in flight (on a model you registered
-for yourself with no limits for your tier: every slot, and no cap on your requests). A standard
+**3. Capacity.** The tier's share of the model's slots, the organization's requests in flight, and its
+[calls on the inference route](../services/gateway.md#the-route-table): at most 64 at once per gateway replica, whatever
+the key or the model, counted at the gateway before the buckets of item 2. On a model you registered for yourself with no
+limits for your tier: every slot and no cap on requests in flight, and your organization's 64 calls at once on the
+inference route (per gateway replica, 429 `gateway_busy`) still apply. A standard
 or enterprise request that finds no slot waits up to 1.5 seconds before it is refused; a trial request is refused at once.
 429 `model_busy` means the model is at capacity; 429 `rate_limit_exceeded` with the message "Too many requests
 in flight for this organization" means the organization's own cap; 429 `resource_unavailable` is the same for a
-`service_tier: flex` request. All three carry `Retry-After: 1` and `Retry-After-Ms: 1000`.
+`service_tier: flex` request; 429 `gateway_busy` means the organization holds its 64 calls, the route is full or too many of
+the organization's request bodies are still arriving. All four carry `Retry-After: 1` and `Retry-After-Ms: 1000`.
 
 [Admission](../requests/admission.md) explains how the buckets, the slots and the wait fit together.
 

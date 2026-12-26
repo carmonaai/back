@@ -86,6 +86,7 @@ sed -i 's/burst 6000/burst 6,000/; s/`4MB` | Largest/`4 MB` | Largest/' "$work/d
 [[ $(run) == *SUCCESS* ]] || fail "3,000 or 6,000 or 4 MB failed for its form: $(run)"
 sed -i 's/3,000 requests/3000 requests/' "$work/docs/operations/configuration-inference.md"
 sed -i 's/burst 6,000/burst 6000/; s/`4 MB` | Largest/`4MB` | Largest/' "$work/docs/operations/configuration.md"
+breaks 'requests in flight, and your organization'\''s 65 calls at once' 's/organization-share: 64/organization-share: 65/' $G/application.yaml
 breaks 'Retry-After: 6' 's/DEFAULT_RETRY_SECONDS = 5;/DEFAULT_RETRY_SECONDS = 6;/' api/gateway-service/src/main/java/ai/carmona/gateway/OpenAiErrors.java
 breaks 'Retry-After: 31' 's/UPSTREAM_RETRY_SECONDS = 30;/UPSTREAM_RETRY_SECONDS = 31;/' api/gateway-service/src/main/java/ai/carmona/gateway/OpenAiErrors.java
 breaks 'Retry-After: 2' 's/CAPACITY_RETRY_SECONDS = 1;/CAPACITY_RETRY_SECONDS = 2;/' api/gateway-service/src/main/java/ai/carmona/gateway/OpenAiErrors.java
