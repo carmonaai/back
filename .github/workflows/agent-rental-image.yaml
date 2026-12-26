@@ -12,9 +12,9 @@
 # Who may change it: whoever can merge to `main`. The image runs as root next to a docker engine on someone's machine and holds
 # the agent key in its environment, so review a change here like code that runs as root there.
 #
-# One repository setting is needed, and nothing in this file can set it: the package `agent-rental` must be Public (the package's
-# own settings page, an organization owner), so that a machine pulls it with no login and no stored token. The first push creates
-# it private; until the owner makes it public no rental can start. `docs/operations/ci.md` says where.
+# The package `agent-rental` must be Public, so that a machine pulls it with no login and no stored token. A package that a
+# workflow of a public repository creates with its own token is public at once, while the organization allows public packages;
+# otherwise it is born private and no rental can start. `docs/operations/ci.md` says more.
 #
 # The first-party actions below are pinned by full commit SHA, as in agent-image.yaml (the same SHAs). Everything else is plain `docker`.
 

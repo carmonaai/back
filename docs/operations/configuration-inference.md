@@ -1,6 +1,6 @@
 # Configuration of inference-service
 
-This page is part of the [configuration reference](configuration.md); that page explains how a value is chosen and lists the shared settings. The yaml here has the most settings. Read [Inference service](../services/inference.md) for the meaning of the model list and [Admission](../requests/admission.md) for how the limits act. `InferenceProperties` has no code default for the first table: the yaml value is the only default. The service does not start when `ttft-timeout`, `idle-timeout`, `response-timeout`, `usage-claim-after`, `reconcile-every`, `scrape-every` or `lease-ttl` is missing or under one second (these seven are the required keys: write the unit, `30s` and not `30`). `admission-wait` is not checked at all: 0 means refuse at once, and a missing one is not caught at start, when `expected-replicas` is under 1, or when the model list is empty.
+This page is part of the [configuration reference](configuration.md); that page explains how a value is chosen and lists the shared settings. The yaml here has the most settings. Read [Inference service](../services/inference.md) for the meaning of the model list and [Admission](../requests/admission.md) for how the limits act. `InferenceProperties` has no code default for the first table: the yaml value is the only default. The service does not start when `ttft-timeout`, `idle-timeout`, `response-timeout`, `usage-claim-after`, `reconcile-every`, `scrape-every` or `lease-ttl` is missing or under one second (these seven are the required keys: write the unit, `30s` and not `30`). `admission-wait` is not checked at all: 0 means refuse at once, and a missing one is not caught at start, when `expected-replicas` is under 1, or when the model list is empty and the model registry is off.
 
 ### Limits, timeouts and leases
 
@@ -33,11 +33,11 @@ Under `carmona.inference.body.` The environment names are `CARMONA_INFERENCE_BOD
 | `offload-above` | `256KB` | A longer body is parsed on a worker, not on the event loop. `0` offloads every body. |
 | `drain-up-to` | `64MB` | A request that declares a body longer than any model takes is read to its end and thrown away, then refused with a 413 `request_too_large`. A declared length over this is answered at once and the connection is closed. `0` turns the drain off. |
 
-The most a body may be is not a setting. It is the larger of two numbers, times 16 bytes: the biggest `context-window` of the model list, and `registry.max-context-window` when `registry.url` is set. It is never under 256 KiB. The compose stack sets the registry, so there it follows the registry ceiling (131072 by default). Size `budget` and the engine's `ENGINE_MAX_REQUEST_BODY_MB` from this number, not from the model window alone.
+The most a body may be is not a setting. It is the larger of two numbers, times 16 bytes: the biggest `context-window` of the model list, and `registry.max-context-window` when `registry.url` is set (with no model in the list, the second alone). It is never under 256 KiB. The compose stack sets the registry, so there it follows the registry ceiling (131072 by default). Size `budget` and the engine's `ENGINE_MAX_REQUEST_BODY_MB` from this number, not from the model window alone.
 
 ### The model entry
 
-`carmona.inference.models` is a list. The shipped yaml has one placeholder model. Compose replaces it through `CARMONA_INFERENCE_MODELS_0_*`. Each field below sits under `models[n].`.
+`carmona.inference.models` is a list, and may be [empty](../services/inference-configuration.md#no-public-model) while the registry is on. The shipped yaml has one placeholder model. Compose replaces it through `CARMONA_INFERENCE_MODELS_0_*`. Each field below sits under `models[n].`.
 
 | Property | Default | What it does |
 |---|---|---|
