@@ -165,7 +165,7 @@ across it, because there is no transaction that could span it.</figcaption>
 - **A library with no caller is a dependency nobody asked for.** `inference-service` and `batch-service`
   have no library. batch-service runs each line through `/v1/chat/completions` over plain HTTP with a
   `batch-line` header, and the gateway routes to inference without a Feign client, so that traffic needs no
-  Java contract. One internal route of each does have a Java caller: deployment-service, during a change of
+  Java contract. One internal path of each does have a Java caller: deployment-service, during a change of
   model, with a Feign client and records of its own. There is still no library, because it is the only caller
   of both and [a library for each](../services/libraries.md#the-services-with-no-library) would be two new
   repositories.

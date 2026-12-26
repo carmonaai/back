@@ -196,14 +196,14 @@ The wire details that Feign makes awkward are decided once, here, rather than in
   `GET /api-keys/{hash}` over plain HTTP, with its own `WebClient`, because a gateway filter
   has nothing to gain from a typed client.
 
-**One internal route of each has a Java caller.** During a [change of model](deployment.md#the-change-of-model)
-deployment-service calls `PUT /internal/batch-holds` of batch-service and `GET /internal/in-flight` of
+**One internal path of each has a Java caller.** During a [change of model](deployment.md#the-change-of-model)
+deployment-service calls `PUT` and `DELETE /internal/batch-holds` of batch-service and `GET /internal/in-flight` of
 inference-service, with a Feign client for each (`BatchHoldClient`, `InFlightClient`) and records of its own.
 There is still no library: it is the only caller of both, and a library for each would be two new repositories.
 The price is that the compiler does not check those records against the two servers.
 
 The rule that falls out: a library is written where a Java caller and a Java implementation share a contract,
-and one route with one caller has not been worth a repository. Seven services, seven libraries. `api/model` is the loosest fit: its one production caller is deployment-service, and the tests of model-service
+and one path with one caller has not been worth a repository. Seven services, seven libraries. `api/model` is the loosest fit: its one production caller is deployment-service, and the tests of model-service
 build a Feign client from the interface so that a drift between `ModelResource` and `ModelController` fails the build.
 inference-service, the reader of the list, does not use it: it reads the registry with a `WebClient` and records of its own
 (`RegisteredModel`), as it reads usage-service's contract with its own `UsageEvent`. The pair follows the shape of the others, so that
