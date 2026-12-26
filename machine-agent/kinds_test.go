@@ -96,8 +96,8 @@ func TestLoadConfigRefusesABadKindAndTwiceTheSameRef(t *testing.T) {
 // R6, the guard: a request for vllm reaches Docker with the arguments it sent, whatever else the allow list holds.
 func TestVllmRecipesKeepTheSameSpecArgs(t *testing.T) {
 	g := loadGolden(t)
-	if len(g.Recipes) != 5 {
-		t.Fatalf("the golden file holds five vllm recipes, it holds %d", len(g.Recipes))
+	if len(g.Recipes) != 6 {
+		t.Fatalf("the golden file holds six vllm recipes, it holds %d", len(g.Recipes))
 	}
 	for _, r := range g.Recipes {
 		f := newFake()
