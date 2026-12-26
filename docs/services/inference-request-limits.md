@@ -18,7 +18,8 @@ bound first, on the head of the request and before the model is known (`BodyDrai
 `request_too_large`, ahead of `context_length_exceeded`, which needs the model and so comes after the parse. A
 body with no declared length is cut by the codecs as it is read, with the same `request_too_large`, and the rest of it is not read first (no caller
 sends one, the gateway requires a length: [gaps](../reference/gaps.md)). A non-streamed
-answer of an engine that is longer than the limit is the engine's failure (a 502), no longer a 413.
+answer of an engine that is longer than the limit is the engine's failure (a 502), no longer a 413. What is read from an
+engine is also held to a number of lines and pieces taken from this limit ([the relay](../requests/relay.md)).
 
 ## The answer waits for the body
 
@@ -39,7 +40,10 @@ The bound says how big one body may be, not how many may be in flight. A body is
 tree and as the text sent to the engine, so a burst of large ones could exhaust the heap and take every running
 stream with it. Before the body of a chat request is read it reserves the length it declares (the largest bound,
 when it declares none) from a budget of `carmona.inference.body.budget`, a tenth of the JVM's maximum heap unless
-the setting says otherwise, and gives it back when its exchange ends, however it ends. One that does not fit is
+the setting says otherwise, and gives it back when its exchange ends, however it ends. One organization (the one
+the gateway names; calls that name none count together) holds at most half of the budget, and never less than one
+request of the largest bound, so the requests it keeps open leave room for the others. A request that does not fit,
+in that share or in the whole budget, is
 `503 server_busy`, its body unread and the engine not called; the budget has to be at least the largest bound, or
 the service does not start. A body longer than `carmona.inference.body.offload-above` (256 KB, measured on the
 body's text, so a body of multi-byte characters is offloaded at a larger size in bytes) is parsed and guarded on a

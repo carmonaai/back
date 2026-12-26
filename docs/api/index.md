@@ -188,11 +188,11 @@ engine is called; nothing was generated.
 | 413 | `request_too_large` | The body is over what the service reads |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | See the limits below |
 | 400 | `context_length_exceeded` | The engine counted the prompt, and it does not fit the context window (a basalt engine counts the answer asked for with it). The message names the window and the input tokens, each when the engine told it. A vLLM engine takes `max_tokens` only as an upper bound: a prompt that leaves room for at least one token is answered, and the answer is cut at the room left, with `finish_reason` `length`. A prompt that leaves no room for one token gets this code |
-| 502 | `engine_error` | The engine failed or sent no answer. An engine that died while the agent in front of it is up is this too, on a machine of your own and on a rented one: the agent's door answers 502 for it |
+| 502 | `engine_error` | The engine failed, sent no answer, or sent one [past what is read of it](../requests/relay.md). An engine that died while the agent in front of it is up is this too, on a machine of your own and on a rented one: the agent's door answers 502 for it |
 | 503 | `engine_unavailable` | No engine replica may take work, or the engine is unreachable |
 | 503 | `engine_timeout` | The engine did not answer in time |
 | 503 | `model_switching` | The model of this deployment is being changed. The message names the model that is changed from, the one changed to (the old one, where a change goes back) and about how many minutes are left, and `Retry-After` is half of the seconds left, held from 5 to 60. Requests accepted before, also the queued ones, finish. Nothing is billed |
-| 503 | `server_busy` | The service is holding too many request bodies, or, with the registry on, it has not read the list of registered models since it started, so it cannot say that a model it does not know does not exist; `Retry-After: 5` |
+| 503 | `server_busy` | The service is holding too many request bodies, from all callers or from your organization alone (which gets at most half of the room, and always one request of the largest size), or, with the registry on, it has not read the list of registered models since it started, so it cannot say that a model it does not know does not exist; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 
 When the engine itself refuses a request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and
@@ -259,9 +259,13 @@ error object, in the shape above, then `data: [DONE]`.
 Usage is in the stream only when you ask: `"stream_options": {"include_usage": true}` adds a last chunk with
 `choices: []` and the `usage` object, and `usage: null` on the others. A non-streamed answer has `usage` when the engine reports it.
 
-The engine must send its first event within 30 seconds and a next event within 30 seconds of the last; a
-non-streamed answer has 600 seconds. A client that hangs up stops the generation, and the request is recorded as
-cancelled with the tokens it had received.
+The engine must send its first event within 30 seconds and a next event within 30 seconds of the last, counted only
+while your client is taking the stream; a non-streamed answer has 600 seconds. A client that hangs up stops the
+generation, and the request is recorded as cancelled and billed the tokens generated and counted by then, which can be
+more than your client received. The same holds for a client that takes nothing for 30 seconds while part of its stream
+waits to be sent: its connection is closed, with no error event and no `[DONE]`. The time runs only then: an answer
+that fits in the network buffers on the way, as most ordinary answers do, is sent in full, ends normally and nothing is
+closed. Read a stream as it arrives; a model may set another time than 30 seconds.
 
 ## Where to look
 

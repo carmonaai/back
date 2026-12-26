@@ -109,7 +109,11 @@ a retry would replay tokens the client has — the stream carries the error and 
    `503 engine_unavailable` and an engine 5xx to `502 engine_error`.
 3. **The engine goes silent.** The first event must arrive within `ttft-timeout` (30 s) and each next one
    within `idle-timeout` (30 s); these are the global values, and a model's entry may set its own of each, and of
-   `response-timeout`, with the global one as the fallback. A `TimeoutException` is not retried: an engine that is
+   `response-timeout`, with the global one as the fallback. The time between events is counted only while the next one
+   is asked for: while the caller takes nothing, the engine is not read, and after `idle-timeout` with a write that
+   cannot be taken the caller's connection is closed and the request ends `cancelled`, not as an error
+   ([Ending](../requests/ending.md)). The time runs only on such a write: an answer that fits in the buffers on the way
+   is written in full, ends `ok` and nothing is closed. A `TimeoutException` is not retried: an engine that is
    not answering is busy, so it maps to `503 engine_timeout`.
 4. **The engine dies after the first token.** The response is committed, so no status code can be rewritten.
    `ChatHandler` ends the stream with an OpenAI-shaped error event followed by `data: [DONE]`, and the usage
@@ -186,7 +190,7 @@ excluded from the count, because a service that answers "no such organization" i
 | `402` | `insufficient_balance` | gateway (`no_credit:{org}`, on `/v1` paths other than chat and models) or inference (a public model: chat and batch lines) | **not** OpenAI's `429 insufficient_quota`, "because SDKs retry 429s, and retrying can't add credit" |
 | `429` | `rate_limit_exceeded`, `model_busy`, `resource_unavailable`, `gateway_busy` | inference admission (the rate buckets, the organization's cap, the tier's share of slots, flex), gateway flood brake, gateway bulkhead | the caller's own limit: `retry-after` and `retry-after-ms` say when to come back; `gateway_busy` is a route's capacity or an organization's share of it, not a fault |
 | `503` | `engine_unavailable`, `engine_timeout`, `service_unavailable`, `inference_unavailable`, `batch_unavailable`, `credit_check_unavailable`, `server_draining`, `model_switching` | inference, `UpstreamFailureHandler` and the key lookup (the gateway) | a dependency or a restart, not the caller: `Retry-After` is 1 s while draining, 5 s for a failed lookup or an engine 503, 30 s for an open breaker, half of the seconds left (5 to 60) for `model_switching` |
-| `502` | `engine_error` | inference | the engine failed or sent something that is not an answer: a 5xx, a 4xx without an OpenAI-shaped body (one with such a body is the 4xx `engine_rejected`, with the engine's own status), a refusal of our own key (401 or 403), or a 200 with no answer in it (non-streamed: empty, not JSON, no `choices` array; streamed: no event at all, or `[DONE]` alone) |
+| `502` | `engine_error` | inference | the engine failed or sent something that is not an answer: a 5xx, a 4xx without an OpenAI-shaped body (one with such a body is the 4xx `engine_rejected`, with the engine's own status), a refusal of our own key (401 or 403), or a 200 with no answer in it (non-streamed: empty, not JSON, no `choices` array; streamed: no event at all, or `[DONE]` alone), or an answer [past what is read of one](../requests/relay.md) |
 
 Only the 429 and the 503 name a time to come back; the 402 and the 403 do not — which is why the credit gate is a 402.
 inference-service answers a 402 itself for a public model only: on a chat call the gateway marked `credit: none`, and

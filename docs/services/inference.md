@@ -142,7 +142,8 @@ request's behalf. A model that also reads images is served as a text chat: its e
 `max_completion_tokens`, unless it is `null`, wins over the older `max_tokens`, and a named number may be anything from 1 to the model's `max-output`. A deployment
 the platform launches registers its context window as `max-output`, so the longest answer it takes is the window; one that was already running
 keeps the number it registered, at most 8,192, until its next start. A non-streamed answer has 600 seconds, so stream a long one: a stream has no
-total limit, only 30 seconds from one event to the next. On an organization's own deployment a named number above the window less the input estimate
+total limit. It is ended when its engine is silent for 30 seconds while asked for the next event, or when its caller takes nothing for 30 seconds while
+part of it waits to be written. On an organization's own deployment a named number above the window less the input estimate
 cannot fit beside the prompt, so it is shortened to the estimated room below. When that room is smaller than its margin, also when the estimate
 alone is over the window, no `max_tokens` goes upstream: the engine gives what is left of the window, or refuses a prompt that is over it, which is
 400 `context_length_exceeded`. The exception is a named number of at most 256 (an eighth of a window under 2,048): it is always sent as named,
@@ -182,7 +183,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | Status | `code` | When |
 |---|---|---|
 | 413 | `request_too_large` | the declared length is over the largest body any model takes, or a body with no declared length passes it as it is read |
-| 503 | `server_busy` | the bodies the service holds at once would pass the [body budget](inference-request-limits.md); answered before the body is read |
+| 503 | `server_busy` | the bodies the service holds at once would pass the [body budget](inference-request-limits.md), or those of the caller's organization its share of it; answered before the body is read |
 | 401 | `invalid_api_key` | the identity headers are missing, or `tier` is not `trial`, `standard` or `enterprise` |
 | 400 | `invalid_batch_line` | a `batch-line` header that is not `{batchId} {line} {batchCreatedAt}` (only batch-service sends one) |
 | 400 | `invalid_json` | the body is not JSON, or not a JSON object |
@@ -203,7 +204,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | [admission](../requests/admission.md): a bucket, a cap, or no spare capacity for flex |
 | 503 | `engine_unavailable` | no replica may take new work, or the engine could not be reached |
 | 503 | `engine_timeout` | the engine did not answer within the first-event, idle or response timeout |
-| 502 | `engine_error` | the engine answered 5xx, or a 4xx that is not a JSON error, or 401 or 403, or answered 200 with no usable body |
+| 502 | `engine_error` | the engine answered 5xx, or a 4xx that is not a JSON error, or 401 or 403, or answered 200 with no usable body, or with one [past what is read of it](../requests/relay.md) |
 | 400 | `context_length_exceeded` | the engine refused the prompt, or the prompt with the answer, as over its context window; the message is ours |
 | 4xx | `engine_rejected` | the engine refused the request with any other 4xx and a JSON error body (also as the first event of a stream), passed on as it was |
 | 500 | `internal_error` | anything else |
@@ -308,7 +309,10 @@ bill, and a client that could set `priority` would be scheduling itself ahead of
 **The tokens come back on their own hop.** A streaming answer is not a reply that exists at the end, so the
 diagram separates it: the client may be reading the first token while the last one has not been decided. That
 is also why the timeouts are what they are — a first token within 30 s, silence between tokens never longer
-than 30 s, and a whole non-streamed answer within 600 s (the shipped defaults; each model may set its own).
+than 30 s while the caller reads, and a whole non-streamed answer within 600 s (the shipped defaults; each model may
+set its own). A caller that takes nothing for the same 30 s while part of its stream waits to be written is
+disconnected. The time runs only on a write that cannot be taken: an answer that fits in the buffers on the way ends
+`ok` and nothing is closed ([The end, however it ends](../requests/ending.md)).
 
 **The usage event is written after the request ends, deliberately.** Settlement of the rate buckets happens
 before it, so a client cannot be billed twice by a retry of the accounting, and the event describes a request

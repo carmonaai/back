@@ -14,7 +14,7 @@ real token counts, and one usage event is written to a durable stream for usage-
 <svg viewBox="0 0 760 280" role="img" aria-labelledby="end-title" aria-describedby="end-desc"
      xmlns="http://www.w3.org/2000/svg">
   <title id="end-title">The three ways a request ends and the order of settlement</title>
-  <desc id="end-desc">One request ends as ok, as an error of ours, or cancelled by the client. All three
+  <desc id="end-desc">One request ends as ok, as an error of ours, or cancelled: the client left or stopped taking the answer. All three
   lead to the same two steps in a fixed order: the rate buckets are settled with the real token counts
   first, then one usage event is built and written to the Valkey stream usage:events. A relay reads that
   stream once a second and delivers batches to usage-service, deleting each entry once it is stored.</desc>
@@ -134,6 +134,15 @@ stored.</figcaption>
 3. **A failure after the first byte is not a signal.** By then the status is already sent, so the relay
    turns the error into an error event followed by `[DONE]`, the stream completes normally, and the tracker
    sets a `failed` flag instead. Without that flag the ending would look like a success.
+   **A caller that takes nothing of its stream is ended.** While part of the answer waits to be written to it, some
+   of it has to be taken within the model's `idle-timeout` (30 s). When nothing is, the service closes the
+   connection: the engine's stream is cancelled, the slot, the rate reservation and the bytes of the request body are
+   given back, and the event is `cancelled` with what was counted, marked so whatever signal comes after. No error
+   event and no `[DONE]` follow, because nothing more reaches that caller. A caller that keeps reading is not
+   touched, unless it is very slow (see below). The time runs only on a write that cannot be taken: an answer that
+   fits in the buffers on the way, as most ordinary answers do, is written in full, ends `ok` and nothing is closed.
+   Where the engine's stream has ended and part of the answer still waits to be written, the event says `ok` and only
+   the connection is closed. A non-streamed answer has no such limit.
 4. **The usage event is built from what the tracker saw**: the last usage the engine reported, the time to
    the first token, the gaps between tokens, and the outcome. It keeps no text.
 5. **The buckets are settled first**, with the real counts: the input estimate's error, and the output
@@ -157,13 +166,13 @@ publisher is ever subscribed, it never runs and the permit is held by a request 
 outcomes. The pair gives both: the resource is always released, and the reason is always recorded.
 
 **The ending decides the bill, so it is recorded rather than inferred.** A stream that finished, a stream we
-broke, and a stream the client abandoned all stop producing frames. Only the signal distinguishes them:
+broke, and a stream the client abandoned all stop producing frames. Only how each one ended distinguishes them:
 
 | Ending | What the engine reported | What is billed |
 |---|---|---|
 | `ok` | real usage | input (cached included) + output |
 | `error` — our failure | real or partial usage | nothing: the event is stored with `status = error` and left out of the window's sums |
-| `cancelled` — the client hung up | real usage if the engine has sent it, nothing otherwise | a stream: input + output generated (with no usage from the engine: the estimated input and one token for each chunk of text relayed); a non-streamed request: the estimated input only |
+| `cancelled` — the client hung up, or took nothing of its stream for the idle time | real usage if the engine has sent it, nothing otherwise | a stream: input + output generated (with no usage from the engine: the estimated input and one token for each chunk of text relayed); a non-streamed request: the estimated input only |
 
 **The settlement goes before the event because the settlement is what the next request reads.** A usage
 event that cannot be written retries with exponential backoff for tens of seconds; if it went first, the
@@ -209,6 +218,11 @@ log, the access log and a database dump for a canary string to prove it.
   empty delta count 0), of which the reasoning ones are the thinking part. A chunk holds at least one token, so
   the count is never more than was written and is a floor, not the engine's own number. The same count stands
   for a stream that ended in error or timed out; only a request with usage is left exactly as the engine said.
+- **A very slow caller is taken for one that reads nothing.** The service sees something taken only when the send
+  buffer of the connection has room again, which is once about a third of it is free. It holds that buffer at 64 KiB
+  for a stream (Linux counts it twice), because with the one a kernel grows by itself, megabytes long, a caller that
+  keeps reading could be ended. A caller that takes less than that third per idle time is ended; a smaller buffer
+  makes that finer.
 - **The usage event id is a random UUID minted as the request ends.** A time-ordered UUIDv7 minted at
   admission was the other option; nothing in the pipeline depends on which of the two it is.
 - **The relay deletes before it acknowledges.** If a delete succeeds and the acknowledgement fails, the
