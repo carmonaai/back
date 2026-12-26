@@ -131,7 +131,8 @@ Java batcher would be needed.
 upstream request, which tells the engine to abort that sequence. The other rows in the same batch are
 untouched — they are separate queues and separate tasks — and the aborted request still produces a usage event
 with status `cancelled`, billed for what it generated. A client that stops reading while part of the answer still
-waits to be written is disconnected by the service after the model's idle time and ends the same way. The time runs
+waits to be written is disconnected by the service after the model's idle time and ends the same way (a non-streamed
+answer, which the engine had finished, ends `ok`). The time runs
 only on a write that cannot be taken: an answer that fits in the buffers on the way is written in full, ends `ok` and
 nothing is closed ([The end, however it ends](../requests/ending.md)).
 
