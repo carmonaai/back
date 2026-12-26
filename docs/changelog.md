@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-26, a mixture-of-experts Qwen drafts on one card too
+
+A launch of a `qwen3_5_moe` model whose repository ships a drafting head now [drafts with it](services/catalog.md#what-a-launch-runs) on a machine with one card, as a `qwen3_5` does: the same model, precision, context and slots, and in the one measured run more tokens a second. Its automatic slots are not held to 16, and drafting above 16 users was not measured ([row 145](reference/gaps-ceilings.md)).
+
 ## 2026-12-26, a large machine runs more requests at once
 
 A launch that asks no `slots` now [opens](services/catalog.md#what-a-launch-runs) one for every 16,384 tokens of nine tenths of the room, up to 62, where that is more than the one for every 4,096, up to 16, that it opened before; the context does not change. A `qwen3_5` on one card stays at 1 to 16 unless `launch.draft-tokens` is 0. A deployment that exists keeps its stored slots until a resume with `settings` or a change of model calculates them again. [Decision](reference/decisions.md#engineering).
