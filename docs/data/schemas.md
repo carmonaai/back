@@ -233,6 +233,8 @@ with no organization in it, and a newer measurement takes its place. The figure 
 
 `V2026.12.24.002__first_miss_at.sql` adds the nullable `first_miss_at` to `loaded_model`: when the watch first missed the engine's health since its last good read. The meter bills nothing past it, a good read clears it, and a line that ends while it is set ends there ([Money](money.md)).
 
+`V2026.12.27.001__answer_speed.sql` adds the nullable `answer_speed` to `deployment`, how fast its engine answered when the platform [last measured it](../services/deployment.md#a-launch), as JSON: `tokensPerSecond`, `firstTokenMs` and `measuredAt`; the `run`, `repository`, `revision` and `file` they are of; and the engine, image, card, context, slots and KV type it ran with. No address and no id of a machine or a provider. An answer shows the figures only while run and model are still the row's.
+
 ## accounts: what outlives an account
 
 `terms_acceptance` (`V2026.10.14.001`) is the evidence that a holder accepted the terms or the privacy notice: the

@@ -129,7 +129,7 @@ routed.
 | `ChatHandler` | Relays the stream, and *how the request ends* (ok / error / cancelled) decides the usage event; the permit is held with `usingWhen` so it is released however the request ends. Settlement of the buckets happens **before** the usage event, deliberately. |
 | `Tracker` | Follows one request without keeping its text: first token, inter-token gaps, usage reported by the engine, and the outcome. Its `event_id` is a random **UUID v4, minted when the request ends** (not at admission); only a batch line's id is fixed in advance, which is what makes a re-run bill once. |
 | `UsageReporter` | Writes usage events to the Valkey stream `usage:events`; a relay delivers batches to usage-service each second and deletes them once stored. A killed instance loses nothing (append-only file; unconfirmed entries are claimed again after 60 s). |
-| `Reconciler` | Every `reconcile-every` (1 h) compares each engine's own token counters with the usage stored meanwhile, and warns past max(0.5%, the tokens that can be in flight). Same check on demand at `/actuator/reconcile`. |
+| `Reconciler` | Every `reconcile-every` (1 h) compares each engine's own token counters with the usage stored meanwhile, and warns past max(0.5%, the tokens that can be in flight, 1,024 for the platform's own requests). Same check on demand at `/actuator/reconcile`. |
 | `Metrics` | The SLIs: TTFT, inter-token latency, queue wait, whole request, request/token counters, in-flight and capacity gauges, engine saturation gauges, `reconcile_mismatch`. Tagged `model` and `tier` only — never an organization. |
 | `Caller` | Reads the identity headers the gateway set (or the `batch-line` marker batch-service sends). |
 

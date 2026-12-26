@@ -11,6 +11,9 @@ The hold on the batches of a model is now [released](services/batch.md#batches-w
 ## 2026-12-25, a model with a key bias runs with a full-precision cache
 
 A vLLM model whose key projection has a bias, Qwen2.5 among them, now starts with `--kv-cache-dtype auto` instead of `fp8`, which published runs show to ruin its answers ([what a launch runs](services/catalog.md#what-a-launch-runs)). Its cache holds about half the tokens, so its automatic context and slots are smaller, and a model that barely fit may now be refused. A deployment made before keeps `fp8` until it is resumed with new settings or its model is changed. On one card the [fit rule](services/catalog.md#does-a-model-fit) now adds 7 % of the weights instead of 5 %. The ceilings are rows 140 to 143 of [the recorded ceilings](reference/gaps-ceilings.md).
+## 2026-12-25, the platform measures how fast an engine answers
+
+Once the engine of a launch, a resume or a change of model serves, the platform [asks it for one answer](services/deployment.md#a-launch) and a deployment's read carries [`answerSpeed`](api/reference-usage.md#deployments): the tokens a second one user gets and the wait for the first one. Nothing waits for the measure, and it is in no usage record or bill. The [reconciliation](operations/observability.md#the-reconciliation-against-the-engines-own-counters) no longer warns at a difference of 1,024 tokens or less, which covers these requests.
 
 ## 2026-12-25, a change of model reads the driver first
 
