@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-26, a rented machine's download speed is kept however the download ends
+
+The [speed said on an offer](services/catalog.md#machines) was kept only when a download finished or the machine was given back as too slow, so after a slow download that a customer cancelled the next one read the provider's own figure. It is now written while the download goes on, from 12 GiB arrived, and stays after a cancel, a stall or a failure.
+
 ## 2026-12-26, what an engine answers is read up to fixed bounds
 
 An answer of an engine now comes in [a bounded number of pieces](requests/relay.md), taken from the limit it is read with, and one event of a stream holds at most 1 MiB, in at most 4,096 lines and pieces. An answer past a bound is an `engine_error`: a 502 before the first event, an `error` event after it. One read of a replica's `/metrics` page ends within `scrape-every`, and a page not read in full by then [counts as no answer](reference/glossary-customers-and-capacity.md).
