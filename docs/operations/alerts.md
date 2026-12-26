@@ -60,7 +60,7 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 `ttft:goodput_5m`, `itl:p95_5m`, `first_output:p95_5m`), `engine` five (`engine:requests_running`, `engine:requests_waiting`,
 `engine:requests_waiting_total`, `engine:queue_places`, `engine:cache_usage`) beside `EngineQueueSustained`, and `prompt-cache`
 four (`prompt_cache:tokens_rate_15m`, `prompt_cache:hit_ratio_15m`, `prompt_cache:hit_ratio_30m`, `prompt_cache:tokens_30m`).
-The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/rules.test.yml` has 135 test cases for them.
+The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/rules.test.yml` has 138 test cases for them.
 
 ## Is it up
 
