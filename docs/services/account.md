@@ -191,8 +191,10 @@ serialized by a row lock on the account, so a burst cannot get past the limit; a
 quickly also answers 202 and mails nothing. The link is issued in its own short transaction and mailed after the
 answer, on a virtual thread, so a slow SMTP server holds neither the row nor the caller, and its speed or failure
 shows to nobody: a failed send takes the link back, the log names the class of the failure alone, and the answer was
-202 already. The lookup and, for a known account, the lock, the count and the insert still come before the answer and
-are not padded. The per-IP bucket at the gateway comes on top of this.
+202 already. The row lock can make a request wait while an e-mail change moves the login, so the address is read once
+more before the mail goes: if the account no longer has it, the link is taken back, nothing is mailed, and the answer
+is the same 202. The lookup and, for a known account, the lock, the count and the insert still come before the answer
+and are not padded. The per-IP bucket at the gateway comes on top of this.
 
 **A verification link can be asked for again.** `POST /accounts/verify-email/resend` answers 202 for every
 address, and mails a new link (24 h) only when the address has an account whose email is not verified yet. It
