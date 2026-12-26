@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-26, a model with its own drafting head answers faster on one card
+
+A launch of a `qwen3_5` model whose repository ships a drafting head now [drafts with it](services/catalog.md#what-a-launch-runs) on a machine with one card, where the context still fits beside it: the same model, precision, context and slots, and in the measured runs more tokens a second. [`launch.draft-tokens`](operations/configuration.md#deployment-service), 2 as shipped, sets the tokens drafted at a time, and 0 turns it off. A change of model that drafts says 60 s more of `switchSeconds`. The ceiling is [row 145](reference/gaps-ceilings.md).
+
 ## 2026-12-26, the time with no answers of a change of model grows with the model
 
 For `vllm` the [`switchSeconds`](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) of a change of model is now 200 s plus 5 s for each 10^9 bytes of the new model's weights, where it was 170 s for every model: a large one was refused for more than twice as long as said. `basalt` stays at 20 s and `llamacpp` at 60 s. `readyAt` and the minutes and `Retry-After` of [503 `model_switching`](services/inference.md#what-the-service-refuses) follow it, and `too_little_time` now asks for more time left on a rented machine for a large model ([row 125](reference/gaps-ceilings.md)).

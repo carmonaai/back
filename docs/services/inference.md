@@ -214,7 +214,7 @@ The **`Retry-After`** values are these. A 429 from admission carries `retry-afte
 wait is only in `retry-after-ms`. The `Retry-After` of `model_switching` is half of the seconds left until the new model (the
 old one, where a change goes back) is expected to answer, held from 5 to 60. The time is a guess, the
 [`switchSeconds`](../api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) of the model awaited (a fixed figure for `basalt` and `llamacpp`,
-one that grows with the weights for `vllm`). It leaves out the answers still running, so a change can end before it or
+one that grows with the weights for `vllm`, and is longer when the engine drafts). It leaves out the answers still running, so a change can end before it or
 after it, and a client asks again. `engine_error` and `engine_rejected` carry none.
 
 **A prompt over the context** is recognised in an engine's 400 by vLLM's `error.param` (`input_tokens` or

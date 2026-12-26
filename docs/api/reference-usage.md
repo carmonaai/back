@@ -242,7 +242,7 @@ curl -s "$G/organizations/$ORG/deployments/$DEP/swap-check?model=Qwen/Qwen3-8B" 
 | `bytesToDownload` | the weights still to fetch: what the machine's cache already holds of the asked repository is taken off, when that is not the repository that runs now |
 | `diskFreeBytes` | the free bytes of the model cache, as the machine's agent says them |
 | `downloadSeconds` | the weights, and 40 GiB of engine image when the engine changes, at the speed last measured on this rented machine; `null` with no measurement |
-| `switchSeconds` | an estimate of the time with no answers, by the new engine: `basalt` 20, `llamacpp` 60, `vllm` 200 plus 5 for each 10^9 bytes of the new model's weights (all of them, also those the machine holds), rounded up to a whole second |
+| `switchSeconds` | an estimate of the time with no answers, by the new engine: `basalt` 20, `llamacpp` 60, `vllm` 200 plus 5 for each 10^9 bytes of the new model's weights (all of them, also those the machine holds), rounded up to a whole second, and 60 more when the new engine [drafts](../services/catalog.md#what-a-launch-runs) |
 | `minutesLeft` | the whole minutes a rented run has left; `null` on a machine of your own |
 
 The reasons, in the order they are tried. The first that holds is the answer:
