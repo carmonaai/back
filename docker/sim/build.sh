@@ -3,10 +3,11 @@
 #   bash docker/sim/build.sh                       -> carmona/llm-d-inference-sim:v0.11.4-disconnect.2
 #   SIM_TEST=1 bash docker/sim/build.sh            -> also runs the simulator's Go tests (the patches' included) in the build
 #   SIM_SRC=<dir> SIM_IMAGE=<tag> bash docker/sim/build.sh
+#   SIM_KEEP=<file> bash docker/sim/build.sh       -> CI: loads the image kept in that file; without a good one builds it and keeps it there
 #
 # SIM_SRC is a checkout of github.com/llm-d/llm-d-inference-sim at tag v0.11.4 (commit db3e12bdf8ccf500d93309dc73015fb811296404).
 # The default is the one the prototype kept: ../../../prototype-sim/_sim-src-v0.11.4, i.e. work/prototype-sim next to the
-# workspaces. The script does not clone anything; fetch the tag yourself if you have no copy. It copies the tree, makes
+# workspaces. The script clones only with SIM_KEEP and no SIM_SRC; else fetch the tag yourself. It copies the tree, makes
 # the sources LF (a Windows checkout is CRLF), checks that they are exactly v0.11.4 (SRC_PIN below: sha256 of the sha256
 # of every .go file, go.mod and go.sum, which is all `go build` reads), applies disconnect.patch and then report.patch
 # (made against what the first leaves), and builds the Dockerfile next to this file. The two patches are the whole
@@ -24,21 +25,32 @@
 # It needs Docker (slots: this is a build, take one with work/docker-slots.sh) and network (Go modules, base images).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-TAG=${SIM_IMAGE:-carmona/llm-d-inference-sim:v0.11.4-disconnect.2}
-SRC=${SIM_SRC:-$here/../../../prototype-sim/_sim-src-v0.11.4}
+VERSION=v0.11.4   # upstream's tag, the one that is cloned; SRC_PIN is the proof that a tree is it
+TAG=${SIM_IMAGE:-carmona/llm-d-inference-sim:$VERSION-disconnect.2}
+SRC=${SIM_SRC:-$here/../../../prototype-sim/_sim-src-$VERSION}
+KEEP=${SIM_KEEP:-}
 SRC_PIN=a5e33354b7d8de92844a7632fde8bbe299f06dc7f61e63aad24437878608c9e1
 [[ $TAG == *:* && $TAG != *:latest ]] || { echo "SIM_IMAGE must carry an explicit tag that is not latest: $TAG" >&2; exit 1; }
 
-[[ -f $SRC/go.mod ]] || { echo "no simulator source at $SRC: check out llm-d-inference-sim tag v0.11.4 and set SIM_SRC" >&2; exit 1; }
+# A missing or damaged kept file is a build, never a failure. CI keys the file on all of docker/sim/, so it is never another source's image.
+[[ -f $KEEP ]] && docker load -i "$KEEP" && docker image inspect "$TAG" --format '{{.RepoTags}} {{.Id}}' && exit 0
+
 ctx=$(mktemp -d)
 log=$(mktemp)
-trap 'rm -rf "$ctx" "$log"' EXIT
+cloned=
+trap 'rm -rf "$ctx" "$log" ${cloned:+"$cloned"}' EXIT
+if [[ $KEEP && -z ${SIM_SRC:-} ]]; then
+  SRC=$(mktemp -d)
+  cloned=$SRC
+  git clone --quiet --depth 1 --branch "$VERSION" https://github.com/llm-d/llm-d-inference-sim "$SRC"
+fi
+[[ -f $SRC/go.mod ]] || { echo "no simulator source at $SRC: check out llm-d-inference-sim tag $VERSION and set SIM_SRC" >&2; exit 1; }
 (cd "$SRC" && tar -c --exclude=.git .) | tar -x -C "$ctx"
 cd "$ctx"
 find . \( -name '*.go' -o -name go.mod -o -name go.sum \) -type f -exec sed -i 's/\r$//' {} +
 got=$(find . -type f \( -name '*.go' -o -name go.mod -o -name go.sum \) | LC_ALL=C sort | xargs sha256sum | sed -E 's/^([0-9a-f]{64}) [ *]/\1  /' | sha256sum | cut -d' ' -f1)
 if [[ $got != "$SRC_PIN" ]]; then
-  echo "the source at $SRC is not llm-d-inference-sim v0.11.4 (source hash $got, want $SRC_PIN)" >&2
+  echo "the source at $SRC is not llm-d-inference-sim $VERSION (source hash $got, want $SRC_PIN)" >&2
   exit 1
 fi
 patch -p1 -s < "$here/disconnect.patch"
@@ -52,3 +64,4 @@ if [[ ${SIM_TEST:-0} == 1 ]]; then
 fi
 docker build -f "$here/Dockerfile" -t "$TAG" "$ctx"
 docker image inspect "$TAG" --format '{{.RepoTags}} {{.Id}}'
+[[ -z $KEEP ]] || docker save -o "$KEEP" "$TAG"

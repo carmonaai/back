@@ -1,5 +1,5 @@
 name: The stack and its smoke test
-description: Packages the jars, builds the simulated engine, starts the compose stack and runs smoke.sh. The job `stack` of ci.yaml and of check.yaml.
+description: Packages the jars, gets the simulated engine, starts the compose stack and runs smoke.sh. The job `stack` of ci.yaml and of check.yaml.
 # The caller checks out back, fetches the modules and sets up Java, and sets COMPOSE_FILE: compose.yaml:compose.minio.yaml on the job
 # (smoke.sh needs the object-storage overlay; paths are relative to the docker/ working directory of the steps below).
 runs:
@@ -41,19 +41,36 @@ runs:
       shell: bash
       run: bash init-secrets.sh
 
-    # The simulated engine is upstream's llm-d-inference-sim v0.11.4 plus docker/sim/disconnect.patch and docker/sim/report.patch,
-    # a local image that compose never pulls. build.sh refuses a source that is not exactly v0.11.4 (it hashes the Go files).
-    - name: Build the simulated engine
+    # The simulated engine is upstream's llm-d-inference-sim (docker/sim/build.sh holds the tag) plus docker/sim/disconnect.patch and
+    # docker/sim/report.patch, a local image that compose never pulls. Its image is kept from run to run as a `docker save` file. The key is
+    # a hash of all of docker/sim/, so another patch, Dockerfile or tag is another key, and there are no restore-keys: a near match is never
+    # loaded. A branch reads what main saved and cannot write into main's cache (GitHub's rule).
+    - name: Restore the simulated engine
+      id: sim
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/sim-image.tar
+        key: sim-image-${{ hashFiles('docker/sim/**') }}
+
+    # Loads the restored image. Without a good one it clones upstream, builds and saves the file; build.sh refuses a source that is not
+    # exactly its tag (it hashes the Go files).
+    - name: Load or build the simulated engine
       shell: bash
-      run: |
-        git clone --quiet --depth 1 --branch v0.11.4 https://github.com/llm-d/llm-d-inference-sim "$RUNNER_TEMP/sim-src"
-        SIM_SRC="$RUNNER_TEMP/sim-src" bash docker/sim/build.sh
+      run: SIM_KEEP="$RUNNER_TEMP/sim-image.tar" bash docker/sim/build.sh
 
     # The patches' own live check, with no stack: a hang-up stops the generation, usage on every chunk, the timing report
-    # with its flag and not without it. Seconds; the Go tests of the build (SIM_TEST) are too long for CI.
+    # with its flag and not without it. It runs on a loaded image too. Seconds; the Go tests of the build (SIM_TEST) are too long for CI.
     - name: Check the simulated engine
       shell: bash
       run: bash docker/check-sim-disconnect.sh
+
+    # after the check: only an image that passed it is kept
+    - name: Keep the simulated engine
+      if: steps.sim.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/sim-image.tar
+        key: ${{ steps.sim.outputs.cache-primary-key }}
 
     - name: Start the stack
       id: stack

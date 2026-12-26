@@ -76,7 +76,7 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
-          cache-read-only: true   # only test-c of ci.yaml saves: it ran tests and holds what all jobs need
+          cache-read-only: true   # only the job `test (rest 2)` of ci.yaml saves: it ran tests and holds what all jobs need
 
       # setup-java restores only the exact key. A key that main has not built yet (a changed pom.xml or ci.yaml) would have every job of this run download
       # everything at once, which the registry answers with 429: take main's newest Maven cache then, and fetch only what is new.
@@ -147,7 +147,7 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
-          cache-read-only: true   # only test-c of ci.yaml saves: it ran tests and holds what all jobs need
+          cache-read-only: true   # only the job `test (rest 2)` of ci.yaml saves: it ran tests and holds what all jobs need
 
       # setup-java restores only the exact key. A key that main has not built yet (a changed pom.xml or ci.yaml) would have every job of this run download
       # everything at once, which the registry answers with 429: take main's newest Maven cache then, and fetch only what is new.

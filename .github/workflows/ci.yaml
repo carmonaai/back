@@ -1,18 +1,23 @@
-# Six jobs start together and none waits for another; the run is green when all six are green. The longest one sets the time of the run.
+# The jobs start together and none waits for another; the run is green when all are green. The longest one sets the time of the run.
 #   checks  the cheap checks (copies, docs, rules, dashboards): about two minutes, so a drift is told at once and a red check
 #           says nothing about the build
-#   test-a, test-b, test-c  build every module and run its unit + Testcontainers tests (mvn verify), in three slices of the reactor
-#           so the slowest module does not wait for the rest. A chance red reruns one slice (gh run rerun --failed), not the run.
-#             test-a  inference-service (no library)
-#             test-b  gateway-service and deployment-service, with the libraries they need (-am)
-#             test-c  every other module: it is "all but a, b", so a new module lands here by itself
-#   stack   packages the jars (no tests), builds the simulated engine, starts the stack and runs smoke.sh.
+#   test    every module of the root pom, its unit + Testcontainers tests (mvn verify), in seven jobs side by side, so that the slow
+#           modules do not wait for each other. The matrix below names the jobs, and `bash docker/pick-modules.sh ci <job>` says what each
+#           one builds; it reads the modules from the root pom and the integration test classes from the files, so that a new one lands
+#           in a job by itself. docker/pick-modules-test.sh (run by checks) fails when a module or a class is in no job, or in two. A
+#           chance red reruns one job (gh run rerun --failed), not the run.
+#             inference-service unit                 its unit tests
+#             inference-service it 1, it 2           its integration test classes, dealt out
+#             deployment-service, gateway-service    one job each, with the libraries they need (-am)
+#             rest 1, rest 2                         every other module, dealt out
+#   stack   packages the jars (no tests), gets the simulated engine, starts the stack and runs smoke.sh.
 #           A broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it.
 #   agent   the machine agent's Go tests (no module, no Maven)
+# That is ten jobs; the account runs twenty at once.
 #
-# The Maven cache: only test-c saves it, the other jobs read it. A job that ran no test lacks what surefire downloads to run one, and
-# then every test job downloads that at the same moment, which the registry answers with 429. A key that main has not built yet starts
-# from main's newest cache, so that the jobs download only what is new.
+# The Maven cache: only the job `test (rest 2)` saves it, the other jobs read it. A job that ran no test lacks what surefire downloads to
+# run one, and then every test job downloads that at the same moment, which the registry answers with 429. A key that main has not built
+# yet starts from main's newest cache, so that the jobs download only what is new.
 #
 # The documentation site is excluded: it has its own workflow (docs.yaml), and a prose-only change should
 # not spend seven minutes of Testcontainers to prove that no Java changed.
@@ -85,44 +90,16 @@ jobs:
           bash docker/check-prometheus.sh
           bash docker/check-dashboards.sh
 
-  # mvn verify in three slices that run side by side. Each module needs only its own library modules, never another service, so the
-  # slices are independent. -am adds the libraries a slice needs; test-c is "everything but a and b", so a new module lands in it
-  # by itself (a, b and c together reach every module of the root pom; the libraries that b needs are built again in c, a few seconds).
+  # Each module needs only its own library modules, never another service, so the jobs are independent; -am adds the libraries a job needs.
   # No -T and no parallel forks: the runner has 4 vCPUs shared with the Testcontainers, and the time-sensitive tests flake when it is loaded.
-  test-a:
-    runs-on: ubuntu-latest   # Docker preinstalled; Testcontainers needs a Linux runner
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/fetch-modules
-        with:
-          token: ${{ secrets.CARMONAI_TOKEN }}
-
-      - uses: actions/setup-java@v6
-        id: java
-        with:
-          distribution: temurin
-          java-version: '25'
-          cache: maven
-          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
-          cache-read-only: true
-
-      - uses: actions/cache/restore@v6
-        if: steps.java.outputs.cache-hit != 'true'
-        with:
-          path: /home/runner/.m2/repository
-          key: setup-java-Linux-x64-maven-
-          restore-keys: setup-java-Linux-x64-maven-
-
-      - name: Build and test inference-service
-        run: mvn -B verify -pl api/inference-service
-
-  test-b:
+  test:
     runs-on: ubuntu-latest   # Docker preinstalled; Testcontainers needs a Linux runner
     timeout-minutes: 15
+    strategy:
+      fail-fast: false       # one red job does not cancel the others
+      matrix:
+        # the jobs of docker/pick-modules.sh ci; pick-modules-test.sh fails when this list leaves a test out or runs one twice
+        job: [inference-service unit, inference-service it 1, inference-service it 2, deployment-service, gateway-service, rest 1, rest 2]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -139,7 +116,7 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
-          cache-read-only: true
+          cache-read-only: ${{ matrix.job != 'rest 2' }}   # the one job that saves (see the top)
 
       - uses: actions/cache/restore@v6
         if: steps.java.outputs.cache-hit != 'true'
@@ -148,42 +125,17 @@ jobs:
           key: setup-java-Linux-x64-maven-
           restore-keys: setup-java-Linux-x64-maven-
 
-      - name: Build and test gateway-service and deployment-service
-        run: mvn -B verify -pl api/gateway-service,api/deployment-service -am
+      # the arguments come from file names of the tree, so they go through a variable and are never read as shell text
+      - name: Build and test
+        env:
+          JOB: ${{ matrix.job }}
+        run: |
+          args=$(bash docker/pick-modules.sh ci "$JOB")
+          mvn -B $args
 
-  test-c:
-    runs-on: ubuntu-latest   # Docker preinstalled; Testcontainers needs a Linux runner
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/fetch-modules
-        with:
-          token: ${{ secrets.CARMONAI_TOKEN }}
-
-      - uses: actions/setup-java@v6
-        id: java
-        with:
-          distribution: temurin
-          java-version: '25'
-          cache: maven
-          cache-dependency-path: ${{ env.MAVEN_CACHE_KEY_FILES }}
-
-      - uses: actions/cache/restore@v6
-        if: steps.java.outputs.cache-hit != 'true'
-        with:
-          path: /home/runner/.m2/repository
-          key: setup-java-Linux-x64-maven-
-          restore-keys: setup-java-Linux-x64-maven-
-
-      - name: Build and test the other modules
-        run: mvn -B verify -pl '!api/inference-service,!api/gateway-service,!api/deployment-service'
-
-      # This job saves the cache, so before a new one it resolves what the other slices need too (test dependencies included).
+      # This job saves the cache, so before a new one it resolves what the other jobs need too (test dependencies included).
       # ponytail: a new cache starts from the last one, so old versions stay in it; delete main's caches if it grows too big.
-      - if: steps.java.outputs.cache-hit != 'true'
+      - if: matrix.job == 'rest 2' && steps.java.outputs.cache-hit != 'true'
         run: mvn -B package -DskipTests
 
   # The jars the images package, the simulated engine, the stack and smoke.sh. It needs the jars and not the test results (the test jobs
