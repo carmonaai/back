@@ -193,16 +193,16 @@ answer, on a virtual thread, so a slow SMTP server holds neither the row nor the
 shows to nobody: a failed send takes the link back, the log names the class of the failure alone, and the answer was
 202 already. The row lock can make a request wait while an e-mail change moves the login, so the address is read once
 more before the mail goes: if the account no longer has it, the link is taken back, nothing is mailed, and the answer
-is the same 202. The lookup and, for a known account, the lock, the count and the insert still come before the answer
-and are not padded. The per-IP bucket at the gateway comes on top of this.
+is the same 202. It is sent once the link is issued, where one is due, and before any mail, and it is the same for
+every address. The per-IP bucket at the gateway comes on top of this.
 
 **A verification link can be asked for again.** `POST /accounts/verify-email/resend` answers 202 for every
 address, and mails a new link (24 h) only when the address has an account whose email is not verified yet. It
 uses the same two numbers as the reset, counting its own links apart: an account holds at most 3 unspent
 verification links issued within the last hour, and the one mailed at sign-up is among them, so the sign-up and two
 resends fill the hour. The link is issued as the reset's is, under the row lock, and a request that cannot get the
-lock quickly mails nothing. The mail is sent after the answer, as the reset's is. The lookup and, for an unverified
-account, the lock, the count and the insert still come before the answer and are not padded. Links already mailed
+lock quickly mails nothing. The 202 is sent once the link is issued, where one is due, and the mail goes after it, as
+the reset's does. Links already mailed
 stay valid. The gateway closes only
 `POST /auth/register` with the sign-up, so the resend stays open.
 

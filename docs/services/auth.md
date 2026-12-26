@@ -82,7 +82,7 @@ the session ends for whoever holds it.</figcaption>
 `POST /auth/login` counts the tries of one e-mail from one client address. Ten are looked at; after them, until
 15 minutes from the first, the answer is 429 `rate_limit_exceeded` with `Retry-After`, right password or not, and
 account-service is not asked. Only that address is stopped: a count by account alone would let anyone shut the
-owner out by failing on purpose. The accepted limit: many addresses together may try more.
+owner out by failing on purpose.
 
 The count is one Valkey hash per e-mail, `login:pw:{SHA-256 of the e-mail}`, with one field per address (its SHA-256).
 The address is the one the gateway read, an IPv6 caller as its /64, in the `client-address` header, which the gateway

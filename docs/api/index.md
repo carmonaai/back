@@ -265,8 +265,8 @@ The engine must send its first event within 30 seconds and a next event within 3
 while your client is taking the stream; a non-streamed answer has 600 seconds. A client that hangs up stops the
 generation, and the request is recorded as cancelled and billed the tokens generated and counted by then, which can be
 more than your client received. The same holds for a client that takes nothing for 30 seconds while part of its stream
-waits to be sent: its connection is closed, with no error event and no `[DONE]`. Where the engine had already
-finished, the request is recorded `ok`. The time runs only then: an answer
+waits to be sent: its connection is closed, with no error event and no `[DONE]`. Where the service had read the
+engine's stream to its end, the request is recorded `ok`. The time runs only then: an answer
 that fits in the network buffers on the way, as most ordinary answers do, is sent in full, ends normally and nothing is
 closed. A non-streamed answer your client does not take is closed the same way, but the request ends normally and is
 billed in full, because the engine had answered it. Read an answer as it arrives; a model may set another time than 30
