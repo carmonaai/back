@@ -2,7 +2,7 @@
 # Makes the secret files of the stack when they are missing, each on its own: a file that exists is never overwritten, and one that exists never
 # keeps the other from being made (rotation = delete the file, run this, restart the services that hold it).
 #   secrets/internal_token (BE-24, SEC-04): one line "X-Internal-Token: <64 hex>", so that `curl -H @/run/secrets/internal_token` sends it without the
-#     value ever appearing on a command line. Held by billing, organization, account, auth, model, deployment, inference and tools.
+#     value ever appearing on a command line. Held by billing, organization, account, auth, model, deployment, usage, inference, batch and tools.
 #   secrets/model_key: one line of 64 hex characters, the data key model-service seals the engine keys of registered models with (AES-256-GCM). Held by
 #     model only. Losing it loses every stored key: the models must be registered again, and a database restored without it holds keys nobody can open.
 #   secrets/engine_key_seed: one line of 64 hex characters, the seed deployment-service derives the key of each engine it starts on a machine from. Mounted in

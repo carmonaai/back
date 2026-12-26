@@ -673,12 +673,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical}
             exp_annotations:
-              summary: "requests are being served and no usage event is reaching usage-service"
+              summary: "requests are being served and usage-service stores no usage event"
               description: >-
-                inference-service is answering /v1/chat/completions while usage-service has received nothing for
-                5 m: every one of those requests is unbilled. Check the usage container, then the usage:events
-                stream in Valkey (inference-service retries from there, so events are not lost yet -- a full
-                stream or a dead relay is what to look for).
+                inference-service is answering /v1/chat/completions while usage-service has stored nothing for
+                5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
+                401: the two services do not hold the same internal_token), then the usage:events stream in Valkey (inference-service
+                retries from there, so events are not lost yet -- a full stream or a dead relay is what to look for).
       - {eval_time: 18m, alertname: UsageIngestionStalled, exp_alerts: []}
 
   # The events come back after 4 minutes of silence, one minute under the 5 m: pending, never firing.
