@@ -12,7 +12,7 @@ Tags are listed as published. Timers have a `_bucket`, `_count` and `_sum` serie
 | Metric | Kind | Tags | What it says |
 |---|---|---|---|
 | `carmona_inference_ttft_seconds` | timer | `model`, `tier` | Gateway acceptance to first token. Buckets 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30 s |
-| `carmona_inference_itl_seconds` | timer | `model`, `tier` | Gap between tokens of a stream. Buckets 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 5 s |
+| `carmona_inference_itl_seconds` | timer | `model`, `tier` | Gap between the pieces of a stream, which hold more than one token where the engine drafts. Buckets 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 5 s |
 | `carmona_inference_queue_wait_seconds` | timer | `model`, `tier` | Request understood to engine call started. Buckets 0.005 to 10 s (11 values) |
 | `carmona_inference_request_seconds` | timer | `model`, `tier` | Gateway acceptance to the end of a request that reached the engine. Buckets 0.05 to 600 s (13 values) |
 | `carmona_inference_first_output_seconds` | timer | `model`, `cache` (`none`, `partial`, `full`) | Engine call to first token. Buckets 0.1 to 90 s (12 values), wider because a cold 32k-token prefill takes tens of seconds |
