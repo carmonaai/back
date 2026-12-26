@@ -48,7 +48,7 @@ AGENT_IMAGE=ghcr.io/carmonaai/machine-agent@sha256:<digest>
 docker pull "$AGENT_IMAGE"
 ```
 
-A pull that answers `denied` means the package is still private. An owner of the organization makes it public once, in the package's settings ([the one setting](ci.md#the-agent-image-workflow)).
+A pull that answers `denied` means the package is private after all; [the workflow](ci.md#the-agent-image-workflow) says when that happens and who can change it.
 
 **4. Put the key on the machine.** The container runs as root with one capability added back, `DAC_READ_SEARCH` (step 5), so it can read the key file whoever owns it. The file keeps mode `0400` and may belong to you or to `65532`. There are two ways to place it, and you need one.
 
@@ -107,7 +107,7 @@ gh attestation verify oci://ghcr.io/carmonaai/engine-basalt@sha256:<digest> \
   --signer-workflow carmonaai/back/.github/workflows/engine-image-basalt.yaml
 ```
 
-The package is public once an owner of the organization has made it so, and a pull that answers `denied` means it is not yet. The image holds no model and no secret. The agent downloads the model files with the download routes below, then starts the image with a command it builds itself: the path of the model file inside the cache is made from the repository, the revision and a file name of the request, never a path from the request, and the container gets the engine key and no Hugging Face token. The setting `carmona.deployment.engine.basalt-mock` makes the engine answer without a model, for tests and walks only; the service does not start with it on outside the profile `test` or `walk` ([Configuration](configuration.md)).
+The package is public [from its first push](ci.md#the-engine-image-basalt-workflow), and a pull that answers `denied` means it is private after all. The image holds no model and no secret. The agent downloads the model files with the download routes below, then starts the image with a command it builds itself: the path of the model file inside the cache is made from the repository, the revision and a file name of the request, never a path from the request, and the container gets the engine key and no Hugging Face token. The setting `carmona.deployment.engine.basalt-mock` makes the engine answer without a model, for tests and walks only; the service does not start with it on outside the profile `test` or `walk` ([Configuration](configuration.md)).
 
 **6. Check it** from the computer that runs the stack, so that you test the link too. The first call sends the key through a file on standard input, so that it never appears on a command line:
 

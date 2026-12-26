@@ -39,6 +39,8 @@ costs seconds. A slice that fails by chance is run again alone with `gh run reru
 The checks have a job of their own so that a drift is reported in about two minutes and not at the end of the Maven run. The job `stack`
 sets `COMPOSE_FILE: compose.yaml:compose.minio.yaml`, so every compose command in it uses both files.
 
+Every action of another repository, in all six workflows, is named by its full commit with the version in a comment, because whoever takes over that repository can move a tag; `docker/check-copies.sh` fails on a `uses:` without one. The check reads the files of this repository only, not what an action calls inside itself: `actions/upload-pages-artifact` v3, which `docs` runs, calls `actions/upload-artifact@v4` by its tag.
+
 The table has 17 steps. Two more run only when the Maven cache has no exact match, and have no number: a second restore in the test jobs and `stack`, and a
 `mvn -B package -DskipTests` at the end of `test-c` ([the cache](#the-check-workflow)). The first column is the number this page and
 [Scripts](scripts.md#scripts) call a step by, and the second is the job it is in; the
@@ -48,12 +50,12 @@ runs too; in the Actions log they are inside its one step. The step column is th
 
 | # | Job | Step | What it runs | If it fails |
 |---|---|---|---|---|
-| 1 | every job | checkout | `actions/checkout@v7`, with `persist-credentials: false`, clones `back` with the default token | |
+| 1 | every job | checkout | `actions/checkout` v7, with `persist-credentials: false`, clones `back` with the default token | |
 | 2 | checks, test-a, test-b, test-c, stack | Fetch the modules | `git submodule update --init --recursive`; only when that fails, asks the GitHub API which repository the token cannot read | [the token](#the-token-for-the-modules) cannot read a repository |
-| 3 | checks | Check the copies agree | `bash docker/check-copies.sh`, `check-copies-guards.sh`, `check-mcp.sh`, `check-mcp-guards.sh`, `pick-modules-test.sh` | a copy of the internal-secret guard or a shared spelling drifted, the tools of mcp-service and the gateway's routes disagree, or a rule that picks the jobs of `check` broke |
+| 3 | checks | Check the copies agree | `bash docker/check-copies.sh`, `check-copies-guards.sh`, `check-mcp.sh`, `check-mcp-guards.sh`, `pick-modules-test.sh` | a copy of the internal-secret guard or a shared spelling drifted, a `uses:` names no full commit, the tools of mcp-service and the gateway's routes disagree, or a rule that picks the jobs of `check` broke |
 | 4 | checks | Check the docs agree with the code | `bash docker/check-docs.sh`, then `bash docker/check-docs-guards.sh` | a number, a name or a link on a page no longer matches the code: [the docs check](#the-docs-check) |
 | 5 | checks | Check the rules, their tests and the dashboards | `bash docker/check-prometheus.sh`, then `bash docker/check-dashboards.sh` | an alert rule, its test or a dashboard is wrong |
-| 6 | test-a, test-b, test-c, stack | setup-java | `actions/setup-java@v6`, Temurin 25, `cache: maven` | |
+| 6 | test-a, test-b, test-c, stack | setup-java | `actions/setup-java` v6, Temurin 25, `cache: maven` | |
 | 7 | test-a, test-b, test-c | Build and test | `mvn -B verify` on the slice of the job (see above) | a compile error or a failed test |
 | 8 | stack | Package the jars | `mvn -B package -DskipTests`: the jars that the Dockerfiles copy, with no tests (the test jobs run them) | a compile error |
 | 9 | stack | Generate docker/.env | writes 12 keys with fresh random values | |
@@ -203,12 +205,12 @@ with no second branch and no push.
   deployment. Anything not listed is `none`, which is why `contents: read` is written out.
 - **Concurrency.** Group `pages`, `cancel-in-progress: false`: one deployment at a time, and one in flight is never cancelled,
   because a half-deployed site is a broken site. A pull request has a group of its own, so its run never replaces a deployment that is waiting.
-- **Job `build`.** `actions/checkout@v4` with `fetch-depth: 0`, `actions/setup-python@v5` on Python 3.12 with the pip cache,
+- **Job `build`.** `actions/checkout` v4 with `fetch-depth: 0`, `actions/setup-python` v5 on Python 3.12 with the pip cache,
   `pip install -r requirements.txt`, `bash docker/check-docs.sh` ([the docs check](#the-docs-check), without the modules),
-  `actions/configure-pages@v5`, `mkdocs build --strict`, then `actions/upload-pages-artifact@v3` with the folder `site`. `fetch-depth: 0` is not optional: the
+  `actions/configure-pages` v5, `mkdocs build --strict`, then `actions/upload-pages-artifact` v3 with the folder `site`. `fetch-depth: 0` is not optional: the
   `git-revision-date-localized` plugin dates every page from its last commit, and a shallow clone has no history to read.
   `--strict` turns a broken internal link, an unknown anchor or a page missing from the navigation into a failure.
-- **Job `deploy`.** Needs `build`, skips on a pull request, runs in the environment `github-pages` and calls `actions/deploy-pages@v4`.
+- **Job `deploy`.** Needs `build`, skips on a pull request, runs in the environment `github-pages` and calls `actions/deploy-pages` v4.
 - **One repository setting.** *Settings, Pages, Build and deployment, Source* must be **GitHub Actions**. Nothing in the file can
   set it. The other choice, *Deploy from a branch*, is what `gh-deploy` is for, and the two are mutually exclusive.
 
@@ -224,7 +226,7 @@ change before you push it, install them and run the command CI runs, `mkdocs bui
 - **Permissions.** `contents: read`, `packages: write`, `id-token: write` and `attestations: write`. One run publishes at a time and none is cancelled.
 - **One job, `publish`,** with a 15-minute limit. In order: checkout without submodules; `docker build --target test machine-agent`, so no image comes from code that fails `go vet` or the race-detector tests; login to `ghcr.io` with the workflow's own `GITHUB_TOKEN` on standard input; the runtime image for `linux/amd64` with the labels `source`, `revision`, `title` and `description` (no `licenses`: the repository has no licence file); a push as `<owner>/machine-agent:<commit>` and `:main`, and never `latest`; the digest the registry holds (the job fails if there is none); build provenance for that digest, pushed to the registry; the reference and the verify command in the run's summary.
 - **No third-party code.** Plain `docker` and two actions of GitHub's own, `actions/checkout` and `actions/attest-build-provenance`, each pinned by full commit SHA with its version in a comment, because the workflow can write packages.
-- **One repository setting.** The first push creates the package `machine-agent` private, and nothing in the file can change that. An owner of the organization makes it public once, on the package's settings page, so that a machine pulls with no login. Until then a pull answers `denied`.
+- **Visibility.** A package that a workflow creates with its own `GITHUB_TOKEN` [takes the visibility of the repository](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions), and `back` is public, so `machine-agent` is public from its first push, a machine pulls it with no login, and it cannot be made private again. That needs an organization that allows public packages. Where it does not, the package is born private and a pull answers `denied` until an owner of the organization allows public packages and makes this one public on its settings page.
 
 ## The `agent-rental-image` workflow
 
@@ -234,7 +236,7 @@ change before you push it, install them and run the command CI runs, `mkdocs bui
 - **Pins.** The Dockerfile names the base by digest, writes every package of its install line as `name=exact-version` and checks the two repository keys by sha256. A step of the workflow, and the same two greps in `docker/check-copies.sh`, fail a package without `=`. A version that leaves its repository makes the build fail loudly; the fix is to bump the line from the repository's own index.
 - **The GPU setting.** The build sets the NVIDIA toolkit to [`no-cgroups = true`](own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet) and fails when its configuration file does not hold that line afterwards. `docker/check-copies.sh` fails when either step is gone from the Dockerfile.
 - **The job** is the one of `agent-image`: tests first (`docker build --target test machine-agent`), then the check of the pins above, login with the workflow's token, the build of `machine-agent/Dockerfile.rental` for `linux/amd64`, `machine-agent/rental-ssh-test.sh` on that image before anything is pushed (the ssh server, no host key in any layer, `docker-init` as process 1, `docker stop`), a push as `<owner>/agent-rental:<commit>` and `:main` and never `latest`, the digest the registry holds, build provenance for it, and the reference and the verify command in the summary. The limit is 30 minutes.
-- **One repository setting.** The first push creates the package `agent-rental` private. An owner of the organization makes it public once, on the package's settings page, so that a machine pulls with no login. Until then a pull answers `denied`.
+- **Visibility.** The package `agent-rental` is public from its first push, on the same condition as [`machine-agent`](#the-agent-image-workflow).
 
 ## The `engine-image-basalt` workflow
 
@@ -244,7 +246,7 @@ change before you push it, install them and run the command CI runs, `mkdocs bui
 - **One job, `publish`,** with a 40-minute limit. In order: checkout; the entry point's unit tests on Linux (`python3 -m unittest discover -s engine-images/basalt`); login to `ghcr.io`; the image for `linux/amd64` with the labels `source`, `revision`, `title` and `description`, built on the CUDA 13.0.2 runtime image pinned by digest, from the basalt 0.8.0 release archive pinned by its sha256 (the build fails on a mismatch and on a missing licence file), with the Python packages that the archive's lock file pins; **the smoke test**; the push as `<owner>/engine-basalt:<commit>` and `:main`, and never `latest`; the digest the registry holds; build provenance; the reference and the verify command in the run's summary.
 - **The smoke test** runs before anything is pushed, so a red step leaves the registry as it was. It starts the image on the CPU with `--mock` (basalt's scripted engine, no model file), a key made for the run and masked in the log, and two slots. Then it asserts what the platform's probe and the gateway read: `/health` answers 200 within 60 seconds; `/v1/models` without the key answers 401, and with it lists exactly one model, `smoke/model`, with a numeric `context_length`; a chat completion answers with and without a stream, and the stream ends with a usage chunk and `[DONE]`; `/metrics` asked as `text/plain` carries `basalt_requests_running`, `basalt_requests_waiting`, `basalt_prompt_tokens_total`, `basalt_generation_tokens_total`, `basalt_prefix_cache_query_tokens_total` and `basalt_prefix_cache_hit_tokens_total`; the container's log does not hold the key. The container is removed whatever the result.
 - **What it does not prove.** The runner has no GPU, so `bin/basalt`, the real engine, is never run there: nothing about loading a model, speed, memory or a GPU fault. A mock is ready at once, so "503 while loading" is not asserted, and it reports its own context length, not the configured one.
-- **One repository setting.** The first push creates the package `engine-basalt` private, and nothing in the file can change that. An owner of the organization makes it public once, on the package's settings page, so that a machine pulls with no login. Until then a pull answers `denied`.
+- **Visibility.** The package `engine-basalt` is public from its first push, on the same condition as [`machine-agent`](#the-agent-image-workflow).
 
 ## The merge order
 
@@ -295,8 +297,8 @@ run's state, and the one long-lived secret is a read-only token.
 - [ci.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/ci.yaml): the whole `ci` workflow.
 - [check.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/check.yaml) and [pick-modules.sh](https://github.com/carmonaai/back/blob/main/docker/pick-modules.sh): the check of a branch and the rules that pick its jobs.
 - [docs.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/docs.yaml): the site build and its one setting.
-- [agent-image.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/agent-image.yaml): the agent's image, its attestation and its one setting.
-- [engine-image-basalt.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/engine-image-basalt.yaml): the basalt engine image, its smoke test, its attestation and its one setting.
+- [agent-image.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/agent-image.yaml): the agent's image, its attestation and its visibility.
+- [engine-image-basalt.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/engine-image-basalt.yaml): the basalt engine image, its smoke test and its attestation.
 - [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 18 modules in dependency order, the order the reactor builds them in.
 - [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules): the 19 repositories the token must read.
 - [check-docs.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs.sh) and [check-docs-guards.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs-guards.sh): the docs check and the proof that it can fail.

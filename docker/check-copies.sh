@@ -130,5 +130,10 @@ spelled only '"carmona-agent-identity-v1\n"' api/deployment-service/$P/deploymen
 spelled only '"id-personal-token"' $GW/IdentityHeadersFilter.java api/mcp-service/$J/mcp/McpController.java
 spelled only '"mcp-scope"' $GW/IdentityHeadersFilter.java api/mcp-service/$J/mcp/McpController.java
 
+# 11. An action of another repository is named by its full commit: whoever takes over that repository can move a tag or a branch, and these workflows hold a token
+# that reads the private modules. A ./ path is an action of this checkout.
+loose=$(grep -rnE '^[^#]*\buses:' .github | grep -vE 'uses: +(\./|[^ @]+@[0-9a-f]{40}([[:space:]]|$))' || true)
+[[ -z $loose ]] || fail "a uses: without a full commit:"$'\n'"$loose"
+
 (( bad == 0 )) || exit 1
-echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned and no-cgroups set, and the certificate pin's book and trust manager are the same in the two services that use them, and the personal token's headers are the gateway's and mcp-service's"
+echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned and no-cgroups set, and the certificate pin's book and trust manager are the same in the two services that use them, and the personal token's headers are the gateway's and mcp-service's, and every action of another repository is named by its full commit"

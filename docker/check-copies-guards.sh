@@ -117,6 +117,9 @@ breaks '"id-personal-token" is in' 's/^package .*/&\nclass Reader { static final
 breaks '"mcp-scope" is in' 's/"mcp-scope"/"mcp-scopes"/g' "api/gateway-service/$J/gateway/IdentityHeadersFilter.java"
 breaks '"mcp-scope" is in' 's/"mcp-scope"/"mcp-scopes"/g' "api/mcp-service/$J/mcp/McpController.java"
 
+# 11. An action named by a tag again.
+breaks 'a uses: without a full commit' 's/actions\/checkout@[0-9a-f]\{40\}/actions\/checkout@v7/' ".github/workflows/agent-rental-image.yaml"
+
 # the one thing that may differ: the callees
 f="$work/api/account-service/$J/account/InternalToken.java"
 cp "$f" "$bak/callees"
