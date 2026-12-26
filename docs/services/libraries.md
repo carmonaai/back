@@ -203,7 +203,7 @@ There is still no library: it is the only caller of both, and a library for each
 The price is that the compiler does not check those records against the two servers.
 
 The rule that falls out: a library is written where a Java caller and a Java implementation share a contract,
-and one route with one caller has not been worth a repository. Seven services, seven libraries. `api/model` is the loosest fit: its one production caller is deployment-service, and the tests of model-service
+and one path with one caller has not been worth a repository. Seven services, seven libraries. `api/model` is the loosest fit: its one production caller is deployment-service, and the tests of model-service
 build a Feign client from the interface so that a drift between `ModelResource` and `ModelController` fails the build.
 inference-service, the reader of the list, does not use it: it reads the registry with a `WebClient` and records of its own
 (`RegisteredModel`), as it reads usage-service's contract with its own `UsageEvent`. The pair follows the shape of the others, so that
