@@ -263,7 +263,9 @@ with `--enable-prompt-tokens-details` `[INFER]`.
 
 - **Promise a hit ratio.** There is no minimum, no latency promise for a cached request, and a hit still waits
   for its queue and for the tokens after the match.
-- **Keep the cache across restarts.** The cache lives in the engine's GPU memory. A restart, or any stop of the engine, empties it, and the first request after the engine starts is cold. Eviction is least recently used,
+- **Keep the cache across restarts.** The cache lives in the engine's GPU memory, and on a rented machine that
+  [gets the cache in RAM](../services/catalog.md#what-a-launch-runs) in that RAM too. A restart, or any stop of the
+  engine, still empties it, and the first request after the engine starts is cold. Eviction is least recently used,
   under memory pressure ([vLLM design page][vllm]); we promise no minimum lifetime.
 - **Show where a prompt first differs from the last one.** A diagnostic for that is planned, behind a measured
   trigger, and not built.
