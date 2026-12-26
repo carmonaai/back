@@ -76,6 +76,25 @@ the session ends for whoever holds it.</figcaption>
 6. **Every copy ends.** The row is deleted, so the thief's copy and the honest one are both dead, and the
    answer is 401 with an already-expired cookie.
 
+## Wrong passwords at sign-in
+
+`POST /auth/login` counts the tries of one e-mail from one client address. Ten are looked at; after them, until
+15 minutes from the first, the answer is 429 `rate_limit_exceeded` with `Retry-After`, right password or not, and
+account-service is not asked. Only that address is stopped: a count by account alone would let anyone shut the
+owner out by failing on purpose. The accepted limit: many addresses together may try more.
+
+The count is one Valkey hash per e-mail, `login:pw:{SHA-256 of the e-mail}`, with one field per address (its
+SHA-256). The address is the one the gateway read, an IPv6 caller as its /64, in the `client-address` header,
+which the gateway [sets on this route and strips from every client](gateway.md#why-it-is-like-this). A try is
+counted before the check, so tries sent together cannot pass the limit. A right password clears the field (so does
+the 403 of an unverified e-mail, which only a right password gets), a check that failed with a 5xx or did not
+answer gives its try back, and a password reset clears every address of the e-mail. That clear is best effort and runs
+after the reset's call to auth-service is answered, because account-service holds the reset's transaction open while it
+waits: if the e-mail cannot be read back from account-service or Valkey fails, the reset still succeeds and the counts
+run out on their own within 15 minutes. With Valkey down, sign-in goes on without the count, as the gateway's brake
+fails open. `carmona.auth.login.refused` counts the refusals and `carmona.auth.login.uncounted` the Valkey failures of
+the count.
+
 ## The access token
 
 `JwtService` signs with RS256 using a key built from `carmona.jwt.private-key` (base64 PKCS#8 DER); the
@@ -118,7 +137,8 @@ caller: it deletes every session row of the account in the access token, this on
 [personal token](#personal-tokens) of that account, and needs no cookie. An
 access token already issued keeps working until it expires, at most 15 minutes; only the refresh stops.
 `DELETE /auth/sessions/accounts/{idAccount}` is the same delete, internal only, and it is called when the account is
-erased and when a password is reset.
+erased and when a password is reset. It also clears the e-mail's
+[counts of wrong sign-in passwords](#wrong-passwords-at-sign-in).
 
 ## API keys
 
@@ -286,7 +306,7 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 
 | Method and path | Kind | Answer |
 |---|---|---|
-| `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401 `invalid_credentials`, or 403 `email_not_verified` while unverified |
+| `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401 `invalid_credentials`, 403 `email_not_verified` while unverified, or 429 `rate_limit_exceeded` after [10 wrong passwords](#wrong-passwords-at-sign-in) |
 | `POST /auth/register` | public, anonymous, **403 by default** | 202 when `registration-open` is true (400 for invalid input or a terms or privacy version that is not current, 503 when the mail fails), else 403 `registration_closed` |
 | `POST /auth/refresh` | public, the cookie | 200 with a new token and cookie (no cookie for one spent less than 10 seconds ago), or 401 |
 | `POST /auth/logout` | public, the cookie | 204, cookie expired |
@@ -295,7 +315,7 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 | `GET /auth/jwks` | open internal | the public key set the gateway verifies tokens with |
 | `GET /api-keys/{hash}` | open internal | the key's organization, status, tier and expiry; stamps `last_used_at` at most once a minute |
 | `POST /personal-tokens/exchange` | open internal | a live personal token's account, scope and 2 minute JWT, by its SHA-256; stamps `last_used_at` at most once a minute |
-| `DELETE /auth/sessions/accounts/{idAccount}` | internal token | every session and personal token of the account ends |
+| `DELETE /auth/sessions/accounts/{idAccount}` | internal token | every session and personal token of the account ends; its e-mail's sign-in counts are then cleared, [best effort](#wrong-passwords-at-sign-in) |
 | `DELETE /api-keys/cache/organizations/{organization}` | internal token | 204 |
 | `POST`, `GET`, `DELETE /organizations/{organization}/api-keys...` | public, console session | the table under API keys |
 | `POST`, `GET /auth/personal-tokens`, `DELETE /auth/personal-tokens/{id}` | public, console session | the table under Personal tokens |
@@ -337,6 +357,7 @@ Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.22.001`.
 | JWT of a personal-token exchange | 2 minutes, constant | `JwtService` |
 | personal-token sweep | daily at 03:31, deletes rows that expired more than 30 days ago | `PersonalTokenService` |
 | personal tokens | at most 10 unexpired per account; 5 password attempts, then 429 until an hour after the fifth | `PersonalTokenService` |
+| wrong passwords at sign-in | 10 per e-mail and client address, then 429 until 15 minutes after the first | `LoginBrake` |
 | `carmona.jwt.private-key` | base64 PKCS#8 DER, from `JWT_PRIVATE_KEY` | `application.yaml` |
 | `carmona.keys.prefix` | `cmn_test_`, and `cmn_live_` under the `prod` profile | `application.yaml`, `application-prod.yaml` |
 | API-key cache at the gateway | 60 seconds, misses included | `ApiKeyAuthenticationManager` |
@@ -344,8 +365,11 @@ Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.22.001`.
 auth-service calls account-service (the credential check, `findById`, `create`) and organization-service
 (`member`, `tenant`), each with a 1 s connect and 3 s read timeout, a circuit breaker and a bulkhead of 25. A 4xx
 from them passes through (a 401 to the password check of a new personal token becomes 403 `wrong_password`), and
-anything else answers a bare 503. It deletes cache entries in Valkey and counts password attempts there, with a
-1 s timeout. It publishes no metric of its own; the standard JVM and HTTP series are on the management port 8081.
+anything else answers a bare 503. The one exception is the e-mail read that
+[clears the sign-in count](#wrong-passwords-at-sign-in): it runs after the 204, and its failure is only logged.
+auth-service deletes cache entries in Valkey and counts password attempts there (sign-in and new personal tokens),
+with a 1 s timeout. Its own meters are `carmona.auth.login.refused` and `carmona.auth.login.uncounted`; they and the
+standard JVM and HTTP series are on the management port 8081.
 
 ## Where to look
 

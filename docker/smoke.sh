@@ -1475,7 +1475,8 @@ expect 401 -X POST "$G/auth/refresh" -H "Cookie: $keep"                  # its s
 expect 404 "${A[@]}" "$G/accounts/$id"
 expect 401 "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"$first_email\",\"password\":\"$pass\"}"   # erased: gone
 
-codes=$(for _ in $(seq 40); do curl -s -o /dev/null -w '%{http_code}\n' "${J[@]}" -X POST "$G/auth/login" -d '{}'; done)
+# Forty e-mails, so that no count of wrong passwords is reached and only the gateway's flood brake can answer 429.
+codes=$(for i in $(seq 40); do curl -s -o /dev/null -w '%{http_code}\n' "${J[@]}" -X POST "$G/auth/login" -d "{\"email\":\"burst-$i@example.com\"}"; done)
 grep -q 429 <<<"$codes" && echo "ok   429  burst of 40 logins is rate limited" || { echo "FAIL no 429 in burst"; note_fail; }
 
 echo "smoke finished: $NFAIL failed, $NSKIP skip-sim"

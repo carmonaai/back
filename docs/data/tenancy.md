@@ -141,10 +141,11 @@ Plus one internal marker, `batch-line: {batchId} {line} {batchCreatedAt}`, which
 runs a line of a batch. It carries the batch's identity and its creation instant so a re-run produces the same
 usage event — and the gateway strips it like the rest, or a client could buy answers at batch prices.
 
-`IdentityHeadersFilter` strips a longer list than it sets, a fixed list of 21 names: the four identity headers,
+`IdentityHeadersFilter` strips a longer list than it sets, a fixed list of 22 names: the four identity headers,
 `credit`, `batch-line`, `cookie` except on the two session endpoints, `forwarded`, five `x-forwarded-*` names (`for`,
 `host`, `proto`, `port`, `prefix`), `traceparent`, `tracestate`, `baggage`, `x-internal-token`, `gateway-held-ms`,
-`id-personal-token`, `mcp-scope` and `connection`. `x-internal-token` is the services' internal secret, which the
+`id-personal-token`, `mcp-scope`, `connection` and `client-address` (which the gateway sets on `POST /auth/login` alone, for
+[the sign-in count](../services/auth.md#wrong-passwords-at-sign-in)). `x-internal-token` is the services' internal secret, which the
 gateway never holds, and `gateway-held-ms` is the gateway's own timing header. The smoke test asserts the outcome — a request carrying `id-organization: 00000000-…` and
 `tier: enterprise` gets the caller's own tier, and `batch-line: forged` never reaches inference-service.
 

@@ -188,19 +188,20 @@ not, and only a known one gets mail.
 hour (`MAX_RESETS` and `RESET_WINDOW` in `AccountService`). A fourth request still answers 202 and mails
 nothing, and a link that is spent frees its place. Requests for one account are serialized by a row lock on
 the account, so a burst cannot get past the limit; a request that cannot get the lock quickly also answers 202
-and mails nothing. The link is issued in its own short transaction and mailed after the commit, so a slow SMTP
-server never holds the row. If the send fails the link is taken back and the request answers 503. The per-IP
-bucket at the gateway comes on top of this.
+and mails nothing. The link is issued in its own short transaction and mailed after the answer, on a virtual
+thread, so a slow SMTP server holds neither the row nor the caller, and its speed or failure shows to nobody: a
+failed send takes the link back, the log names the class of the failure alone, and the answer was 202 already.
+The lookup and, for a known account, the lock, the count and the insert still come before the answer and are not
+padded. The per-IP bucket at the gateway comes on top of this.
 
 **A verification link can be asked for again.** `POST /accounts/verify-email/resend` answers 202 for every
 address, and mails a new link (24 h) only when the address has an account whose email is not verified yet. It
 uses the same two numbers as the reset, counting its own links apart: an account holds at most 3 unspent
 verification links issued within the last hour, and the one mailed at sign-up is among them, so the sign-up and two
 resends fill the hour. The link is issued as the reset's is, under the row lock, and a request that cannot get the
-lock quickly mails nothing. Unlike the reset, the mail is sent after the answer, on a virtual thread, so the mail
-server's speed or failure shows to nobody: a failed send takes the link back, the log names the class of the failure
-alone, and the answer was 202 already. The lookup and, for an unverified account, the lock, the count and the insert
-still come before the answer and are not padded. Links already mailed stay valid. The gateway closes only
+lock quickly mails nothing. The mail is sent after the answer, as the reset's is. The lookup and, for an unverified
+account, the lock, the count and the insert still come before the answer and are not padded. Links already mailed
+stay valid. The gateway closes only
 `POST /auth/register` with the sign-up, so the resend stays open.
 
 **Changing the e-mail uses the third link.** `POST /accounts/{id}/email-change` (signed in, own id, body
@@ -269,8 +270,9 @@ is an account nobody can log into; leaving it behind would also occupy the addre
   memberships, which is fine at today's sizes and would not be at a large one.
 - **Mail is plain text over SMTP with a two-second connect timeout.** A provider that is slow to accept a
   connection makes registration answer 503 rather than delay it.
-- **A resend mail has no queue.** It is sent on a virtual thread after the answer, so a send still running when the
-  service stops is lost, and its link stays unspent until it expires; the person asks again. A table of mails to send
+- **Reset, resend and e-mail change mails have no queue.** They are sent on a virtual thread after the answer, so a
+  send still running when the service stops is lost, and its link stays unspent until it expires; the person asks
+  again. A table of mails to send
   would keep it.
 
 ## Reference
@@ -285,7 +287,7 @@ gateway does not route them.
 | `POST /accounts/verify-email` | public, no login | 204, or 400 `invalid_link` for an unknown, used or expired token |
 | `POST /accounts/verify-email/resend` | public, no login | 202 for every address |
 | `POST /accounts/confirm-email` | public, no login | 204, or 400 `invalid_link` for a bad, used or expired link or an address taken meanwhile |
-| `POST /accounts/password-reset` | public, no login | 202, or 503 when the mail cannot be sent |
+| `POST /accounts/password-reset` | public, no login | 202 for every address |
 | `POST /accounts/password-reset/confirm` | public, no login | 204, or 400 `invalid_password` or `invalid_link` |
 | `GET /accounts/{id}` | public, console session, self only | 200, or 403 for another id |
 | `PUT /accounts/{id}` | public, console session, self only | 200 with the new name, 400 `invalid_name`, or 403 for another id |
@@ -344,8 +346,8 @@ requires STARTTLS. Without it a stack could send reset links that point at `loca
   export.
 - Both clients have a 1 s connect and 3 s read timeout, a circuit breaker, and a bulkhead of 25 calls.
   A 4xx from them is an answer and does not open the breaker.
-- account-service publishes no metric of its own, only the standard JVM and HTTP series on port 8081, which is
-  never published or routed. Health is at `/actuator/health` there.
+- account-service's own meter is `carmona.account.mail.failed`, the mails the mail server did not take, by `kind`;
+  it and the standard JVM and HTTP series are on port 8081, which is never published or routed. Health is at `/actuator/health` there.
 
 ## Where to look
 
