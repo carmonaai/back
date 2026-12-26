@@ -62,10 +62,11 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
 3. **Authentication runs by path.** On `/v1/**` the API key is resolved by `ApiKeyAuthenticationManager` and
    the credit flag checked. On `/mcp` a [personal token](#personal-tokens-and-mcp) is exchanged for a JWT. Everywhere else a JWT is verified locally against the cached JWKS, except for the
    few `POST`s that need no login.
-4. **`RateLimitFilter` charges a token bucket** keyed by the API key, the personal token, the account, or the client address when
-   nobody is authenticated: one Lua script in Valkey, so replicas share the rate.
+4. **`RateLimitFilter` charges a token bucket** keyed by the API key, the personal token, the account, or, for a
+   call that needs no token, the client address: one Lua script in Valkey, so replicas share the rate.
 5. **Two permit filters guard the route.** `UploadShareFilter` limits how many uploads of one organization may
-   be arriving, and `RouteBulkheadFilter` limits the calls the route holds. Both refuse at once and never queue.
+   be arriving, and `RouteBulkheadFilter` limits the calls the route holds and how many of them are one
+   organization's. Both refuse at once and never queue.
 6. **The route's breaker, then `IdentityHeadersFilter`**, which removes every inbound identity header and sets
    its own: `id-account`, or `id-organization` + `id-api-key` + `tier` (and [`credit: none`](#the-credit-gate-and-the-brake-that-does-not-gate) where it applies); for a personal token `id-account`, `id-personal-token`, `mcp-scope` and `Authorization` with the minted JWT. It also sets `gateway-held-ms`, the whole
    milliseconds since `AccessLogFilter` accepted the request, and on `POST /auth/login` alone `client-address`, the
@@ -84,7 +85,7 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
 | next | Security chains | Spring Security | `apiKeys` on `/v1/**`, `mcp` on `/mcp` and `/mcp/`, the JWT chain everywhere else |
 | first | `RateLimitFilter` | `GlobalFilter` | the flood brake, per caller |
 | +1 | `UploadShareFilter` | `GlobalFilter` | how many request bodies of one organization may be arriving on a route |
-| +2 | `RouteBulkheadFilter` | `GlobalFilter` | at most `max-concurrent` calls to this upstream, refused rather than queued |
+| +2 | `RouteBulkheadFilter` | `GlobalFilter` | at most `max-concurrent` calls to this upstream, `organization-share` of them for one organization, refused rather than queued |
 | +3 | `McpScopeFilter` | `GlobalFilter` | what the JWT of a [personal token](#personal-tokens-and-mcp) may do on the route |
 | route | `RemoveRequestHeader`, `CircuitBreaker` | route filters | the `/v1` routes and `mcp` drop `Authorization`; the route's breaker, which with no fallback route lets `UpstreamFailureHandler` write the 503 |
 | none declared | `IdentityHeadersFilter` | `GlobalFilter` | the headers the upstream is allowed to trust, and `gateway-held-ms` |
@@ -217,9 +218,13 @@ buckets in inference-service ([Admission](../requests/admission.md)).
 | Bucket | Keyed by | Burst | Refill per second | Valkey key |
 |---|---|---|---|---|
 | `key` | the API key's id, on `/v1` | 6,000 | 100 | `rl:gw:key:{id}` |
-| `account` | the console account, on a JWT | 20 | 10 | `rl:gw:account:{id}` |
+| `account` | the console account, on a JWT, except on the calls that need no token | 20 | 10 | `rl:gw:account:{id}` |
 | `token` | the personal token's id, on `/mcp` | 30 | 5 | `rl:gw:token:{id}` |
-| `anonymous` | the client address, for every call with no token: login, register, refresh, logout, verify-email, its resend, the confirm of a new e-mail and the two password-reset calls | 20 | 1 | `rl:gw:anonymous:{address}` |
+| `anonymous` | the client address, for every call that needs no token, also when it carries one: login, register, refresh, logout, verify-email, its resend, the confirm of a new e-mail and the two password-reset calls | 20 | 1 | `rl:gw:anonymous:{address}` |
+
+A call that needs no token takes from the address's bucket whatever it carries, so that a signed-in caller tries a
+password or a mailed link no faster than anyone else. The security chain and the brake read one list of those calls
+and match it on the decoded path, so an encoded letter changes nothing.
 
 The `token` bucket is for the calls on `/mcp` only: what a tool then calls runs on the minted JWT and spends the
 `account` bucket, with the website's calls.
@@ -277,7 +282,7 @@ forgot to declare one.
 | `catalog-smaller` | `GET` | `/organizations/{organization}/catalog/models/smaller` | `deployment:8080` | 20 s | — |
 | `catalog-presets` | `GET` | `/organizations/{organization}/catalog/presets` | `deployment:8080` | 20 s | — |
 | `usage-deployment-requests` | `GET` | `/usage/organizations/{organization}/deployment-requests` | `usage:8080` | 30 s | — |
-| `inference` | any | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` | `inference:8080` | 660 s | `max-concurrent` 64, `upload-share` 8, breaker `inference` |
+| `inference` | any | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` | `inference:8080` | 660 s | `max-concurrent` 96, `organization-share` 64, `upload-share` 8, breaker `inference` |
 | `batch` | `GET`, `POST`, `DELETE` | `/v1/files`, `/v1/files/{id}`, `/v1/files/{id}/content`, `/v1/batches`, `/v1/batches/{id}`, `/v1/batches/{id}/cancel` | `batch:8080` | 60 s | `max-concurrent` 16, `upload-share` 4, breaker `batch` |
 | `mcp` | any | `/mcp` | `mcp:8080` | 60 s | a personal token, `max-concurrent` 64 |
 
@@ -300,10 +305,13 @@ The five `catalog` routes carry what deployment-service reads for the console: a
 
 The numbers on `inference` are chosen against the service behind it. 660 s covers inference's own 600 s
 non-streamed ceiling plus a margin for the response to start, and does not cut a streaming answer off.
-`max-concurrent: 64` matches inference's engine pool (`max-connections`), beyond which a queue would only build. The
-permit is taken before a byte of the body is read and held until the answer has been written, so for a stream it
-counts streams per replica. `upload-share` is how many of those permits one organization may hold while its request
-body is still arriving, so that idle connections of one organization cannot fill the route for the rest.
+The permit of `max-concurrent` is taken before a byte of the body is read and held until the answer has been
+written, so for a stream it counts streams per replica. `organization-share: 64` is how many of the 96 one
+organization holds at most, each until its call ends, however long the stream or slow the reader, so 32 places are
+always left for the others. 64 matches inference's engine pool (`max-connections`), so one organization can still
+fill one engine; that pool is kept per engine address and refuses after a second when full, so the places above 64
+build no queue behind it. `upload-share` is how many permits one organization may hold while its request body is
+still arriving, so that idle connections of one organization keep few of them.
 
 `ResilienceConfiguration` declares one breaker per `/v1` route, `inference` and `batch`: a sliding window of 20
 calls (and 20 as the minimum), a 50% failure threshold, 30 s open, 5 half-open probes and a slow-call threshold of

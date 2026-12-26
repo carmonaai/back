@@ -159,7 +159,7 @@ not exist, on purpose.
 | 413 | `request_too_large` | Body over the cap (4 MB, or 32 MB for a chat completion) |
 | 414, 431 | `uri_too_long`, `request_header_fields_too_large` | Oversized URL or headers |
 | 429 | `rate_limit_exceeded` | The flood brake (below), type `rate_limit_exceeded` |
-| 429 | `gateway_busy` | The route is full for this gateway replica, or one organization holds its share of uploads in flight; `Retry-After: 1` |
+| 429 | `gateway_busy` | The route is full for this gateway replica, or your organization holds its share of it (64 of the inference route's 96 calls, or its uploads in flight); `Retry-After: 1` |
 | 502 | `bad_gateway` | The upstream answered badly |
 | 503 | `service_unavailable` | Key or token verification unavailable, or an upstream that cannot be reached |
 | 503 | `inference_unavailable`, `batch_unavailable` | The breaker of that route is open, or the call failed; `Retry-After: 30` |
@@ -210,9 +210,9 @@ Valkey. It is a backstop against a flood, not a quota. The numbers are settings 
 | An API key | 6000 | 100 |
 | A console account (JWT) | 20 | 10 |
 | A personal token, on `/mcp` | 30 | 5 |
-| No credential, by client IP (an IPv6 caller counts as its /64) | 20 | 1 |
+| A call that needs no token, by client IP (an IPv6 caller counts as its /64) | 20 | 1 |
 
-The anonymous bucket covers login, register, refresh, logout and the email-link routes. Over the limit:
+The anonymous bucket covers login, register, refresh, logout and the email-link routes, also when such a call carries a token. Over the limit:
 429 `rate_limit_exceeded` with `Retry-After` (whole seconds, at least 1) and `Retry-After-Ms` set to the real time until a
 token is back. If Valkey is down the brake fails open, and each gateway replica counts alone until it is back.
 

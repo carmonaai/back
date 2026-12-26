@@ -166,8 +166,9 @@ the members vLLM reads, the client's schema among them, and never copied.
 **The pool is a decision about failure, not about performance.** Reactor Netty's default provider queues a
 request for a connection for 45 seconds; on a saturated engine that turns a slow answer into a stalled
 gateway. A pool of 64 with a one-second acquire timeout converts the same condition into a 503 the caller can
-act on. 64 is the number the gateway's route admits concurrently, so the queue is never built in front of a
-gate and then built again behind it.
+act on. The pool is kept for each engine address, and admission never lets a replica hold more requests than it
+has connections, so no queue is built behind the gate. The gateway's route holds 96 calls, for all engines
+together, and at most 64 of one organization.
 
 **An idle connection expires at 4 s, under the engines' 5 s keep-alive; one to a rented machine at 90 s.**
 Reusing a socket the peer has just closed produces a connect error on a request that had already been sent,

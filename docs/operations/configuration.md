@@ -57,7 +57,7 @@ The gateway has no database. It reads Valkey for the API-key cache, credit flags
 | `server.netty.idle-timeout` | | `75s` | A connection with no request running is closed after this: before the first request, while a request head is arriving, and between two. It cuts no running request ([Gateway](../services/gateway.md#what-v1requestfilter-refuses)). |
 | `carmona.gateway.rate-limit.key` | `CARMONA_GATEWAY_RATELIMIT_KEY_BURST`, `CARMONA_GATEWAY_RATELIMIT_KEY_PERSECOND` | burst 6000, 100 per second | The flood brake for an API key. A token bucket in Valkey, shared by the replicas. |
 | `carmona.gateway.rate-limit.account` | `CARMONA_GATEWAY_RATELIMIT_ACCOUNT_BURST`, `CARMONA_GATEWAY_RATELIMIT_ACCOUNT_PERSECOND` | burst 20, 10 per second | The brake for a console user (JWT). |
-| `carmona.gateway.rate-limit.anonymous` | `CARMONA_GATEWAY_RATELIMIT_ANONYMOUS_BURST`, `CARMONA_GATEWAY_RATELIMIT_ANONYMOUS_PERSECOND` | burst 20, 1 per second | The brake for a client address, on login and register. |
+| `carmona.gateway.rate-limit.anonymous` | `CARMONA_GATEWAY_RATELIMIT_ANONYMOUS_BURST`, `CARMONA_GATEWAY_RATELIMIT_ANONYMOUS_PERSECOND` | burst 20, 1 per second | The brake for a client address, on the calls that need no token (login and register among them), also when one carries a token. |
 | `carmona.gateway.rate-limit.token` | `CARMONA_GATEWAY_RATELIMIT_TOKEN_BURST`, `CARMONA_GATEWAY_RATELIMIT_TOKEN_PERSECOND` | burst 30, 5 per second | The brake for one personal token on `/mcp`. |
 | `carmona.gateway.upstream.dns-cache-ttl` | | `5s` | How long a DNS answer for an upstream name is trusted, so a replica that joins or leaves is noticed. |
 | `carmona.access-log.dir` | | `/var/log/carmona` | Where the access log is written. One file a day, kept 184 days, then deleted. The retention is fixed in `logback-spring.xml`. |
@@ -71,17 +71,17 @@ The rate numbers are a backstop against a flood. The per-tier limits of inferenc
 
 Each route carries its own timeouts in its `metadata`. All routes connect in 1000 ms.
 
-| Route | Response timeout | Max concurrent | Upload share |
-|---|---|---|---|
-| `inference` | 660 s | 64 | 8 |
-| `mcp` | 60 s | 64 | none |
-| `batch` | 60 s | 16 | 4 |
-| `deployment-launch`, `deployment-actions`, `deployment-swap` | 25 s | none | none |
-| `catalog`, `catalog-offers`, `catalog-check`, `catalog-smaller`, `catalog-presets`, `deployment-fit`, `deployment-swap-check` | 20 s | none | none |
-| `usage-deployment`, `usage-deployment-requests` | 30 s | none | none |
-| `auth`, `auth-logout-all`, `personal-tokens`, `personal-token`, `account-export`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `account-rename`, `account-email-change`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads` | 15 s | none | none |
+| Route | Response timeout | Max concurrent | Organization share | Upload share |
+|---|---|---|---|---|
+| `inference` | 660 s | 96 | 64 | 8 |
+| `mcp` | 60 s | 64 | none | none |
+| `batch` | 60 s | 16 | none | 4 |
+| `deployment-launch`, `deployment-actions`, `deployment-swap` | 25 s | none | none | none |
+| `catalog`, `catalog-offers`, `catalog-check`, `catalog-smaller`, `catalog-presets`, `deployment-fit`, `deployment-swap-check` | 20 s | none | none | none |
+| `usage-deployment`, `usage-deployment-requests` | 30 s | none | none | none |
+| `auth`, `auth-logout-all`, `personal-tokens`, `personal-token`, `account-export`, `account-public`, `account`, `organization`, `organization-members`, `organization-member`, `organization-rename`, `account-rename`, `account-email-change`, `api-keys`, `billing-balance`, `billing-ledger`, `usage-summary`, `deployments`, `deployment-reads` | 15 s | none | none | none |
 
-A call over `max-concurrent` is a 429 `gateway_busy` and never reaches the circuit breaker. `upload-share` is how many of those permits one organization may hold while its request body is still arriving.
+A call over `max-concurrent` is a 429 `gateway_busy` and never reaches the circuit breaker. `organization-share` is how many of those permits one organization may hold at once, each until its call ends; a call over it is the same 429. `upload-share` is how many of those permits one organization may hold while its request body is still arriving.
 
 ### Fixed in code
 

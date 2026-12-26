@@ -153,7 +153,7 @@ At the gateway, the two routes that can absorb a flood have both, and the route 
 
 | Route | Breaker | Bulkhead (`metadata.max-concurrent`) | Fallback code |
 |---|---|---|---|
-| `inference` (`/v1/chat/completions`, `/v1/models`, `/v1/models/**`) | `inference` | 64 | `inference_unavailable` |
+| `inference` (`/v1/chat/completions`, `/v1/models`, `/v1/models/**`) | `inference` | 96, at most 64 for one organization | `inference_unavailable` |
 | `batch` (`/v1/files**`, `/v1/batches**`) | `batch` | 16 | `batch_unavailable` |
 | `mcp` (`/mcp`) | none | 64 | — |
 | console routes | none | none | — |
@@ -168,6 +168,11 @@ than letting the call queue: "a flood on one route must
 not eat the gateway's capacity for the others". Console routes get no breaker on purpose — they are
 interactive, the flood brake already covers them, and a breaker there turns a slow login into a 503.
 
+On `inference` the same filter also counts the places of each organization (`metadata.organization-share`, 64),
+from the start of a call to its end. A stream has no total cap, so without it the long streams of one organization
+could hold every place; over the share the answer is the same `429 gateway_busy`, and no place of the route is
+taken.
+
 Inside a service, every Feign call runs through a Resilience4j breaker (20-call window, 10-call minimum, 50%,
 30 s open, 3 half-open probes) and a semaphore bulkhead of 25 concurrent calls with no wait at all. A 4xx is
 excluded from the count, because a service that answers "no such organization" is working.
@@ -179,7 +184,7 @@ excluded from the count, because a service that answers "no such organization" i
 | `401` | `invalid_api_key` | gateway | unknown, revoked and expired keys are deliberately indistinguishable |
 | `403` | `organization_not_active` | gateway | the key is real; the tenant is not |
 | `402` | `insufficient_balance` | gateway (`no_credit:{org}`, on `/v1` paths other than chat and models) or inference (a public model: chat and batch lines) | **not** OpenAI's `429 insufficient_quota`, "because SDKs retry 429s, and retrying can't add credit" |
-| `429` | `rate_limit_exceeded`, `model_busy`, `resource_unavailable`, `gateway_busy` | inference admission (the rate buckets, the organization's cap, the tier's share of slots, flex), gateway flood brake, gateway bulkhead | the caller's own limit: `retry-after` and `retry-after-ms` say when to come back; `gateway_busy` is a route's capacity, not a fault |
+| `429` | `rate_limit_exceeded`, `model_busy`, `resource_unavailable`, `gateway_busy` | inference admission (the rate buckets, the organization's cap, the tier's share of slots, flex), gateway flood brake, gateway bulkhead | the caller's own limit: `retry-after` and `retry-after-ms` say when to come back; `gateway_busy` is a route's capacity or an organization's share of it, not a fault |
 | `503` | `engine_unavailable`, `engine_timeout`, `service_unavailable`, `inference_unavailable`, `batch_unavailable`, `credit_check_unavailable`, `server_draining`, `model_switching` | inference, `UpstreamFailureHandler` and the key lookup (the gateway) | a dependency or a restart, not the caller: `Retry-After` is 1 s while draining, 5 s for a failed lookup or an engine 503, 30 s for an open breaker, half of the seconds left (5 to 60) for `model_switching` |
 | `502` | `engine_error` | inference | the engine failed or sent something that is not an answer: a 5xx, a 4xx without an OpenAI-shaped body (one with such a body is the 4xx `engine_rejected`, with the engine's own status), a refusal of our own key (401 or 403), or a 200 with no answer in it (non-streamed: empty, not JSON, no `choices` array; streamed: no event at all, or `[DONE]` alone) |
 
@@ -230,8 +235,8 @@ so when the lease store is down each replica admits on its own share of the slot
 
 ## What would change it
 
-The gateway's bulkhead permits and the flood brake's fallback buckets are per-JVM memory, so a second gateway
-replica doubles both limits. The in-flight caps are not: they are leases in Valkey ([why](../decisions/0001-slot-leases-in-shared-store.md)), shared by every
+The gateway's bulkhead permits, each organization's share of them and the flood brake's fallback buckets are
+per-JVM memory, so a second gateway replica doubles these limits. The in-flight caps are not: they are leases in Valkey ([why](../decisions/0001-slot-leases-in-shared-store.md)), shared by every
 inference replica. What stays in each inference JVM is the virtual token counters (they only order the requests
 that wait) and the replica health gate, a state for each model and replica that each inference JVM forms from its own scrapes; the gate
 is off by default (`health.enabled`, on only in the fleet overlay) and it fails open. The reconciler's mismatch is a metric and a log line, not a page: there is no Alertmanager
