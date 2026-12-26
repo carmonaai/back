@@ -160,6 +160,7 @@ Valkey holds things that expire or are rebuilt, on purpose. Every key has one wr
 |---|---|---|
 | `apikey:{sha256}` | gateway (from auth-service's lookup); auth-service deletes it on revoke | 60 s, misses cached too |
 | `login:pw:{sha256 of the e-mail}` | auth-service (wrong passwords at sign-in, one field per client address, also a SHA-256) | 15 min from a field's first try; a field is deleted by a right password, all of them by a password reset |
+| `session:closed:{account}` | auth-service (`closeSessions`: a password reset or an erasure), read by the sign-ins | 2 min |
 | `pat:pw:{account}` | auth-service (the password attempts for a new personal token) | 1 h from the last attempt looked at (the fifth, at most); deleted by a right password |
 | `no_credit:{org}` | billing-service (`CreditFlags`); read by the gateway and by inference for batch lines | none — state, re-synced every `reconcile-every` (10 min) |
 | `rl:gw:{key:\|token:\|account:\|anonymous:}<id>` | gateway's flood brake (a hash: `tokens`, `last`) | at least 120 s, longer when a refill takes longer |
@@ -204,7 +205,7 @@ containers use their own probe (`pg_isready`, `valkey-cli ping`, the engine's `/
 | `mcp-service` | `gateway-service` | HTTP (JDK client) | every tool call, with that JWT |
 | `gateway-service` | `auth-service` | WebClient | `GET /api-keys/{hash}` on a cache miss, and `GET /auth/jwks` |
 | `account-service` | `organization-service` | Feign `OrganizationController` | memberships for export and erasure |
-| `account-service`, `auth-service` | each other | Feign `AuthController` / `AccountController` | `closeSessions` on erasure and password reset, the personal tokens of an export, credential check and `whoami` |
+| `account-service`, `auth-service` | each other | Feign `AuthController` / `AccountController` | `closeSessions` on erasure and password reset (twice for a reset), the personal tokens of an export, credential check and `whoami` |
 | `auth-service` | `organization-service` | Feign `OrganizationController` | `tenant(id)` for key authentication, `member(id, idAccount)` |
 | `organization-service` | `account-service`, `auth-service`, `billing-service` | Feign, three clients | an account lookup by email to add a member, and by ids to list members; the eviction of an organization's keys from auth's cache; opening the balance of a new organization |
 | `usage-service` | `organization-service` | Feign | membership check behind the customer summary |
