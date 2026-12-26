@@ -2,7 +2,9 @@
 
 ## What it is
 
-`inference-service` is the OpenAI-compatible surface and the only service that talks to a model. It owns no
+`inference-service` is the OpenAI-compatible surface: a customer's request reaches a model through it. It is not the
+only service that talks to a model: deployment-service [asks an engine itself](deployment.md#a-launch) when it
+launches it, watches it, measures its speed and changes its model. `inference-service` owns no
 database: it receives a request the gateway has already authenticated, reduces it to a shape the engine can be
 trusted with, relays the answer, and reports what was consumed.
 

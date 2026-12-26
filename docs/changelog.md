@@ -4,17 +4,21 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-26, a whole answer nobody takes ends its connection
+
+A caller that takes nothing of a non-streamed answer for the model's `idle-timeout`, while part of it waits to be written, is now [disconnected](requests/ending.md) too, and the bytes of its request body are given back. The request stays `ok` and billed in full. The answer is written in pieces of 16 KiB, so a caller that keeps reading a long one is not ended.
+
 ## 2026-12-26, a rented machine's download speed is kept however the download ends
 
 The [speed said on an offer](services/catalog.md#machines) was kept only when a download finished or the machine was given back as too slow, so after a slow download that a customer cancelled the next one read the provider's own figure. It is now written while the download goes on, from 12 GiB arrived, and stays after a cancel, a stall or a failure.
 
 ## 2026-12-26, what an engine answers is read up to fixed bounds
 
-An answer of an engine now comes in [a bounded number of pieces](requests/relay.md), taken from the limit it is read with, and one event of a stream holds at most 1 MiB, in at most 4,096 lines and pieces. An answer past a bound is an `engine_error`: a 502 before the first event, an `error` event after it. One read of a replica's `/metrics` page ends within `scrape-every`, and a page not read in full by then [counts as no answer](reference/glossary-customers-and-capacity.md).
+An answer of an engine now comes in [a bounded number of pieces](requests/relay.md), taken from the limit it is read with, and one event of a stream holds at most 1 MiB, in at most 4,096 lines and pieces. An answer past a bound is an `engine_error`: a 502 before the first event, an `error` event after it. One read of a replica's `/metrics` page ends within `scrape-every`, and a page not read in full by then [counts as no answer](reference/glossary-customers-and-capacity.md). deployment-service reads at most 256 KiB of an answer of a machine's agent, and at most 2 MiB of the read of its engine, which carries the log ([your own machine](operations/own-machine.md)). It holds such a body in one array however small its pieces, and of a measured stream it keeps [at most 4,096 lines with data](services/deployment.md#a-launch).
 
 ## 2026-12-26, one request and one organization are held to three more bounds
 
-One organization holds at most [64 of the 96 places of the inference route](services/gateway.md#the-route-table) on each gateway replica, each until its call ends, and past that the answer is 429 `gateway_busy`. In inference-service it holds at most half of the room for request bodies, and that half is never less than one request of the largest size; past it the answer is [503 `server_busy`](api/index.md#codes-inference-service-writes). A caller that takes nothing for the model's `idle-timeout` while part of its stream waits to be sent is [disconnected](requests/ending.md): the request ends `cancelled`, or `ok` where the engine had already finished, and is billed what was counted. The engine's idle time now runs only while its next event is asked for. The calls that need no token are [counted by client address](api/index.md#rate-limits) also when they carry one.
+One organization holds at most [64 of the 96 places of the inference route](services/gateway.md#the-route-table) on each gateway replica, each until its call ends, and past that the answer is 429 `gateway_busy`. In inference-service it holds at most half of the room for request bodies, and that half is never less than one request of the largest size; past it the answer is [503 `server_busy`](api/index.md#codes-inference-service-writes). A caller that takes nothing for the model's `idle-timeout` while part of its stream waits to be sent is [disconnected](requests/ending.md): the request ends `cancelled`, or `ok` where the service had read the engine's stream to its end, and is billed what was counted. The engine's idle time now runs only while its next event is asked for. The calls that need no token are [counted by client address](api/index.md#rate-limits) also when they carry one.
 
 ## 2026-12-26, wrong passwords are counted at sign-in, and a password reset closes more
 
