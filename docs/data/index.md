@@ -180,7 +180,7 @@ the migration convention and the two structural decisions inside `usage` and `ba
 
 ## What is not in PostgreSQL
 
-Valkey holds eight kinds of key, each with one writer (the full list, with every TTL, is in
+Valkey holds nine kinds of key, each with one writer (the full list, with every TTL, is in
 [the topology](../architecture/topology.md#where-the-state-that-is-not-a-table-lives)).
 
 - `apikey:{sha256}` is the resolved API key, cached 60 s — misses cached too, so garbage keys cannot hammer
