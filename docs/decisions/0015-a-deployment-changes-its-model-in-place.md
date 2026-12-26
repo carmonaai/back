@@ -37,7 +37,7 @@ This changes [ADR 0011](0011-a-machine-is-driven-by-an-agent-that-starts-one-all
 - There is a seventh table, `model_swap`, one open row for a deployment.
 - No health watch runs in `switching_model`. A machine that dies while old answers are waited for is found only by its silence ([recorded ceilings](../reference/gaps-ceilings.md)).
 - A machine can change its model only when its agent says version 3 and lists an image of the new engine (`machine_too_old`).
-- The estimate of when requests are answered again is a constant for each engine.
+- The estimate of when requests are answered again is a constant for `basalt` and for `llamacpp`; for `vllm` it grows with the size of the new model's weights.
 
 ## More information
 

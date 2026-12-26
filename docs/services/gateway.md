@@ -290,7 +290,7 @@ settings behind this page are in the [configuration reference](../operations/con
 The six `deployment-` routes carry what a member does with a deployment: the offers, the events and what the cards show,
 the fit of other settings, the check of another model and the change to it, the launch and the five verbs. Like `deployments`, they take an account's token and no API key. `deployment-launch`,
 `deployment-actions` and `deployment-swap` wait 25 s because deployment-service reads the model's facts from Hugging Face (two calls of up to
-6 s each, three for a GGUF) before it writes anything, at a launch, at a resume with `settings` and at a change of model. The gateway passes the `Idempotency-Key` header of a launch on untouched, and its flood brake counts these
+6 s each, three for a GGUF or a model that may draft) before it writes anything, at a launch, at a resume with `settings` and at a change of model. The gateway passes the `Idempotency-Key` header of a launch on untouched, and its flood brake counts these
 calls in the account's bucket as it counts any other. A `POST` to a word after the name that is none of the five verbs or `swap` has no
 route and gets the gateway's own 404.
 
