@@ -15,14 +15,18 @@ start on `lease-ttl: 30` (30 ms). `admission-wait` alone may be shorter, or 0.
 
 ## No public model
 
-The list may be empty: an installation then serves only what organizations register for themselves
-([Registered models](inference-registered-models.md)). It takes the registry on (`carmona.inference.registry.url`, with its
-`max-context-window`): with no model and no registry the service does not start. `GET /v1/models` then answers an
-organization with no model of its own with an empty `data`, a call to an id that is not one of the caller's is the 404 of
-any unknown model, and the most one request may be is the registry's ceiling times 16 bytes
-([The size limit](inference-request-limits.md#the-size-limit)).
+The list may be empty. That removes the public models of the configuration and only those: a model registered with no
+owner ([What a registration says](model.md#what-a-registration-says)) is public too, and every organization still lists
+and calls it. An empty list takes the registry on (`carmona.inference.registry.url`, with its `max-context-window`): with
+no model and no registry the service does not start. The most one request may be is then the registry's ceiling times 16
+bytes ([The size limit](inference-request-limits.md#the-size-limit)).
 
-To say so, set `CARMONA_INFERENCE_MODELS` to an empty value. It is read before the numbered
+An installation with no public model therefore does two things: it sets the list empty, and it registers no model without
+an owner. Only such an installation serves nothing but what organizations register for themselves
+([Registered models](inference-registered-models.md)): `GET /v1/models` answers an organization with no model of its own
+with an empty `data`, and a call to an id that is not one of the caller's is the 404 of any unknown model.
+
+To empty the list, set `CARMONA_INFERENCE_MODELS` to an empty value. It is read before the numbered
 `CARMONA_INFERENCE_MODELS_0_*` names and before the list of the yaml, so neither has to be taken out. In a Compose file
 write `CARMONA_INFERENCE_MODELS: ""`, with the quotes: a name written with no value is taken from the shell, and is unset
 when the shell has none. `carmona.inference.control-tokens.models` names models of the list, so it has to be empty too.
