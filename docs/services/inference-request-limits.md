@@ -39,7 +39,10 @@ The bound says how big one body may be, not how many may be in flight. A body is
 tree and as the text sent to the engine, so a burst of large ones could exhaust the heap and take every running
 stream with it. Before the body of a chat request is read it reserves the length it declares (the largest bound,
 when it declares none) from a budget of `carmona.inference.body.budget`, a tenth of the JVM's maximum heap unless
-the setting says otherwise, and gives it back when its exchange ends, however it ends. One that does not fit is
+the setting says otherwise, and gives it back when its exchange ends, however it ends. One organization (the one
+the gateway names; calls that name none count together) holds at most half of the budget, and never less than one
+request of the largest bound, so the requests it keeps open leave room for the others. A request that does not fit,
+in that share or in the whole budget, is
 `503 server_busy`, its body unread and the engine not called; the budget has to be at least the largest bound, or
 the service does not start. A body longer than `carmona.inference.body.offload-above` (256 KB, measured on the
 body's text, so a body of multi-byte characters is offloaded at a larger size in bytes) is parsed and guarded on a

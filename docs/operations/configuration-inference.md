@@ -13,7 +13,7 @@ This page is part of the [configuration reference](configuration.md); that page 
 | `max-connections` | | `64` | The engine connection pool. A full pool answers 503 after waiting about a second. The slots plus the queue of each replica must not exceed it. |
 | `lease-ttl` | | `30s` | A slot lease in Valkey expires this long after its last renewal. The holder renews every third of it, so a holder that dies frees its slots within one ttl. |
 | `expected-replicas` | `CARMONA_INFERENCE_EXPECTEDREPLICAS` | `1` | How many inference replicas run. With Valkey down, each admits the slots divided by this. Compose sets it from `INFERENCE_REPLICAS`. |
-| `scrape-every` | | `5s` | How often the engine replicas' `/metrics` are read. The reconcile rides on this scrape. |
+| `scrape-every` | | `5s` | How often the engine replicas' `/metrics` are read, and the most one read of one replica may take: a page not read in full by then counts as unanswered. The reconcile rides on this scrape. |
 | `reconcile-every` | `CARMONA_INFERENCE_RECONCILEEVERY` | `1h` | How often engine token counters are compared with the usage stored. Compose sets it from `RECONCILE_EVERY`. |
 | `usage-url` | | `http://usage:8080` | Where usage events go. |
 | `usage-claim-after` | `CARMONA_INFERENCE_USAGECLAIMAFTER` | `60s` | A usage event not confirmed by then is sent again, so a dead instance's events are not lost. Compose sets `10s`. |
@@ -29,7 +29,7 @@ Under `carmona.inference.body.` The environment names are `CARMONA_INFERENCE_BOD
 
 | Property | Default | What it does |
 |---|---|---|
-| `budget` | unset: a tenth of the JVM's maximum heap | The bytes of request bodies held at once. A request over it is a 503 `server_busy`. The service does not start under the largest body a model takes. |
+| `budget` | unset: a tenth of the JVM's maximum heap | The bytes of request bodies held at once. One organization holds at most half of it, and never less than one largest request. A request over either is a 503 `server_busy`. The service does not start under the largest body a model takes. |
 | `offload-above` | `256KB` | A longer body is parsed on a worker, not on the event loop. `0` offloads every body. |
 | `drain-up-to` | `64MB` | A request that declares a body longer than any model takes is read to its end and thrown away, then refused with a 413 `request_too_large`. A declared length over this is answered at once and the connection is closed. `0` turns the drain off. |
 

@@ -182,7 +182,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | Status | `code` | When |
 |---|---|---|
 | 413 | `request_too_large` | the declared length is over the largest body any model takes, or a body with no declared length passes it as it is read |
-| 503 | `server_busy` | the bodies the service holds at once would pass the [body budget](inference-request-limits.md); answered before the body is read |
+| 503 | `server_busy` | the bodies the service holds at once would pass the [body budget](inference-request-limits.md), or those of the caller's organization its share of it; answered before the body is read |
 | 401 | `invalid_api_key` | the identity headers are missing, or `tier` is not `trial`, `standard` or `enterprise` |
 | 400 | `invalid_batch_line` | a `batch-line` header that is not `{batchId} {line} {batchCreatedAt}` (only batch-service sends one) |
 | 400 | `invalid_json` | the body is not JSON, or not a JSON object |

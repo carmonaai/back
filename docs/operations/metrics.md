@@ -35,7 +35,7 @@ Tags are listed as published. Timers have a `_bucket`, `_count` and `_sum` serie
 | `carmona_replica_health_transitions_total` | counter | `model`, `to` (`unhealthy`, `ready`) | Moves of the health gate, both directions created at 0 |
 | `carmona_replica_drain_state`, `carmona_replica_drain_inflight`, `carmona_replica_drain_overdue` | gauge | `model`, `replica` | A drained replica's state, its running requests, and 1 when it is past its grace with requests still running |
 | `carmona_inference_body_reserved_bytes` | gauge | none | Bytes of request bodies held now, against the budget |
-| `carmona_inference_body_refused_total` | counter | none | Requests refused with `503 server_busy` because the budget had no room |
+| `carmona_inference_body_refused_total` | counter | none | Requests refused with `503 server_busy` because the budget, or the share of it of the caller's organization, had no room |
 | `carmona_inference_models_age_seconds` | gauge | none | Seconds since the last good read of model-service's list |
 | `carmona_inference_models` | gauge | `source` (`configured`, `registered`) | Models in the roster |
 | `carmona_inference_models_skipped` | gauge | none | Entries the last read refused |
