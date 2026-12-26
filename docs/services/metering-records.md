@@ -31,7 +31,7 @@ billed for a refusal. So `V2026.11.17.001__refused_request.sql` makes a table, `
 A row holds four ids, an HTTP status, a code, the two moments the request reached (`passed_on_ms`, `understood_ms`,
 null when not reached) and the duration to the refusal; no prompt, no answer, no message.
 
-`POST /usage/refusals` takes 1 to 1000 records, beside `POST /usage/events`, internal and without a gateway route. It is
+`POST /usage/refusals` takes 1 to 1000 records, beside `POST /usage/events`, with the internal token and no gateway route. It is
 best effort, the opposite of the events: a record that does not fit (a text blank or too long, a status outside 100 to
 599, a code outside the sixteen of `RefusalRecord`, a missing start or duration) is left out, the rest is stored, and the
 answer is 202 whatever was left out. A resend is stored once. Only refusals of an organization's own deployment get a

@@ -93,7 +93,7 @@ Behind it, the two cases are genuinely different, and `POST /accounts` shows it:
 | two at once | the loser hits the unique constraint and answers like a known email | 202 |
 | the mail server is down | `MailException` rolls the whole thing back | 503 |
 
-`POST /accounts` is not routed by the gateway: only auth-service calls it. The public 202 comes from
+`POST /accounts` is not routed by the gateway and needs the internal token: only auth-service calls it. The public 202 comes from
 `AuthResource.register`, which returns `accepted()` whichever of the first three happened and passes a 400 through. The input rules
 are small and explicit: the name is 1–256 characters after stripping, the email is normalised to lower case
 and must match `^[^@\s]+@[^@\s]+\.[^@\s]+$` within 256 characters, and the password is 8–128 characters.
@@ -297,10 +297,11 @@ gateway does not route them.
 | `POST /accounts/lookup` | internal token, organization-service | 200 with the id, 404 |
 | `POST /accounts/lookup-many` | internal token, organization-service | 200 with the id, name and email of the known ids, 400 over 100 ids |
 | `GET /accounts` | internal token, nobody calls it | a page of accounts, size capped at 100 |
-| `POST /accounts` | open internal, auth-service | 201, 202, 400 for invalid input or a version that is not current, or 503 when mail fails |
+| `POST /accounts` | internal token, auth-service | 201, 202, 400 for invalid input or a version that is not current, or 503 when mail fails |
 
-`POST /accounts` carries no secret: it is protected only by not being routed. The registration filter at the
-gateway is what keeps it from the public.
+An internal-token endpoint answers 401 without the header, before the body is read. The public reaches
+registration only through `POST /auth/register`, which the gateway's registration filter refuses while
+registration is closed.
 
 ### Tables
 

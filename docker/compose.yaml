@@ -291,6 +291,7 @@ services:
 
   # The prototype bills in 10 s windows so a debit is visible within seconds (service defaults: 5 min, 60 s).
   usage:
+    secrets: [internal_token]   # BE-24: the internal-endpoint secret; the gateway has no such line on purpose
     build: ../api/usage-service
     environment:
       <<: *database
@@ -316,7 +317,7 @@ services:
     networks: [internal]
 
   inference:
-    secrets: [internal_token]   # the one internal call this service makes: it reads the registered models from model-service (carmona.internal.token-file)
+    secrets: [internal_token]   # BE-24: what it sends usage-service and model-service, and asks of GET /internal/in-flight (carmona.internal.token-file)
     build: ../api/inference-service
     # One model, set through the environment (Spring replaces the model of application.yaml). Single simulator: url
     # http://engine:8000 and the simulator's 4 slots + 2 queued; a fleet sets ENGINE_URL, ENGINE_SLOTS and ENGINE_QUEUE
@@ -468,8 +469,8 @@ services:
     networks: [internal]
 
 # BE-24 (SEC-04): one shared secret, one line "X-Internal-Token: <64 hex>", created by `bash init-secrets.sh` before the first `up`.
-# billing, organization, account, auth, model and deployment refuse to start without it; inference reads it to ask model-service for the registered models, and tools
-# to call the internal endpoints; the gateway and every other service never see it.
+# account, organization, model, deployment, auth, usage, billing, inference and batch refuse to start without it, and tools reads it to call the internal
+# endpoints; the gateway and every other service never see it.
 # model_key: the data key of model-service (one line of 64 hex characters, same script), which seals the engine keys of registered models in the
 # database. Mounted in model only; the service refuses to start without it.
 secrets:

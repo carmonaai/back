@@ -108,8 +108,8 @@ images have no curl.
 | `gateway` | the only public entry | `valkey`, `auth`, `account`, `organization`, `inference`, `batch` |
 | `grafana` | dashboards | `prometheus` |
 
-The gateway waits only for what its row lists. It has routes to `billing`, `usage` and `deployment` but does not wait for them, and it has no route to `model`. Nine of these hold the shared secret
-`internal_token`: account, organization, model, deployment, auth, billing, inference, batch and tools. Only `model` holds `model_key`. `compose.machine.yaml` adds `engine_key_seed` and `agent_key` to `deployment` alone.
+The gateway waits only for what its row lists. It has routes to `billing`, `usage` and `deployment` but does not wait for them, and it has no route to `model`. Ten of these hold the shared secret
+`internal_token`: account, organization, model, deployment, auth, billing, inference, batch, usage and tools. Only `model` holds `model_key`. `compose.machine.yaml` adds `engine_key_seed` and `agent_key` to `deployment` alone.
 
 ## Environment variable names
 
