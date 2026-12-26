@@ -88,7 +88,8 @@ the replica-state hash, which has no expiry. A model registered again under the 
 ## Start, and a model-service that is not there
 
 **Start, and a model-service that is not there.** The first read is part of the start, cut at two seconds, after the replica states
-and before the web server takes a connection. With model-service down the service still starts and serves the configured models. Until
+and before the web server takes a connection. With model-service down the service still starts and serves the configured models (on an
+installation with [no public model](inference-configuration.md#no-public-model), none until the first read). Until
 the first read succeeds it cannot tell whether another name is a registered model, so a chat request or a `GET /v1/models/{id}` for
 one is a 503 `server_busy` with `Retry-After: 5`, the same for every caller, and not the 404 that a client does not try again;
 batch-service keeps such a line pending. `GET /v1/models` answers 200 with the configured models alone: they work, and a 503 would

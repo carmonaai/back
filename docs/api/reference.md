@@ -93,7 +93,9 @@ batch, which is the case in production for now. A role is the one the organizati
 ## GET /v1/models
 
 Lists the models the caller's organization may use: the public ones and the ones registered by that
-organization. After a restart during which the registered models could not be read, the list holds the configured
+organization. An installation may offer no public model
+([No public model](../services/inference-configuration.md#no-public-model)): `data` is then empty for an organization that
+has none of its own. After a restart during which the registered models could not be read, the list holds the configured
 models alone until the first read succeeds.
 
 ```bash

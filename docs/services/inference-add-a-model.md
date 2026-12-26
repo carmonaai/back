@@ -3,7 +3,8 @@
 How to serve one more model from inference-service: write its entry, start its engine with the flags the service
 relies on, and measure the numbers that cannot be guessed. This is a how-to for an operator. The meaning of every
 key is in the [configuration reference](inference-configuration.md). A model registered in model-service while the service runs is not added this way (the registration is in [Model](model.md)); what
-inference-service reads from that list is in [Registered models](inference-registered-models.md).
+inference-service reads from that list is in [Registered models](inference-registered-models.md). An installation that offers no public model writes no entry at all
+([No public model](inference-configuration.md#no-public-model)).
 
 A model is an entry of `carmona.inference.models` ([why settings are enough](../decisions/0003-any-model-by-settings.md)): settings alone, no code, and nothing in the backend is named
 after or sized for one model. The backend reads no architecture, no weights and no `config.json`; it holds numbers
