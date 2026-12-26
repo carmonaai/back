@@ -129,7 +129,7 @@ From `waiting_batch` on the hold goes first at every look, because batch-service
 
 ### Is a machine there
 
-The service looks at every configured machine by itself: `GET /v1/status` on its agent, at the start and then every 10 seconds. A look has 5 seconds for the whole exchange, at most 3 of them to connect, and each machine has one look open at most, so a machine that hangs holds up no other. A look that answers 200 is a good one. A machine is there while its last good look is at most 60 seconds old, about six missed looks, and one good look brings it back.
+The service looks at every configured machine by itself: `GET /v1/status` on its agent, at the start and then every 10 seconds. A look has 5 seconds for the whole exchange, at most 3 of them to connect, and each machine has one look open at most, so a machine that hangs holds up no other. A good look is a 200 of at most 256 KiB. A machine is there while its last good look is at most 60 seconds old, about six missed looks, and one good look brings it back.
 
 The offers and the presets answer from that memory and ask no machine, so a far machine, whose new connection alone takes three round trips, never makes a reader wait. Each instance of the service keeps the memory for itself: after a start a machine is unavailable until its first look answers. Every other call to the agent (the launch, the pipeline, the audit) asks the machine at that moment, and the launch's own check of the machine is what decides. The GPU reading asks it too, but keeps the answer, "no reading" included, for 2 seconds (`GpuReads`): callers inside that time cost the machine no second call.
 
