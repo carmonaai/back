@@ -38,7 +38,7 @@ the service implements and other services call. A **service** is a Spring Boot a
 Postgres schema (`gateway-service`, `inference-service` and `mcp-service` have none). `gateway-service`, `inference-service`,
 `batch-service` and `mcp-service` have no library. No Java code has a client of `mcp-service` (`gateway-service` proxies `/mcp` to it) or needs a type of
 `gateway-service`, and Java callers pass the OpenAI requests to `inference-service` and `batch-service` on as they are.
-deployment-service alone calls one internal path of each of those two, with its own client and records: one route
+deployment-service alone calls one internal path of each of those two, with its own client and records: one path
 with one caller was not worth a library.
 
 Also in `back`: `docker/` (compose files, `smoke.sh`, `bench.sh`, `batch-bench.sh`, `revenue-check.sh`),
