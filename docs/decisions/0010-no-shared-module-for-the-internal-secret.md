@@ -7,7 +7,7 @@ date: 2026-11-14
 
 ## Context and problem statement
 
-Seven services hold a copy of the `InternalToken` class, which guards their internal endpoints with a shared secret (account, auth, batch, billing, deployment, model and organization). The decision was taken when there were five; deployment-service and batch-service have since joined with a sixth and a seventh copy. inference-service reads the secret with a class of its own, `InternalSecret`: it sends the secret to model-service, and it checks it on its one internal route, `GET /internal/in-flight`. Some literals must also be spelled alike in more than one module: the secret's header and line, the Valkey key names, the API key alphabet and prefix, the identity headers, and the shape of a model id. The architecture review asked for a shared module.
+Eight services hold a copy of the `InternalToken` class, which guards their internal endpoints with a shared secret (account, auth, batch, billing, deployment, model, organization and usage). The decision was taken when there were five; deployment-service, batch-service and usage-service have since joined with a sixth, a seventh and an eighth copy. inference-service reads the secret with a class of its own, `InternalSecret`: it sends the secret to usage-service and model-service, and it checks it on its one internal route, `GET /internal/in-flight`. Some literals must also be spelled alike in more than one module: the secret's header and line, the Valkey key names, the API key alphabet and prefix, the identity headers, and the shape of a model id. The architecture review asked for a shared module.
 
 ## Considered options
 

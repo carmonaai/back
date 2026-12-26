@@ -96,7 +96,7 @@ not in this repository ([Add a service](add-a-service.md#1-the-two-repositories)
 
 ### The copies check
 
-A library holds a contract and no behaviour, so the guard of the internal endpoints (`InternalToken`) is copied into seven
+A library holds a contract and no behaviour, so the guard of the internal endpoints (`InternalToken`) is copied into eight
 services, and a few names are spelled in two or more services: the secret header, the API-key alphabet and prefix, the Valkey
 keys, the identity headers and the model id shape. `check-copies.sh` reads source files only, with no JDK and no Docker, and
 fails naming the file when a copy differs or a spelling moved, so drift shows in seconds and not as a 401 in the smoke test.

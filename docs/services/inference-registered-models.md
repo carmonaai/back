@@ -26,8 +26,8 @@ itself, which are metered and never charged per token.
 
 ## How the list is read
 
-**How the list is read.** One loop on a timer of its own (`ModelRosterSync`) asks `GET /models/active`, with the secret of
-`carmona.internal.token-file` in the header of this one client and no other, in pages of 100. On its first page it names the version
+**How the list is read.** One loop on a timer of its own (`ModelRosterSync`) asks `GET /models/active`, with a client of its own that sends the
+secret of `carmona.internal.token-file`, in pages of 100. On its first page it names the version
 it last applied whole, and an answer that nothing changed applies nothing. A list is applied only whole and only of one version: pages
 whose versions differ (the list moved while it was read) drop that pass and count it `inconsistent`, and so do a page that fails, an
 answer that is no page and one that does not come in time, counted `failed`. A dropped pass changes nothing, so **a model-service that

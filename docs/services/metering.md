@@ -201,8 +201,9 @@ The window read is what Visão geral of a deployment shows. Its parameters, the 
 
 ### Endpoints
 
-Public means the gateway routes it, with a console session. Every internal endpoint here is open: usage-service
-has no internal token, because its callers hold no secret for it, and the gateway does not route them.
+Public means the gateway routes it, with a console session. Internal-token endpoints need the `X-Internal-Token`
+header, which the calling services hold ([internal secret](../architecture/hardening.md#7-internal-endpoints-carry-a-shared-secret-override-7)),
+and answer 401 without it, before the body is read; the gateway does not route them.
 
 | Method and path | Kind | Answer |
 |---|---|---|
@@ -211,11 +212,11 @@ has no internal token, because its callers hold no secret for it, and the gatewa
 | `GET /usage/organizations/{organization}/deployments/{name}/requests/{requestId}` | public, member | one record, or 404 `request_not_found` |
 | `GET /usage/organizations/{organization}/deployments/{name}/window` | public, member | the window read |
 | `GET /usage/organizations/{organization}/deployment-requests` | public, member | requests per deployment of the organization |
-| `POST /usage/events` | open internal, inference-service | 202 once stored, or 400 |
-| `POST /usage/refusals` | open internal, inference-service | 202 whatever was left out |
-| `GET /usage/windows/next` | open internal, billing-service | every row of the first sealed window after `after`, or an empty list |
-| `GET /usage/windows/next/end` | open internal, billing-service | the end of that window, or 204 when none waits |
-| `GET /usage/totals` | open internal, inference-service | per model, the tokens of every event that arrived in `[from, to)`, at most 31 days |
+| `POST /usage/events` | internal token, inference-service | 202 once stored, or 400 |
+| `POST /usage/refusals` | internal token, inference-service | 202 whatever was left out |
+| `GET /usage/windows/next` | internal token, billing-service | every row of the first sealed window after `after`, or an empty list |
+| `GET /usage/windows/next/end` | internal token, billing-service | the end of that window, or 204 when none waits |
+| `GET /usage/totals` | internal token, inference-service | per model, the tokens of every event that arrived in `[from, to)`, at most 31 days |
 
 `windows/next/end` exists so billing-service can measure its debit lag from one value instead of reading a whole
 window. `totals` counts every event whatever its status, and inference-service compares it with the engines' own
@@ -242,6 +243,7 @@ Schema `usage`, migrations `V2026.10.03.001` to `V2026.11.17.001`.
 | `carmona.usage.gauge-every` | 10s | refresh of the lag gauge |
 | `carmona.usage.record-reads-at-once` | 4 | reads of records that run at once in one replica |
 | `carmona.usage.refusal-records-per-minute` | 60 | refusal records for one deployment in one minute |
+| `carmona.internal.token-file` | `/run/secrets/internal_token` | the secret of the five internal calls; the service does not start without it |
 | `carmona.usage.numbers.record-limit` | 1500000 | most request records a window read may hold |
 | `carmona.usage.numbers.deadline` | 20s | no new statement of a window read after this |
 
