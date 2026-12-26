@@ -162,7 +162,7 @@ Owner or admin. The header `Idempotency-Key` is required: 1 to 64 printable char
 | `revision` | A branch, tag or commit. Left out or empty, the head of `main`. The deployment keeps the commit it resolved to |
 | `offerId` | Required. One `id` of the offers |
 | `contextTokens` | 256 up to the ceiling of the stack (131072 unless the operator changed it). Left out, the service calculates the context the machine can hold for the model |
-| `slots` | Requests run at once, 1 to 64. Left out, the service calculates it: from 1 to 16, from 1 to 8 for a GGUF |
+| `slots` | Requests run at once, 1 to 64. Left out, the service calculates it: from 1 to 62 (to 16 for a `qwen3_5` on one card unless `launch.draft-tokens` is 0), from 1 to 8 for a GGUF ([how](../services/catalog.md#what-a-launch-runs)) |
 | `queue` | Requests held waiting, 0 to 64, 2 when left out. `slots` plus `queue` is at most 64. Slots that the service calculates give way to the queue, down to 1; slots that were asked for, and the slots of a preset, do not: the sum above 64 is a 400 `invalid_request` |
 | `huggingFaceToken` | The Hugging Face token of the owner, for a model that is gated: `hf_` and 20 to 200 letters or digits. A blank string is no token. The service reads the model with it, keeps it sealed in the deployment's row until the deployment ends and sends it to the machine only to download the files ([how it is kept](../architecture/security.md#the-hugging-face-token-of-a-gated-model)). It is never in an answer, an event, a log line or the idempotency hash |
 | `file` | One `.gguf` file of the repository: a name or a path of 204 characters or less that ends in `.gguf`, with no `..` segment and no `//`. Kept in `spec.file`, and part of the idempotency hash when sent |
