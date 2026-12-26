@@ -15,7 +15,7 @@ MinIO, Prometheus, Grafana and a script host. The only port open on your compute
 | Docker with Compose v2 | the stack, the engine build and the Testcontainers tests | the overlays use `!reset` and `!override`; the model overlay was checked on Compose 2.39.2 |
 | JDK 25 or newer, Maven | the jars | every `pom.xml` compiles with `--release 25`; CI uses Temurin 25 |
 | bash, curl, openssl, tar, patch, sha256sum, awk, sed, grep | the scripts and the commands below | on Windows, use Git Bash |
-| A network connection | Maven, Go modules and base images are downloaded | the first run is slow; CI runs the same build in three jobs of 15 to 20 minutes |
+| A network connection | Maven, Go modules and base images are downloaded | the first run is slow; CI spreads the same build over seven jobs that run side by side |
 
 Docker must be running before step 2: the integration tests start their own PostgreSQL containers.
 
@@ -113,7 +113,7 @@ SIM_SRC="$SIM" bash docker/sim/build.sh
 `v0.11.4`), applies the two patches and builds the image `carmona/llm-d-inference-sim:v0.11.4-disconnect.2`. It ends by
 printing that tag and the image id. Without this step, step 6 stops with an error about a missing image, because the
 engine service has `pull_policy: never`. Without `SIM_SRC`, the script looks in a folder outside the repository and
-stops, naming it.
+stops, naming it (CI sets `SIM_KEEP`, and then the script loads a kept image or clones the tag itself).
 
 Optional, and a step of CI: `bash docker/check-sim-disconnect.sh` starts the image twice on a private network, checks that
 a client that hangs up stops the generation, and removes everything. It needs no stack.

@@ -198,7 +198,7 @@ management ports follow, and the only host binding in the whole compose file is 
 
 ## How work ships
 
-One GitHub Actions workflow in `back`, `ci`, runs on every pull request and every push to `main` (except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt`). It has six jobs that start together and do not wait for each other: `checks` (the pages, the copies, the alert rules and the dashboards agree with the code), `test-a`, `test-b` and `test-c` (every module builds and passes its tests, in three slices), `stack` (the stack starts and passes `smoke.sh`) and `agent` (the machine agent passes `go vet` and its Go tests). The docs site and the agent's image have workflows of their own. All of it is in [CI and shipping](ci.md).
+One GitHub Actions workflow in `back`, `ci`, runs on every pull request and every push to `main` (except changes that touch only `docs/**`, `mkdocs.yml` or `requirements.txt`). It has ten jobs that start together and do not wait for each other: `checks` (the pages, the copies, the alert rules and the dashboards agree with the code), seven `test` jobs (every module builds and passes its tests, side by side), `stack` (the stack starts and passes `smoke.sh`) and `agent` (the machine agent passes `go vet` and its Go tests). The docs site and the agent's image have workflows of their own. All of it is in [CI and shipping](ci.md).
 
 ## Why it is like this
 

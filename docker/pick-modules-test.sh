@@ -147,11 +147,82 @@ check "docs and agent only: no stack" false "$(stack "$out")"
 
 # the script's own guard: a copy that deals wrongly must refuse to answer
 split deployment-service a/AIT a/BIT a/CIT a/DIT
-sed 's|i % 3|i % 4|' "$S" > "$T/broken.sh"; git commit -qm change; err=$(bash "$T/broken.sh" "$BASE" HEAD 2>&1 >/dev/null)
+sed 's|i % n|i % (n + 1)|g' "$S" > "$T/broken.sh"; git commit -qm change; err=$(bash "$T/broken.sh" "$BASE" HEAD 2>&1 >/dev/null)
 check "a class left out of the jobs: the script fails" "1|yes" "$?|$(grep -q 'exactly once' <<< "$err" && echo yes)"
 
 fixture; rm api/billing/pom.xml; move gateway-service; pick > /dev/null 2>&1
 check "a module that is not checked out: refused" 1 $?
+
+# ---- ci: every module of the root pom and every integration test class of it is in exactly one job of ci.yaml
+
+# falls_out <script>: for the superproject in $PWD, prints every module of the root pom and every integration test class that is not in
+# exactly one of the jobs that the matrix of ci.yaml lists, and fails then. A library that -am builds again does not count.
+falls_out() {
+  local a c f m pl job jobs
+  : > "$T/ran"; : > "$T/there"
+  IFS=, read -r -a jobs <<< "$(sed -nE 's/^[[:space:]]*job: \[(.*)\]\r?$/\1/p' .github/workflows/ci.yaml)"
+  for job in "${jobs[@]}"; do
+    a=$(bash "$1" ci "${job# }" 2>&1) || { echo "$a"; return 1; }
+    pl=${a#*-pl }; pl=${pl%% *}
+    for m in ${pl//,/ }; do
+      [[ $a == *-Dtest=NoUnitTest* ]] || echo "$m unit"
+      [[ $a != verify\ * || $a == *-Dit.test=* ]] || echo "$m all"      # only verify runs integration tests
+    done >> "$T/ran"
+    if [[ $a == *-Dit.test=* ]]; then c=${a#*-Dit.test=}; c=${c%% *}; for c in ${c//,/ }; do echo "$pl $c"; done >> "$T/ran"; fi
+  done
+  for m in $(sed -nE 's#.*<module>([^<]+)</module>.*#\1#p' pom.xml); do
+    [ -f "$m/pom.xml" ] || { echo "$m is not checked out"; return 1; }
+    echo "$m unit" >> "$T/there"
+    [ -d "$m/src/test/java" ] || continue
+    while IFS= read -r f; do
+      c=${f##*/}
+      [[ $(< "$f") =~ abstract[[:space:]]+class[[:space:]]+${c%.java}([^A-Za-z0-9_]|$) ]] && continue
+      c=${f#"$m/src/test/java/"}; c=${c%.java}
+      echo "$m ${c//\//.}" >> "$T/there"
+    done < <(find "$m/src/test/java" \( -name '*IT.java' -o -name 'IT*.java' -o -name '*ITCase.java' \))
+  done
+  awk 'FILENAME == ARGV[1] { ran[$0]++; next }
+       { n = ran[$0] + 0; if ($2 != "unit") n += ran[$1 " all"]
+         if (n != 1) { print $1 ": " ($2 == "unit" ? "its unit tests are" : $2 " is") " in " n " jobs"; bad = 1 } }
+       END { exit bad }' "$T/ran" "$T/there"
+}
+seen() { falls_out "$2" | grep -q -x -F "$1" && echo yes; }
+
+ci_fixture() { # a new superproject as ci.yaml sees it: a root pom, the list of its jobs and integration test classes
+  fixture
+  local m f
+  for m in account-service deployment-service inference-service; do mod "$m"; done
+  { echo "<project><modules>"; sed -n 's|.*path = \(.*\)|<module>\1</module>|p' .gitmodules; echo "</modules></project>"; } > pom.xml
+  mkdir -p .github/workflows
+  echo "        job: [inference-service unit, inference-service it 1, inference-service it 2, deployment-service, gateway-service, rest 1, rest 2]" > .github/workflows/ci.yaml
+  for f in inference-service/a/AIT inference-service/a/BIT inference-service/a/CIT deployment-service/a/DIT account-service/a/EIT; do
+    m=${f%%/*}; f=api/$m/src/test/java/${f#*/}; mkdir -p "$(dirname "$f")"; echo "class $(basename "$f") {}" > "$f.java"
+  done
+}
+
+ci_fixture; out=$(bash "$S" ci)
+check "ci: its jobs" "inference-service unit;inference-service it 1;inference-service it 2;deployment-service;gateway-service;rest 1;rest 2" "$(names "$out")"
+check "ci: the Maven arguments of one job" \
+  "verify -pl api/inference-service -am -Dtest=NoUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=a.AIT,a.CIT -Dfailsafe.failIfNoSpecifiedTests=false" \
+  "$(bash "$S" ci "inference-service it 1")"
+check "ci: the other modules dealt out to two jobs, the services first" \
+  "verify -pl api/account-service,api/billing-service,api/auth -am|verify -pl api/auth-service,api/account,api/billing -am" \
+  "$(bash "$S" ci "rest 1")|$(bash "$S" ci "rest 2")"
+bash "$S" ci nothing > /dev/null 2>&1; check "ci: a job it does not have: refused" 1 $?
+check "ci: nothing falls out" "" "$(falls_out "$S")"
+sed 's#^    classes+=#    [[ $c == */BIT ]] || classes+=#' "$S" > "$T/noclass.sh"
+check "a class left out of the lists is seen" yes "$(seen "api/inference-service: a.BIT is in 0 jobs" "$T/noclass.sh")"
+sed 's#case $m in inference-service#case $m in billing|inference-service#' "$S" > "$T/nomodule.sh"
+check "a module left out of the jobs is seen" yes "$(seen "api/billing: its unit tests are in 0 jobs" "$T/nomodule.sh")"
+sed -i 's/rest 1, rest 2/rest 1, rest 2, inference-service it 1/' .github/workflows/ci.yaml
+check "a class in two jobs is seen" yes "$(seen "api/inference-service: a.AIT is in 2 jobs" "$S")"
+ci_fixture; sed -i 's/, rest 2\]/]/' .github/workflows/ci.yaml
+check "a job gone from ci.yaml's list is seen" yes "$(seen "api/auth-service: its unit tests are in 0 jobs" "$S")"
+ci_fixture; mkdir -p tools/x; echo '<project/>' > tools/x/pom.xml; sed -i 's|</modules>|<module>tools/x</module>\n</modules>|' pom.xml
+check "a module of the root pom outside api/ is seen" yes "$(seen "tools/x: its unit tests are in 0 jobs" "$S")"
+
+cd "$(dirname "$S")/.." || exit 1
+check "this tree: every module and integration test class in exactly one job of ci.yaml" "" "$(falls_out "$S")"
 
 [ $bad = 0 ] && echo "pick-modules: all cases passed"
 exit $bad

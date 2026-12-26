@@ -20,7 +20,8 @@ compose stack is running. "CI" is the step of the [`ci` workflow](ci.md#the-ci-w
 | `check-docs.sh [root]` | bash, the modules for the full run | Fails, naming the page or the file, when a link into this repository, an alert name, a count, a known value (key prefixes, batch retention, body caps, rate limits, tiers, `Retry-After`) or the nav of the docs no longer matches the code. Reads files only. `API_DIR` points it at another checkout of the modules. Without the modules it prints `modules not checked out: the checks that read module code are skipped` and runs the rest. | step 4, and the `docs` workflow without the modules |
 | `check-docs-guards.sh` | bash, the modules | Breaks one thing at a time in a scratch copy of the repository and shows that each check of `check-docs.sh` fails on it and that the untouched copy passes. | step 4 |
 | `pick-modules.sh <base> <head>` | bash, git, the modules | Prints, as JSON, the test jobs that the change between two commits needs, and whether the stack and the machine agent's tests are among them. | no; the job `pick` of the [`check` workflow](ci.md#the-check-workflow) |
-| `pick-modules-test.sh` | bash, git | Runs `pick-modules.sh` on a throwaway superproject and fails when a rule picks the wrong jobs. | step 3 |
+| `pick-modules.sh ci [<job>]` | bash, git, the modules | Prints, as JSON, the test jobs of `ci`, which hold every module; with the name of a job, only its Maven arguments. | step 7 |
+| `pick-modules-test.sh` | bash, git, the modules | Runs `pick-modules.sh` on a throwaway superproject and fails when a rule picks the wrong jobs; then fails when a module of the root `pom.xml` or an integration test class of this checkout is in no job of `ci`, or in two. | step 3 |
 | `check-prometheus.sh` | Docker | `promtool` in the pinned Prometheus image: the config, the rules and `rules.test.yml`. Also checks that the jobs `inference`, `gateway`, `engine` and `vllm` are discovered by DNS. | step 5 |
 | `check-dashboards.sh` | Docker, `jq`, the modules | Checks the three dashboards: JSON, unique `uid` and panel ids, the Prometheus datasource, every expression parsed by `promtool`, every `carmona_` metric found in the Java source. | step 5 |
 | `check-sim-disconnect.sh [image]` | Docker | Starts the simulator image twice on a private network, checks that a hang-up stops the generation, that usage comes on every chunk and that the timing report needs its flag, then removes everything. With upstream's own image as the argument every hang-up assertion fails: that is the patch's negative control. | step 12 |
@@ -31,7 +32,7 @@ compose stack is running. "CI" is the step of the [`ci` workflow](ci.md#the-ci-w
 | `machine-hours-check.sh` | the stack | Compares each metered machine-hour line with the ledger. Reads again 5 seconds later only if the first read finds a difference; names the line id and no organization, amount or key. Does not find a ledger row that has no machine-hour line. | no |
 | `bench.sh` | the GPU stack | Three tiers at once for 60 seconds. Passes when enterprise goodput is at least 95% (first token within 2 s, 100 ms per output token), trial requests are refused at least once and every trial 429 arrives in under 100 ms, and no request hits the first-token timeout. | no |
 | `batch-bench.sh` | the GPU stack | A 10,000-line batch (`LINES` changes it) while interactive load runs, with batch-service killed halfway. Passes when every line is answered, one usage event exists per line, enterprise goodput holds and no first-token timeout occurs. | no |
-| `sim/build.sh` | Docker, network, `tar`, `patch`, `sha256sum` | Builds the simulated engine image from a checkout of upstream at tag `v0.11.4`. | step 11 |
+| `sim/build.sh` | Docker, network, `tar`, `patch`, `sha256sum` | Builds the simulated engine image from a checkout of upstream at tag `v0.11.4`. With `SIM_KEEP`, loads the image kept in that file and builds only when it cannot. | step 11 |
 
 `smoke.sh` takes its settings from the environment, so `GATEWAY=http://localhost:8080` and `MODEL=carmona/qwen3-4b` are
 its defaults. The other settings are:
@@ -44,7 +45,8 @@ its defaults. The other settings are:
 | `COMPOSE_PROJECT_NAME` | `carmona` | Runs it against another compose project. The stack must run under that name. |
 
 `sim/build.sh` reads `SIM_SRC` (the source checkout; the default is a folder outside the repository), `SIM_IMAGE` (the tag, which
-must not be `latest`) and `SIM_TEST=1` (also runs the simulator's Go tests during the build). Supporting files: `sim/Dockerfile`,
+must not be `latest`), `SIM_TEST=1` (also runs the simulator's Go tests during the build) and `SIM_KEEP` (a `docker save` file: loaded
+when it can be, so that nothing is built; else written after the build, from a clone that the script makes when `SIM_SRC` is unset). Supporting files: `sim/Dockerfile`,
 `sim/disconnect.patch` (a client that hangs up stops the generation, usage on every chunk) and `sim/report.patch` (the engine's own
 timing report, enabled by `--enable-per-request-metrics`), and `tools/Dockerfile` (the script host).
 
