@@ -47,7 +47,7 @@ runs:
     # loaded. A branch reads what main saved and cannot write into main's cache (GitHub's rule).
     - name: Restore the simulated engine
       id: sim
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/sim-image.tar
         key: sim-image-${{ hashFiles('docker/sim/**') }}
@@ -67,7 +67,7 @@ runs:
     # after the check: only an image that passed it is kept
     - name: Keep the simulated engine
       if: steps.sim.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/sim-image.tar
         key: ${{ steps.sim.outputs.cache-primary-key }}

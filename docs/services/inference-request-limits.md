@@ -7,8 +7,9 @@ in front of these ([Gateway](gateway.md#what-v1requestfilter-refuses)).
 
 ## The size limit
 
-The request-size limit follows the configured models; it is not a constant. The most the service accepts of any
-request is the biggest `context-window` of its models times 16 bytes (`BodyLimit`, from `maxBodyBytes`; with the registry on, the larger of that and `carmona.inference.registry.max-context-window` times 16 bytes, read at start), and the
+The request-size limit follows the settings of the models; it is not a constant. The most the service accepts of any
+request is the biggest `context-window` of its models times 16 bytes (`BodyLimit`, from `maxBodyBytes`; with the registry on, the larger of that and `carmona.inference.registry.max-context-window` times 16 bytes, read at start; with
+[no public model](inference-configuration.md#no-public-model), that second figure alone), and the
 codecs that read bodies, a non-streamed answer of an engine among them, are given that figure too, never less than
 Spring's own 256 KiB, which is what the engines' `/metrics` page and usage-service are read with. A model with a
 window of 1,048,576 tokens takes bodies of up to 1,048,576 × 16 = 16,777,216 bytes (16 MiB), and a smaller model
