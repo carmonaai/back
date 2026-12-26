@@ -133,8 +133,9 @@ The console session is a rotating refresh cookie: `__Host-carmona-rt`, `HttpOnly
 refresh rotates it, and a spent cookie presented again more than 10 seconds later ends **every** copy of that
 session — that is the reuse detection, and the reason a stolen cookie has a short life. Inside those 10 seconds
 the cookie the last refresh spent gets an access token and no cookie, and the session stays; the service cannot
-tell a second tab or a reload from a copy. Idle limit 7 days, absolute 30 days, and logout
-expires the cookie. Expired sessions are deleted by a nightly job. Public sign-up is closed by
+tell a second tab or a reload from a copy. Idle limit 7 days, absolute 30 days, and logout ends the session the
+cookie names, whichever of its secrets it shows, and expires the cookie. A sign-in that had begun when a password reset
+closed the account's sessions [opens none](../services/auth.md#why-it-is-like-this). Expired sessions are deleted by a nightly job. Public sign-up is closed by
 default: `POST /auth/register` answers `403 registration_closed` unless `carmona.gateway.registration-open` is
 true (compose sets it, because the smoke test registers through the gateway).
 

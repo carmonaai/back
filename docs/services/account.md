@@ -184,15 +184,17 @@ So the token is consumed whatever happens next — a wrong purpose, an expired t
 leave the table unchanged and return nothing. Asking for a reset answers 202 whether the address exists or
 not, and only a known one gets mail.
 
-**A reset is throttled per account.** An account may hold at most 3 unspent reset links issued within the last
-hour (`MAX_RESETS` and `RESET_WINDOW` in `AccountService`). A fourth request still answers 202 and mails
-nothing, and a link that is spent frees its place. Requests for one account are serialized by a row lock on
-the account, so a burst cannot get past the limit; a request that cannot get the lock quickly also answers 202
-and mails nothing. The link is issued in its own short transaction and mailed after the answer, on a virtual
-thread, so a slow SMTP server holds neither the row nor the caller, and its speed or failure shows to nobody: a
-failed send takes the link back, the log names the class of the failure alone, and the answer was 202 already.
-The lookup and, for a known account, the lock, the count and the insert still come before the answer and are not
-padded. The per-IP bucket at the gateway comes on top of this.
+**A reset is throttled per account.** An account may hold at most 3 unspent reset links issued within the last hour
+(`MAX_RESETS` and `RESET_WINDOW` in `AccountService`). A fourth request still answers 202 and mails nothing. A
+completed reset ends every reset link of the account, so all three places are free again. Requests for one account are
+serialized by a row lock on the account, so a burst cannot get past the limit; a request that cannot get the lock
+quickly also answers 202 and mails nothing. The link is issued in its own short transaction and mailed after the
+answer, on a virtual thread, so a slow SMTP server holds neither the row nor the caller, and its speed or failure
+shows to nobody: a failed send takes the link back, the log names the class of the failure alone, and the answer was
+202 already. The row lock can make a request wait while an e-mail change moves the login, so the address is read once
+more before the mail goes: if the account no longer has it, the link is taken back, nothing is mailed, and the answer
+is the same 202. The lookup and, for a known account, the lock, the count and the insert still come before the answer
+and are not padded. The per-IP bucket at the gateway comes on top of this.
 
 **A verification link can be asked for again.** `POST /accounts/verify-email/resend` answers 202 for every
 address, and mails a new link (24 h) only when the address has an account whose email is not verified yet. It
@@ -206,21 +208,26 @@ stay valid. The gateway closes only
 
 **Changing the e-mail uses the third link.** `POST /accounts/{id}/email-change` (signed in, own id, body
 `{email, password}`) takes a place of the same throttle first (3 per hour, `change_email` counted apart), whatever the
-address is, and the new address is stored with the link in `new_email`. No place left, or the account row held by another
-request: 429 `rate_limit_exceeded`, said to the signed-in caller only. Then the password is checked against the stored
-hash: a wrong or missing one is 403 `wrong_password` and its place stays used, so guesses are capped at 3 an hour per
-account. A right password answers 202 with an empty body in every case that follows, and only an address no account holds
-(verified or not) is mailed: after the answer, on a virtual thread, a notice to the old address (the new one masked,
-`a***@example.com`) and then the link to the new one (`{console}/confirm-email?token=`); a failed send takes the link back and
-logs the class only. The address, the token and the password are never logged. `POST /accounts/confirm-email` spends the link
-and runs `UPDATE account SET email = :new WHERE id = :id` in one transaction, deletes the account's other `change_email`
-links, and ends no session (owner decision 5): the old address stops working for login at that moment, not before. An
-address taken in the meantime meets the unique key and answers 400 `invalid_link`. A password reset also deletes the pending
-`change_email` links, so a thief's change dies with the reset.
+address is, and the new address is stored with the link in `new_email`. No place left, or the account row held by
+another request: 429 `rate_limit_exceeded`, said to the signed-in caller only. Then the password is checked against
+the stored hash, read after that place was taken (a reset that held the account meanwhile has replaced it): a wrong or
+missing one is 403 `wrong_password` and its place stays used, so guesses are capped at 3 an hour per account. A right
+password answers 202 with an empty body in every case that follows, and only an address no account holds (verified or
+not) is mailed: after the answer, on a virtual thread, a notice to the old address (the new one masked,
+`a***@example.com`) and then the link to the new one (`{console}/confirm-email?token=`); a failed send takes the link
+back and logs the class only. The address, the token and the password are never logged. `POST /accounts/confirm-email`
+spends the link and runs `UPDATE account SET email = :new WHERE id = :id` in one transaction, deletes the account's
+other `change_email` links and its reset links (those went to the old address), and ends no session (owner decision
+5): the old address stops working for login at that moment, not before. An address taken in the meantime meets the
+unique key and answers 400 `invalid_link`. A password reset also deletes the pending `change_email` links, so a
+thief's change dies with the reset.
 
-A successful reset does two extra things inside the same transaction: it marks the email as verified, since
-receiving the link proves the mailbox, and it calls `closeSessions` on auth-service, so every console session
-and every personal token ends. If that call fails, the transaction rolls back and the link still works.
+A successful reset does two extra things inside the same transaction: it marks the email as verified, since receiving
+the link proves the mailbox, and it calls `closeSessions` on auth-service, so every console session and every personal
+token ends. If that call fails, the transaction rolls back and the link still works. The account's other reset links
+are deleted in the same transaction. Once it has committed, and before the 204, account-service calls `closeSessions`
+a second time, for a [sign-in that was on its way](auth.md#why-it-is-like-this); if that call fails the reset stays
+done and one warning names the class of the failure.
 
 Mail goes out over SMTP: `MAIL_HOST`, `MAIL_PORT` defaulting to 1025 (Mailpit in compose), a 2 s connect and
 3 s read/write timeout, from `carmona.mail.from`. The bodies are plain text and the links point at
@@ -342,7 +349,7 @@ requires STARTTLS. Without it a stack could send reset links that point at `loca
 ### Calls out, metrics and health
 
 - **organization-service**: `findMine` for the export, `removeMember` for the erasure.
-- **auth-service**: `closeSessions`, for the erasure and after a password reset; `findPersonalTokens`, for the
+- **auth-service**: `closeSessions`, once for the erasure and twice for a password reset; `findPersonalTokens`, for the
   export.
 - Both clients have a 1 s connect and 3 s read timeout, a circuit breaker, and a bulkhead of 25 calls.
   A 4xx from them is an answer and does not open the breaker.

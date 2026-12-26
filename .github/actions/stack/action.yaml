@@ -35,7 +35,7 @@ runs:
         echo "STORAGE_SECRET_KEY=$(openssl rand -hex 24)"
         } > .env
 
-    # Billing, organization, account, auth, model and deployment refuse to start without the internal secret file.
+    # Billing, organization, account, auth, model, deployment, usage, inference and batch refuse to start without the internal secret file.
     - name: Create the internal secret
       working-directory: docker
       shell: bash

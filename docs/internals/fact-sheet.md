@@ -87,7 +87,8 @@ routed.
   (HttpOnly, Secure, SameSite=Strict). Only the secret's SHA-256 is stored. Every refresh rotates it; a
   reused cookie means it was copied, and **every** copy is ended, except the secret the last refresh spent for
   **10 seconds** after it (the loser of a two-tab race: a token and no cookie, `previous_hash`). Idle limit
-  **7 days**, absolute **30 days**.
+  **7 days**, absolute **30 days**. Logout ends the session whichever secret the cookie shows. `closeSessions` leaves
+  `session:closed:{account}` in Valkey for **2 minutes** (Valkey's `TIME`); a sign-in that began before it opens none.
 - `ApiKeyService`: new keys start with `carmona.keys.prefix` (`cmn_test_` by default, `cmn_live_` in the `prod`
   profile: `auth-service` `application.yaml` 57, `application-prod.yaml`); SHA-256 at rest; at most **50** live keys per organization;
   an optional `expires_at` (null = never); `create` / `revoke` / `rotate`, where rotate issues the new key and
@@ -105,7 +106,7 @@ routed.
 - Passwords: **Argon2id**. The hash never leaves this service and no `Out` record carries it.
 - Verification, reset and e-mail change links: 24 h, 1 h and 24 h, single use, only the SHA-256 of the token stored. At most 3 unspent
   reset links exist per account in an hour, and the same number of verification links (the resend); the next request
-  mails nothing (`AccountService.java` 36-44). The e-mail change has its own 3 an hour, and there the next request answers 429
+  mails nothing (`AccountService.java` 36-44). A reset or a change of address ends the other reset links. The e-mail change has its own 3 an hour, and there the next request answers 429
   `rate_limit_exceeded`; a wrong password uses a place too.
 - Erasure removes memberships, then sessions, then the account, and answers **409** while the account is the
   sole owner of an organization that is not closed (the body names each one).

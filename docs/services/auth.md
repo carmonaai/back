@@ -62,7 +62,8 @@ the session ends for whoever holds it.</figcaption>
 1. **The browser posts credentials to `POST /auth/login`.** The password check is not this service's: it is
    account-service's `POST /accounts/login`, and auth-service turns the resulting account id into a session.
 2. **A session row is written.** The cookie's value is `{session id}.{secret}`; the row holds the id, the
-   account, and `token_hash` — the SHA-256 of the secret, never the secret.
+   account, and `token_hash` — the SHA-256 of the secret, never the secret. A sign-in that had begun when the
+   account's sessions were [closed](#why-it-is-like-this) deletes its row again and answers as for a wrong password.
 3. **An RS256 access token comes back in the body**, valid for 15 minutes, next to a `Set-Cookie` carrying
    the refresh cookie. The response is `Cache-Control: no-store`.
 4. **The browser refreshes.** `POST /auth/refresh` presents the cookie; the service issues a new secret,
@@ -83,14 +84,14 @@ the session ends for whoever holds it.</figcaption>
 account-service is not asked. Only that address is stopped: a count by account alone would let anyone shut the
 owner out by failing on purpose. The accepted limit: many addresses together may try more.
 
-The count is one Valkey hash per e-mail, `login:pw:{SHA-256 of the e-mail}`, with one field per address (its
-SHA-256). The address is the one the gateway read, an IPv6 caller as its /64, in the `client-address` header,
-which the gateway [sets on this route and strips from every client](gateway.md#why-it-is-like-this). A try is
-counted before the check, so tries sent together cannot pass the limit. A right password clears the field (so does
-the 403 of an unverified e-mail, which only a right password gets), a check that failed with a 5xx or did not
-answer gives its try back, and a password reset clears every address of the e-mail. That clear is best effort and runs
-after the reset's call to auth-service is answered, because account-service holds the reset's transaction open while it
-waits: if the e-mail cannot be read back from account-service or Valkey fails, the reset still succeeds and the counts
+The count is one Valkey hash per e-mail, `login:pw:{SHA-256 of the e-mail}`, with one field per address (its SHA-256).
+The address is the one the gateway read, an IPv6 caller as its /64, in the `client-address` header, which the gateway
+[sets on this route and strips from every client](gateway.md#why-it-is-like-this). A try is counted before the check,
+so tries sent together cannot pass the limit. A right password clears the field (so does the 403 of an unverified
+e-mail, which only a right password gets), a check that failed with a 5xx or did not answer gives its try back, and a
+password reset clears every address of the e-mail. That clear is best effort and runs after each of the reset's two
+calls to auth-service is answered, because account-service holds the reset's transaction open while it waits for the
+first: if the e-mail cannot be read back from account-service or Valkey fails, the reset still succeeds and the counts
 run out on their own within 15 minutes. With Valkey down, sign-in goes on without the count, as the gateway's brake
 fails open. `carmona.auth.login.refused` counts the refusals and `carmona.auth.login.uncounted` the Valkey failures of
 the count.
@@ -131,13 +132,14 @@ in the same statement, and a cookie that matches it is honoured for `GRACE` (10 
 `IDLE`) after `last_used_at`: the loser gets an access token and no cookie, never a second live secret. A nightly
 job at 03:23 deletes sessions past either limit.
 
-Logout is deliberately narrow: `close()` deletes the session only if the presented cookie is the *current*
-one, so a stale copy cannot end someone else's session. `POST /auth/logout-all` is the wide version for a signed-in
+Logout ends one session: `close()` deletes the session the cookie names, whether its secret is the current one or
+one a refresh has since replaced. `POST /auth/logout-all` is the wide version for a signed-in
 caller: it deletes every session row of the account in the access token, this one included, and every
 [personal token](#personal-tokens) of that account, and needs no cookie. An
 access token already issued keeps working until it expires, at most 15 minutes; only the refresh stops.
 `DELETE /auth/sessions/accounts/{idAccount}` is the same delete, internal only, and it is called when the account is
-erased and when a password is reset. It also clears the e-mail's
+erased (once) and when a password is reset (twice). It also leaves the [mark](#why-it-is-like-this) that stops a
+sign-in already on its way, and clears the e-mail's
 [counts of wrong sign-in passwords](#wrong-passwords-at-sign-in).
 
 ## API keys
@@ -271,6 +273,20 @@ first: the honest tab's early arrival no longer ends the session at once. It get
 cookie, the thief keeps the cookie it rotated to, which still renews, and the session ends at the honest tab's next
 refresh after the window, which is due when its 15-minute token runs out.
 
+**A sign-out ends the session whichever of its secrets the cookie shows.** The person signing out may hold the
+older of two copies. It gives nobody anything new: a refresh with a wrong secret already ends the session.
+
+**A sign-in that had begun when the sessions were closed opens none.** account-service checks the password and
+auth-service opens the session afterwards, so a password reset can run between the two. `DELETE
+/auth/sessions/accounts/{idAccount}` first writes `session:closed:{account}` in Valkey, holding the time, for 2
+minutes, and then deletes. A sign-in notes the time before it asks account-service, and after it has stored its
+session it reads the mark: written at or after that time, the sign-in deletes its session and answers 401
+`invalid_credentials`, as for a wrong password. Both times are Valkey's `TIME`, so the clocks of the replicas play
+no part. A reset makes the call inside its transaction and again once it has committed; the second one catches a
+sign-in that began after the first, while the old password was still the right one. A sign-in begun after the
+reset's answer is not touched. With Valkey down no mark is written or read and sign-in goes on; the sessions are
+deleted all the same.
+
 **SHA-256 for keys and session secrets, Argon2id only for passwords.** An API key and a session secret carry
 256 random bits, so there is nothing to brute-force and a slow hash would only add latency to a request-path
 lookup. A password is low-entropy and gets a memory-hard hash — in [Account](account.md).
@@ -315,7 +331,7 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 | `GET /auth/jwks` | open internal | the public key set the gateway verifies tokens with |
 | `GET /api-keys/{hash}` | open internal | the key's organization, status, tier and expiry; stamps `last_used_at` at most once a minute |
 | `POST /personal-tokens/exchange` | open internal | a live personal token's account, scope and 2 minute JWT, by its SHA-256; stamps `last_used_at` at most once a minute |
-| `DELETE /auth/sessions/accounts/{idAccount}` | internal token | every session and personal token of the account ends; its e-mail's sign-in counts are then cleared, [best effort](#wrong-passwords-at-sign-in) |
+| `DELETE /auth/sessions/accounts/{idAccount}` | internal token | every session and personal token of the account ends, and a [sign-in already on its way](#why-it-is-like-this) opens none; its e-mail's sign-in counts are then cleared, [best effort](#wrong-passwords-at-sign-in) |
 | `DELETE /api-keys/cache/organizations/{organization}` | internal token | 204 |
 | `POST`, `GET`, `DELETE /organizations/{organization}/api-keys...` | public, console session | the table under API keys |
 | `POST`, `GET /auth/personal-tokens`, `DELETE /auth/personal-tokens/{id}` | public, console session | the table under Personal tokens |
@@ -358,6 +374,7 @@ Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.22.001`.
 | personal-token sweep | daily at 03:31, deletes rows that expired more than 30 days ago | `PersonalTokenService` |
 | personal tokens | at most 10 unexpired per account; 5 password attempts, then 429 until an hour after the fifth | `PersonalTokenService` |
 | wrong passwords at sign-in | 10 per e-mail and client address, then 429 until 15 minutes after the first | `LoginBrake` |
+| mark of closed sessions | `session:closed:{account}` in Valkey, 2 minutes | `SessionService` |
 | `carmona.jwt.private-key` | base64 PKCS#8 DER, from `JWT_PRIVATE_KEY` | `application.yaml` |
 | `carmona.keys.prefix` | `cmn_test_`, and `cmn_live_` under the `prod` profile | `application.yaml`, `application-prod.yaml` |
 | API-key cache at the gateway | 60 seconds, misses included | `ApiKeyAuthenticationManager` |
@@ -367,8 +384,8 @@ auth-service calls account-service (the credential check, `findById`, `create`) 
 from them passes through (a 401 to the password check of a new personal token becomes 403 `wrong_password`), and
 anything else answers a bare 503. The one exception is the e-mail read that
 [clears the sign-in count](#wrong-passwords-at-sign-in): it runs after the 204, and its failure is only logged.
-auth-service deletes cache entries in Valkey and counts password attempts there (sign-in and new personal tokens),
-with a 1 s timeout. Its own meters are `carmona.auth.login.refused` and `carmona.auth.login.uncounted`; they and the
+auth-service deletes cache entries in Valkey, counts password attempts there (sign-in and new personal tokens) and
+keeps the mark of closed sessions, with a 1 s timeout. Its own meters are `carmona.auth.login.refused` and `carmona.auth.login.uncounted`; they and the
 standard JVM and HTTP series are on the management port 8081.
 
 ## Where to look

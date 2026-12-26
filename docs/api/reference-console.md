@@ -74,7 +74,7 @@ curl -s -X POST "$G/auth/login" -H "Content-Type: application/json" \
 
 200 with `{"token": "..."}` and `Set-Cookie: __Host-carmona-rt=...` (`HttpOnly`, `Secure`, `SameSite=Strict`,
 `Path=/`), and `Cache-Control: no-store`. Send the token as `Authorization: Bearer <token>`; it is good for 15
-minutes. 401 with `code` `invalid_credentials` and detail "wrong email or password" for a wrong password or an unknown email (the same body, byte for byte). 403 with `code` `email_not_verified` when the
+minutes. 401 with `code` `invalid_credentials` and detail "wrong email or password" for a wrong password or an unknown email (the same body, byte for byte). The same code and detail answer a sign-in that had begun when the account's password was reset; signing in again with the new password works. 403 with `code` `email_not_verified` when the
 password is right and the email is not verified yet; `POST /accounts/verify-email/resend` sends a new link.
 429 `rate_limit_exceeded` with `Retry-After` (seconds) after 10 wrong passwords for one e-mail from one client
 address within 15 minutes, counted from the first: from that address the right password is refused too, other
@@ -99,7 +99,8 @@ without a refresh, or 30 days after login.
 
 ### POST /auth/logout
 
-Public; the credential is the cookie. Ends its session and expires the cookie.
+Public; the credential is the cookie. Ends the session the cookie names, also when a refresh has since replaced the
+secret it holds, and expires the cookie.
 
 ```bash
 curl -s -X POST "$G/auth/logout" -H "Cookie: __Host-carmona-rt=$RT"
@@ -190,7 +191,7 @@ Public. Moves the login of an account to the new address, with the token of the 
 curl -s -X POST "$G/accounts/confirm-email" -H "Content-Type: application/json" -d '{"token":"..."}'
 ```
 
-204, and from then on the login is the new address and the old one no longer signs in. No session ends: the console sessions stay open, and `GET /auth/whoami` shows the new address at once. 400 `invalid_link` for a bad, used or expired link, and also when the address was taken by another account meanwhile or the account is gone.
+204, and from then on the login is the new address and the old one no longer signs in. No session ends: the console sessions stay open, and `GET /auth/whoami` shows the new address at once. Reset links mailed before stop working. 400 `invalid_link` for a bad, used or expired link, and also when the address was taken by another account meanwhile or the account is gone.
 
 ### POST /accounts/password-reset
 
@@ -206,8 +207,8 @@ taken back and the call can be repeated.
 
 ### POST /accounts/password-reset/confirm
 
-Public. Sets a new password with the token of the email. It also verifies the email, and ends every session and
-personal token of the account.
+Public. Sets a new password with the token of the email. It also verifies the email, and ends every session,
+personal token and other reset link of the account.
 
 ```bash
 curl -s -X POST "$G/accounts/password-reset/confirm" -H "Content-Type: application/json" \

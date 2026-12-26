@@ -99,6 +99,8 @@ services:
   mailpit:
     image: axllent/mailpit:v1.31.4@sha256:b68349e3a014b90c5610bfb26b2ae36f3892d7b8cf25ee140c6c71c98d2fcf48
     user: "65532:65532"                 # the image runs as root; nothing here needs it (ports above 1024, mail kept in memory)
+    environment:
+      MP_SMTP_DISABLE_RDNS: "true"      # no reverse DNS lookup of the sender at connect: a slow one holds the greeting past account's mail timeout
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 5s

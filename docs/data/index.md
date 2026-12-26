@@ -180,7 +180,7 @@ the migration convention and the two structural decisions inside `usage` and `ba
 
 ## What is not in PostgreSQL
 
-Valkey holds eight kinds of key, each with one writer (the full list, with every TTL, is in
+Valkey holds nine kinds of key, each with one writer (the full list, with every TTL, is in
 [the topology](../architecture/topology.md#where-the-state-that-is-not-a-table-lives)).
 
 - `apikey:{sha256}` is the resolved API key, cached 60 s — misses cached too, so garbage keys cannot hammer
@@ -194,6 +194,8 @@ Valkey holds eight kinds of key, each with one writer (the full list, with every
 - `lease:{model}:N` and `lease:{model}:org:{org}` are the in-flight caps: one lease per request that holds a
   slot, valid 30 s and renewed every third of that, so a replica that dies frees its slots in 30 s.
 - `v1:replica:{model}:state` is the operator's drain state of an engine replica; no expiry.
+- `session:closed:{account}` is the time the account's sessions were last closed by a password reset or an erasure,
+  kept for 2 minutes, so a sign-in that was already on its way opens none.
 - `login:pw:…` and `pat:pw:{account}` count password tries: at sign-in per e-mail and client address, both as
   SHA-256, for 15 minutes; and for a new personal token per account, for an hour.
 - `usage:events` is a stream, written as each request ends and drained by a relay; Valkey runs with
