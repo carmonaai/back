@@ -109,7 +109,9 @@ a retry would replay tokens the client has — the stream carries the error and 
    `503 engine_unavailable` and an engine 5xx to `502 engine_error`.
 3. **The engine goes silent.** The first event must arrive within `ttft-timeout` (30 s) and each next one
    within `idle-timeout` (30 s); these are the global values, and a model's entry may set its own of each, and of
-   `response-timeout`, with the global one as the fallback. A `TimeoutException` is not retried: an engine that is
+   `response-timeout`, with the global one as the fallback. The time between events is counted only while the next one
+   is asked for: while the caller takes nothing, the engine is not read, and after `idle-timeout` of that the
+   caller's connection is closed and the request ends `cancelled`, not as an error ([Ending](../requests/ending.md)). A `TimeoutException` is not retried: an engine that is
    not answering is busy, so it maps to `503 engine_timeout`.
 4. **The engine dies after the first token.** The response is committed, so no status code can be rewritten.
    `ChatHandler` ends the stream with an OpenAI-shaped error event followed by `data: [DONE]`, and the usage

@@ -134,7 +134,9 @@ whole non-streamed answer.</figcaption>
    an SSE frame with the same `data:` payload. Keep-alive comments are dropped. The tracker reads each
    chunk for timing and usage and does not keep its text.
 7. **Between tokens there is a second thirty-second deadline.** A stream that has gone silent is treated as
-   a failed one, so a hung engine ends the request instead of holding the connection open.
+   a failed one, so a hung engine ends the request instead of holding the connection open. The deadline runs only
+   while the next event is asked for. A caller that stops reading stops the asking, and is ended by its own deadline
+   of the same length, as `cancelled` ([The end, however it ends](ending.md)).
 8. **After the first byte, an error ends the stream instead of changing the status**: an OpenAI-shaped error
    event, then `[DONE]`. An engine that fails a generation after its 200 says so in an event of its own, an `error`
    object with no `choices`. After a part of the answer it ends the stream in the same way, whatever code it carries:
@@ -234,7 +236,8 @@ deadline — and 600 s sits under the gateway's 660 s so the error comes from th
 - [`EngineBody.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/EngineBody.java)
   — the lines and pieces an engine's answer may come in.
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java)
-  — the SSE response and what happens to an error before and after the first byte.
+  — the SSE response, what happens to an error before and after the first byte, and the end of a caller that takes
+  nothing.
 - [`Tracker.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Tracker.java)
   — one chunk at a time: first token, gaps, usage, and no text kept.
 - [`ChatRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java)

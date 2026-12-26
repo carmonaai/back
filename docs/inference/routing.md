@@ -130,7 +130,8 @@ Java batcher would be needed.
 **What a disconnect does.** When a client hangs up, the response stream is cancelled, which cancels the
 upstream request, which tells the engine to abort that sequence. The other rows in the same batch are
 untouched — they are separate queues and separate tasks — and the aborted request still produces a usage event
-with status `cancelled`, billed for what it generated.
+with status `cancelled`, billed for what it generated. A client that stops reading is disconnected by the service
+after the model's idle time and ends the same way ([The end, however it ends](../requests/ending.md)).
 
 ## What would change it
 

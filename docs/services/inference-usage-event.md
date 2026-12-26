@@ -33,7 +33,7 @@ never added to or taken from the moments; the stack's simulated engine is starte
 Four details are decisions rather than plumbing:
 
 - **The outcome is the event's status.** How a request ends — ok, an error of ours, or cancelled by a client
-  that hung up — sets `status`, and `Tracker` follows the request without keeping its text to be able to say
+  that hung up or stopped reading its stream — sets `status`, and `Tracker` follows the request without keeping its text to be able to say
   which happened.
 - **`mode` is `sync` unless the request came from batch-service, or asked for `flex`.** Both of those run in
   the lane with its own price rows, so both are recorded as `batch`.
