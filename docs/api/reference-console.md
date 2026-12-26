@@ -78,7 +78,8 @@ minutes. 401 with `code` `invalid_credentials` and detail "wrong email or passwo
 password is right and the email is not verified yet; `POST /accounts/verify-email/resend` sends a new link.
 429 `rate_limit_exceeded` with `Retry-After` (seconds) after 10 wrong passwords for one e-mail from one client
 address within 15 minutes, counted from the first: from that address the right password is refused too, other
-addresses are not, and a password reset clears the count
+addresses are not, and a password reset clears the count. That clear is best effort: if it fails, the reset still
+succeeds and the count runs out on its own within 15 minutes
 ([auth-service](../services/auth.md#wrong-passwords-at-sign-in)).
 
 ### POST /auth/refresh

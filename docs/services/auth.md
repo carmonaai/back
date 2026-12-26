@@ -88,9 +88,12 @@ SHA-256). The address is the one the gateway read, an IPv6 caller as its /64, in
 which the gateway [sets on this route and strips from every client](gateway.md#why-it-is-like-this). A try is
 counted before the check, so tries sent together cannot pass the limit. A right password clears the field (so does
 the 403 of an unverified e-mail, which only a right password gets), a check that failed with a 5xx or did not
-answer gives its try back, and a password reset clears every address of the e-mail. With Valkey down, sign-in goes
-on without the count, as the gateway's brake fails open. `carmona.auth.login.refused` counts the refusals and
-`carmona.auth.login.uncounted` the Valkey failures of the count.
+answer gives its try back, and a password reset clears every address of the e-mail. That clear is best effort and runs
+after the reset's call to auth-service is answered, because account-service holds the reset's transaction open while it
+waits: if the e-mail cannot be read back from account-service or Valkey fails, the reset still succeeds and the counts
+run out on their own within 15 minutes. With Valkey down, sign-in goes on without the count, as the gateway's brake
+fails open. `carmona.auth.login.refused` counts the refusals and `carmona.auth.login.uncounted` the Valkey failures of
+the count.
 
 ## The access token
 
@@ -312,7 +315,7 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 | `GET /auth/jwks` | open internal | the public key set the gateway verifies tokens with |
 | `GET /api-keys/{hash}` | open internal | the key's organization, status, tier and expiry; stamps `last_used_at` at most once a minute |
 | `POST /personal-tokens/exchange` | open internal | a live personal token's account, scope and 2 minute JWT, by its SHA-256; stamps `last_used_at` at most once a minute |
-| `DELETE /auth/sessions/accounts/{idAccount}` | internal token | every session and personal token of the account ends, and its e-mail's sign-in counts are cleared |
+| `DELETE /auth/sessions/accounts/{idAccount}` | internal token | every session and personal token of the account ends; its e-mail's sign-in counts are then cleared, [best effort](#wrong-passwords-at-sign-in) |
 | `DELETE /api-keys/cache/organizations/{organization}` | internal token | 204 |
 | `POST`, `GET`, `DELETE /organizations/{organization}/api-keys...` | public, console session | the table under API keys |
 | `POST`, `GET /auth/personal-tokens`, `DELETE /auth/personal-tokens/{id}` | public, console session | the table under Personal tokens |
@@ -362,9 +365,11 @@ Schema `auth`, migrations `V2026.10.03.001` to `V2026.12.22.001`.
 auth-service calls account-service (the credential check, `findById`, `create`) and organization-service
 (`member`, `tenant`), each with a 1 s connect and 3 s read timeout, a circuit breaker and a bulkhead of 25. A 4xx
 from them passes through (a 401 to the password check of a new personal token becomes 403 `wrong_password`), and
-anything else answers a bare 503. It deletes cache entries in Valkey and counts password attempts there (sign-in
-and new personal tokens), with a 1 s timeout. Its own meters are `carmona.auth.login.refused` and
-`carmona.auth.login.uncounted`; they and the standard JVM and HTTP series are on the management port 8081.
+anything else answers a bare 503. The one exception is the e-mail read that
+[clears the sign-in count](#wrong-passwords-at-sign-in): it runs after the 204, and its failure is only logged.
+auth-service deletes cache entries in Valkey and counts password attempts there (sign-in and new personal tokens),
+with a 1 s timeout. Its own meters are `carmona.auth.login.refused` and `carmona.auth.login.uncounted`; they and the
+standard JVM and HTTP series are on the management port 8081.
 
 ## Where to look
 
