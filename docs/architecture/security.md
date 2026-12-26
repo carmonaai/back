@@ -138,7 +138,7 @@ expires the cookie. Expired sessions are deleted by a nightly job. Public sign-u
 default: `POST /auth/register` answers `403 registration_closed` unless `carmona.gateway.registration-open` is
 true (compose sets it, because the smoke test registers through the gateway).
 
-Sign-in is braked twice: by the gateway's bucket for a caller with no token, per client address, and by
+Sign-in is braked twice: by the gateway's bucket per client address, whatever token the call carries, and by
 auth-service's count of [wrong passwords](../services/auth.md#wrong-passwords-at-sign-in) per e-mail and client
 address. That count keeps the e-mail and the address as SHA-256 only, for 15 minutes.
 

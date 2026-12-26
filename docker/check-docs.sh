@@ -149,6 +149,12 @@ check_values() {
     b=$(rl $R/application.yaml $t burst); p=$(rl $R/application.yaml $t per-second)
     need "carmona.gateway.rate-limit.$t" "$b" "$p" && row $cfg "^\\| \`carmona\\.gateway\\.rate-limit\\.$t\`" "burst $b, $p per second"
   done
+  # one organization's calls at once on the inference route bound a model of its own too: both rate-limit sentences of the API page say so
+  v=$(yget $R/application.yaml organization-share)
+  if need "the organization-share of the inference route" "$v"; then
+    said docs/api/index.md "$v" "calls at once" "the flood brake above, your organization's "
+    said docs/api/index.md "$v" "calls at once" "requests in flight, and your organization's "
+  fi
   # the requests per minute and the calls in flight of each tier
   for t in trial standard enterprise; do
     rpm=$(sed -nE "s/^ *$t: *\{.*requests-per-minute: *([0-9]+).*/\1/;T;p;q" $I/application.yaml | tr -d '\r')

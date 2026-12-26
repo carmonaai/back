@@ -246,7 +246,7 @@ cycle costs.
 An edge proxy in front of gateway replicas (Caddy is the design), a network split in three, and Kubernetes
 with a Deployment per service are design only and are not built ([what is not built](../reference/not-built.md)). A second replica of the gateway or of inference-service already works: the flood brake,
 the key cache, the credit flag and the in-flight slot leases are in Valkey. What stays in one JVM's memory is,
-in the gateway, the route bulkhead permits, the count of uploads arriving per organization and route, and the local buckets that take over when Valkey is down; and, in inference-service, the virtual in-flight token counters, the leases that JVM holds, its reading of each replica's health, drain state and token budget, the memory budget for request bodies, and the readings the reconciler compares; and, in mcp-service, the confirmations already used. [Known gaps](../reference/gaps.md) has them.
+in the gateway, the route bulkhead permits, the count of those each organization holds, the count of uploads arriving per organization and route, and the local buckets that take over when Valkey is down; and, in inference-service, the virtual in-flight token counters, the leases that JVM holds, its reading of each replica's health, drain state and token budget, the memory budget for request bodies, and the readings the reconciler compares; and, in mcp-service, the confirmations already used. [Known gaps](../reference/gaps.md) has them.
 
 ## Where to look
 

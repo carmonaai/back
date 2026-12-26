@@ -30,8 +30,8 @@ A token has one scope. Give it the lowest that does the job.
 | Scope (on the website) | What the client may do |
 |---|---|
 | `read` (Só ler) | See the account, its personal tokens, organizations, members, API keys (never a secret), credit, usage, deployments with their events, figures and requests, the model catalog, GPU offers and presets. It changes nothing |
-| `manage` (Administrar) | All of `read`, and: export the account's data and rename the account; create, rename, leave and close organizations; add and remove members and change their roles; create, rotate and revoke API keys; revoke personal tokens and sign out everywhere. The secret of a new or rotated key appears in the chat, once |
-| `spend` (Gastar crédito) | All of `manage`, and: launch and resume deployments on machines the organization already owns, stop, cancel and end deployments, change the model of one and cancel that change, and test one with a short chat |
+| `manage` (Administrar) | All of `read`, and: export the account's data and rename the account; create, rename, leave and close organizations; add and remove members and give a member the role `member`; create, rotate and revoke API keys; revoke personal tokens and sign out everywhere. The secret of a new or rotated key appears in the chat, once |
+| `spend` (Gastar crédito) | All of `manage`, and: make a member an owner or an admin; launch and resume deployments on machines the organization already owns, stop, cancel and end deployments, change the model of one and cancel that change, and test one with a short chat |
 
 ## 2. Add it to Claude Code
 

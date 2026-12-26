@@ -83,7 +83,7 @@ The tools of scope `manage`:
 | `org_create` | Creates an organization | no |
 | `org_rename` | Renames an organization | no |
 | `member_add` | Adds an existing account as a member | yes |
-| `member_set_role` | Changes a member's role | yes |
+| `member_set_role` | Changes a member's role. A role other than `member` needs scope `spend`, at the preview and at the call, because an owner or an admin may launch machines | yes |
 | `key_create` | Creates an API key; the secret is shown once, with a warning. A sentence makes one key: the existing keys are part of its digest | yes |
 | `sessions_end_all` | Signs out everywhere and deletes every personal token, the one in use included | yes |
 | `token_revoke` | Deletes one personal token | yes |
@@ -180,7 +180,7 @@ send again with the same arguments, and its `detail` says so.
 
 | `code` | `status` | When |
 |---|---|---|
-| `scope_too_small` | 403 | the token's scope is below the tool's; `detail` names both |
+| `scope_too_small` | 403 | the token's scope is below the tool's, or below `spend` for a `member_set_role` to a role other than `member`; `detail` names both scopes |
 | `invalid_arguments` | 400 | an argument is missing, unknown, of the wrong type or out of range |
 | `result_too_large` | 413 | the result is over 50,000 characters, or a read's inner answer over 8 MB; `detail` says to ask for less where the tool has an argument for that, else to use the website |
 | `confirm_stale` | 409 | `confirm` is not the current text: not the whole sentence, the facts or the 5-minute window moved, or it was already used (except for a launch and a resume); the result carries `preview`, and the call did nothing |

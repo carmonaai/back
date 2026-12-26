@@ -17,7 +17,8 @@ take new work (the [replica gates](../inference/replicas.md)); with none, the an
 which every inference-service replica counts. Failing the buckets is an immediate 429; failing a cap is a 429 too,
 unless the tier pays — those may wait 1.5 seconds for a slot first. An organization's own deployment, a model with an
 `org-` id that only its owner can call, that names no limits for the caller's tier has neither the buckets nor the
-organization cap: the machine is its only limit ([own deployments](#an-own-deployment-has-no-tier-limits)).
+organization cap. The machine still bounds it, and so does the gateway, ahead of admission
+([own deployments](#an-own-deployment-has-no-tier-limits)).
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -182,7 +183,7 @@ call differently from steps 1 to 6:
 - **No buckets.** The script of step 1 does not run and no `x-ratelimit-*` header is set (a number made up for the client
   would be a lie), nothing is written under `rl:`, and settlement charges no bucket either. A prompt larger than the tier's
   whole per-minute input is bounded by the model's context window alone.
-- **No organization cap.** The only organization that can call the model is its owner.
+- **No organization in-flight cap in admission** (`max-in-flight`). The only organization that can call the model is its owner.
 - **The whole fleet for live calls**, whichever tier the key has: `C+q`, what enterprise gets (`tierCap`), so
   `carmona_inference_capacity` reads that for every tier of the model.
 - **Batch and flex keep half of the slots**, `C/2`, as on every model. That is no limit of the tier: it keeps the
@@ -192,8 +193,10 @@ A registration that does name limits for a tier keeps them for that tier, bucket
 tiers have none. What protects the machine does not change: the replica gates and their 503, the wait for a slot and its
 bounds, the KV token budget, the context and output ceilings, the timeouts. No credit is asked for a call to an own model,
 whatever its limits: it is never charged per token. The gateway's flood brake per
-key (a burst of 6,000 and 100 a second, [API](../api/index.md)) stays too: it is a backstop for the machine, not a quota. Every other model
-keeps every limit of its tier.
+key (a burst of 6,000 and 100 a second, [API](../api/index.md)) stays too: it is a backstop for the machine, not a quota. So do the
+organization's 64 calls at once on the inference route, per gateway replica, whatever the key or the model: the gateway
+refuses the next with 429 `gateway_busy`, before admission ([the route table](../services/gateway.md#the-route-table)).
+Every other model keeps every limit of its tier.
 
 ## What admission answers
 
