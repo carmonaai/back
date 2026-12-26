@@ -665,7 +665,7 @@ tests:
     interval: 15s
     input_series:
       - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="200"}', values: '0+10x200'}
-      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="200"}', values: '0+10x8 80x60 90+10x100'}
+      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="202"}', values: '0+10x8 80x60 90+10x100'}
     alert_rule_test:
       - {eval_time: 11m30s, alertname: UsageIngestionStalled, exp_alerts: []}
       - eval_time: 11m45s
@@ -686,7 +686,7 @@ tests:
     interval: 15s
     input_series:
       - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="200"}', values: '0+10x200'}
-      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="200"}', values: '0+10x8 80x35 90+10x100'}
+      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="202"}', values: '0+10x8 80x35 90+10x100'}
     alert_rule_test:
       - {eval_time: 12m, alertname: UsageIngestionStalled, exp_alerts: []}
       - {eval_time: 20m, alertname: UsageIngestionStalled, exp_alerts: []}
@@ -696,7 +696,7 @@ tests:
     interval: 15s
     input_series:
       - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="200"}', values: '50x100'}
-      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="200"}', values: '80x100'}
+      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="202"}', values: '80x100'}
     alert_rule_test:
       - {eval_time: 20m, alertname: UsageIngestionStalled, exp_alerts: []}
 
@@ -705,9 +705,30 @@ tests:
     interval: 15s
     input_series:
       - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="503"}', values: '0+10x100'}
-      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="200"}', values: '80x100'}
+      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="202"}', values: '80x100'}
     alert_rule_test:
       - {eval_time: 20m, alertname: UsageIngestionStalled, exp_alerts: []}
+
+  # Every report is refused (a wrong internal secret) while answers are served: nothing is stored. No 2xx series has ever been born, as with a secret
+  # that was wrong from the start, so the stored side is an empty sum. Pending from the first scrape that has a rate (15 s), firing at 5m15s.
+  - name: UsageIngestionStalled fires while every usage report is refused
+    interval: 15s
+    input_series:
+      - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status="200"}', values: '0+10x100'}
+      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="401"}', values: '0+10x100'}
+    alert_rule_test:
+      - {eval_time: 5m, alertname: UsageIngestionStalled, exp_alerts: []}
+      - eval_time: 5m15s
+        alertname: UsageIngestionStalled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "requests are being served and usage-service stores no usage event"
+              description: >-
+                inference-service is answering /v1/chat/completions while usage-service has stored nothing for
+                5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
+                401: the two services do not hold the same internal_token), then the usage:events stream in Valkey (inference-service
+                retries from there, so events are not lost yet -- a full stream or a dead relay is what to look for).
 
   # 6% of the requests fail (6 of 100 per scrape) for the first 10 minutes, then none. Pending from the first scrape that
   # has a rate (15 s), so it fires at 5m15s and not at 5m; the 5 m window forgets the failures by 12m.
