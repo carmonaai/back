@@ -268,7 +268,9 @@ more than your client received. The same holds for a client that takes nothing f
 waits to be sent: its connection is closed, with no error event and no `[DONE]`. Where the engine had already
 finished, the request is recorded `ok`. The time runs only then: an answer
 that fits in the network buffers on the way, as most ordinary answers do, is sent in full, ends normally and nothing is
-closed. Read a stream as it arrives; a model may set another time than 30 seconds.
+closed. A non-streamed answer your client does not take is closed the same way, but the request ends normally and is
+billed in full, because the engine had answered it. Read an answer as it arrives; a model may set another time than 30
+seconds.
 
 ## Where to look
 

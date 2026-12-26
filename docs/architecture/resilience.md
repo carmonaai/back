@@ -113,7 +113,8 @@ a retry would replay tokens the client has — the stream carries the error and 
    is asked for: while the caller takes nothing, the engine is not read, and after `idle-timeout` with a write that
    cannot be taken the caller's connection is closed and the request ends `cancelled`, not as an error
    ([Ending](../requests/ending.md)). The time runs only on such a write: an answer that fits in the buffers on the way
-   is written in full, ends `ok` and nothing is closed. A `TimeoutException` is not retried: an engine that is
+   is written in full, ends `ok` and nothing is closed. A non-streamed answer its caller does not take is closed the same
+   way and stays `ok`, for the engine had answered. A `TimeoutException` is not retried: an engine that is
    not answering is busy, so it maps to `503 engine_timeout`.
 4. **The engine dies after the first token.** The response is committed, so no status code can be rewritten.
    `ChatHandler` ends the stream with an OpenAI-shaped error event followed by `data: [DONE]`, and the usage

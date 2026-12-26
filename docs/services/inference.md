@@ -143,7 +143,8 @@ request's behalf. A model that also reads images is served as a text chat: its e
 the platform launches registers its context window as `max-output`, so the longest answer it takes is the window; one that was already running
 keeps the number it registered, at most 8,192, until its next start. A non-streamed answer has 600 seconds, so stream a long one: a stream has no
 total limit. It is ended when its engine is silent for 30 seconds while asked for the next event, or when its caller takes nothing for 30 seconds while
-part of it waits to be written. On an organization's own deployment a named number above the window less the input estimate
+part of it waits to be written. A non-streamed answer whose caller takes nothing of it for that long is closed too,
+and stays `ok` and billed, for the engine had answered. On an organization's own deployment a named number above the window less the input estimate
 cannot fit beside the prompt, so it is shortened to the estimated room below. When that room is smaller than its margin, also when the estimate
 alone is over the window, no `max_tokens` goes upstream: the engine gives what is left of the window, or refuses a prompt that is over it, which is
 400 `context_length_exceeded`. The exception is a named number of at most 256 (an eighth of a window under 2,048): it is always sent as named,
@@ -310,8 +311,8 @@ bill, and a client that could set `priority` would be scheduling itself ahead of
 diagram separates it: the client may be reading the first token while the last one has not been decided. That
 is also why the timeouts are what they are — a first token within 30 s, silence between tokens never longer
 than 30 s while the caller reads, and a whole non-streamed answer within 600 s (the shipped defaults; each model may
-set its own). A caller that takes nothing for the same 30 s while part of its stream waits to be written is
-disconnected. The time runs only on a write that cannot be taken: an answer that fits in the buffers on the way ends
+set its own). A caller that takes nothing for the same 30 s while part of its answer, streamed or not, waits to be
+written is disconnected. The time runs only on a write that cannot be taken: an answer that fits in the buffers on the way ends
 `ok` and nothing is closed ([The end, however it ends](../requests/ending.md)).
 
 **The usage event is written after the request ends, deliberately.** Settlement of the rate buckets happens

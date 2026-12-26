@@ -134,15 +134,17 @@ stored.</figcaption>
 3. **A failure after the first byte is not a signal.** By then the status is already sent, so the relay
    turns the error into an error event followed by `[DONE]`, the stream completes normally, and the tracker
    sets a `failed` flag instead. Without that flag the ending would look like a success.
-   **A caller that takes nothing of its stream is ended.** While part of the answer waits to be written to it, some
+   **A caller that takes nothing of its answer is ended.** While part of the answer waits to be written to it, some
    of it has to be taken within the model's `idle-timeout` (30 s). When nothing is, the service closes the
-   connection: the engine's stream is cancelled, the slot, the rate reservation and the bytes of the request body are
-   given back, and the event is `cancelled` with what was counted, marked so whatever signal comes after. No error
+   connection. For a stream the engine's stream is cancelled, the slot, the rate reservation and the bytes of the
+   request body are given back, and the event is `cancelled` with what was counted. No error
    event and no `[DONE]` follow, because nothing more reaches that caller. A caller that keeps reading is not
    touched, unless it is very slow (see below). The time runs only on a write that cannot be taken: an answer that
    fits in the buffers on the way, as most ordinary answers do, is written in full, ends `ok` and nothing is closed.
    Where the engine's stream has ended and part of the answer still waits to be written, the event says `ok` and only
-   the connection is closed. A non-streamed answer has no such limit.
+   the connection is closed. A non-streamed answer has the same end. It goes out once the engine has answered, in
+   pieces of 16 KiB, so its slot is already back and its event says `ok`, billed like one that was taken: the close
+   gives back the bytes of the request body.
 4. **The usage event is built from what the tracker saw**: the last usage the engine reported, the time to
    the first token, the time between two pieces of a stream, and the outcome. It keeps no text.
 5. **The buckets are settled first**, with the real counts: the input estimate's error, and the output
@@ -220,7 +222,7 @@ log, the access log and a database dump for a canary string to prove it.
   for a stream that ended in error or timed out; only a request with usage is left exactly as the engine said.
 - **A very slow caller is taken for one that reads nothing.** The service sees something taken only when the send
   buffer of the connection has room again, which is once about a third of it is free. It holds that buffer at 64 KiB
-  for a stream (Linux counts it twice), because with the one a kernel grows by itself, megabytes long, a caller that
+  for a chat answer (Linux counts it twice), because with the one a kernel grows by itself, megabytes long, a caller that
   keeps reading could be ended. A caller that takes less than that third per idle time is ended; a smaller buffer
   makes that finer.
 - **The usage event id is a random UUID minted as the request ends.** A time-ordered UUIDv7 minted at

@@ -7,7 +7,7 @@ This page is part of the [configuration reference](configuration.md); that page 
 | Property | Env | Default | What it does |
 |---|---|---|---|
 | `ttft-timeout` | | `30s` | Longest wait for the first event from the engine. |
-| `idle-timeout` | | `30s` | Longest pause between events of a stream while the next one is asked for, and longest a caller may take nothing while part of a stream waits to be written to it, before its connection is closed and the request ends `cancelled`. An answer that fits in the buffers on the way makes no write wait: it ends `ok` and nothing is closed. |
+| `idle-timeout` | | `30s` | Longest pause between events of a stream while the next one is asked for, and longest a caller may take nothing while part of an answer waits to be written to it, before its connection is closed: a stream then ends `cancelled`, a non-streamed answer, which the engine had finished, stays `ok`. An answer that fits in the buffers on the way makes no write wait: it ends `ok` and nothing is closed. |
 | `response-timeout` | | `600s` | Longest wait for a non-streamed answer. Below the gateway's 660 s route timeout. |
 | `admission-wait` | | `1500ms` | How long a paying tier at its in-flight cap waits for a slot before a 429. Trial, flex and batch requests are refused at once. May be 0. |
 | `max-connections` | | `64` | The engine connection pool. A full pool answers 503 after waiting about a second. The slots plus the queue of each replica must not exceed it. |
