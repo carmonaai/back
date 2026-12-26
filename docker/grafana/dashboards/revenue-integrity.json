@@ -43,7 +43,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Usage reports stored vs /v1 requests served",
-      "description": "SLO: at least one usage event per served /v1 request — every answered request is billable, so the event line must not fall below the request line. Both series are real HTTP metrics, the two the UsageIngestionStalled alert compares: usage-service POST /usage/events answered 2xx (a refused report, a 401 for a wrong internal secret included, stores nothing) and inference-service POST /v1/chat/completions, a 503 left out. The alert fires when nothing is stored while requests continue.",
+      "description": "SLO: usage reports are stored while /v1 requests are served; a report carries up to 100 events, so the two lines are not one for one. Both series are real HTTP metrics, the two the UsageIngestionStalled alert compares: usage-service POST /usage/events answered 2xx (a refused report, a 401 for a wrong internal secret included, stores nothing) and inference-service POST /v1/chat/completions answered 2xx (a refused request, a 401, 402, 429 or 503 included, bills nothing). The alert fires when nothing is stored while requests are served.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 7, "w": 10, "x": 8, "y": 1},
       "fieldConfig": {
@@ -59,14 +59,14 @@
       "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
       "targets": [
         {"refId": "events", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(rate(http_server_requests_seconds_count{job=\"usage\", uri=\"/usage/events\", status=~\"2..\"}[5m])) or vector(0)", "legendFormat": "usage reports stored/s", "editorMode": "code", "range": true},
-        {"refId": "served", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(rate(http_server_requests_seconds_count{job=\"inference\", uri=\"/v1/chat/completions\", status!=\"503\"}[5m]))", "legendFormat": "/v1 requests served/s", "editorMode": "code", "range": true}
+        {"refId": "served", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(rate(http_server_requests_seconds_count{job=\"inference\", uri=\"/v1/chat/completions\", status=~\"2..\"}[5m]))", "legendFormat": "/v1 requests served/s", "editorMode": "code", "range": true}
       ]
     },
     {
       "id": 4,
       "type": "stat",
       "title": "Usage events rejected (last hour)",
-      "description": "SLO: zero. usage-service rejects a batch of events as a whole, so any rejection (every answer that is not 2xx, a 401 for a wrong internal secret included) is unbilled work already answered; inference-service keeps them in the Valkey stream and retries, which is why the number can stay above zero without data loss — until the stream fills.",
+      "description": "SLO: zero. usage-service rejects a batch of events as a whole, so any rejection (every answer that is not 2xx, a 401 for a wrong internal secret included) is work already answered and not yet billed. After a 401 or a 5xx inference-service keeps the events in the Valkey stream and sends them again, so the number can stay above zero without data loss — until the stream fills. A 400 is the exception: inference-service sends the events one at a time, drops each one refused again and logs it ('usage events not delivered'), to be replayed by hand.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 7, "w": 6, "x": 18, "y": 1},
       "fieldConfig": {

@@ -140,10 +140,10 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### UsageIngestionStalled
 
-**Means:** inference-service answers `/v1/chat/completions` and usage-service has stored nothing for 5 minutes: no report on `/usage/events` was answered 2xx. Every one of those requests is unbilled right now. A request answered 503 is not counted: nothing was served.
+**Means:** inference-service answers `/v1/chat/completions` with 2xx and usage-service has stored nothing for 5 minutes: no report on `/usage/events` was answered 2xx. Every one of those requests is unbilled right now. A refused request (401, 402, 429, 503) is not counted: nothing was served and nothing bills.
 **First look:** the usage container and its log, then the `usage:events` stream in Valkey.
 **Usual cause:** a dead relay, a full stream, or a wrong internal secret: usage-service answers 401 and logs `internal call refused`.
-**Fix:** restore usage-service; for a 401, give inference-service and usage-service the same `internal_token` file and restart both. Events wait in the stream and inference-service sends them again, so nothing is lost yet.
+**Fix:** restore usage-service; for a 401, give inference-service and usage-service the same `internal_token` file and restart both. After a 401, a 5xx or no answer the events wait in the stream and inference-service sends them again, so nothing is lost yet. A 400 is the exception: inference-service sends that batch one event at a time and drops each event refused again, logged as `usage events not delivered (rejected by usage-service)`, to be replayed by hand; it is not billed until then.
 
 ### SealLagHigh
 

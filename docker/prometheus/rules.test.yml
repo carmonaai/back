@@ -675,10 +675,12 @@ tests:
             exp_annotations:
               summary: "requests are being served and usage-service stores no usage event"
               description: >-
-                inference-service is answering /v1/chat/completions while usage-service has stored nothing for
+                inference-service is answering /v1/chat/completions with 2xx while usage-service has stored nothing for
                 5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
-                401: the two services do not hold the same internal_token), then the usage:events stream in Valkey (inference-service
-                retries from there, so events are not lost yet -- a full stream or a dead relay is what to look for).
+                401: the two services do not hold the same internal_token), then the usage:events stream in Valkey. After a 401, a
+                5xx or no answer the events wait there and are sent again, so they are not lost yet (a full stream or a dead relay is
+                what to look for). A 400 is the exception: an event refused again on its own is dropped and logged by
+                inference-service ("usage events not delivered"), to be replayed by hand.
       - {eval_time: 18m, alertname: UsageIngestionStalled, exp_alerts: []}
 
   # The events come back after 4 minutes of silence, one minute under the 5 m: pending, never firing.
@@ -730,10 +732,12 @@ tests:
             exp_annotations:
               summary: "requests are being served and usage-service stores no usage event"
               description: >-
-                inference-service is answering /v1/chat/completions while usage-service has stored nothing for
+                inference-service is answering /v1/chat/completions with 2xx while usage-service has stored nothing for
                 5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
-                401: the two services do not hold the same internal_token), then the usage:events stream in Valkey (inference-service
-                retries from there, so events are not lost yet -- a full stream or a dead relay is what to look for).
+                401: the two services do not hold the same internal_token), then the usage:events stream in Valkey. After a 401, a
+                5xx or no answer the events wait there and are sent again, so they are not lost yet (a full stream or a dead relay is
+                what to look for). A 400 is the exception: an event refused again on its own is dropped and logged by
+                inference-service ("usage events not delivered"), to be replayed by hand.
 
   # 6% of the requests fail (6 of 100 per scrape) for the first 10 minutes, then none. Pending from the first scrape that
   # has a rate (15 s), so it fires at 5m15s and not at 5m; the 5 m window forgets the failures by 12m.

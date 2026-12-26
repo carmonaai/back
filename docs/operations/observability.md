@@ -207,7 +207,7 @@ lists them and their firing state and never copies them.
 and a gateway row by `routeId`. The error share of both boards leaves the 503 `model_switching` of a
 [change of model](../services/deployment.md#the-change-of-model) out of inference-service's share, as [`ErrorShareHigh`](alerts.md#errorsharehigh)
 does. The gateway relays those answers and cannot tell them apart, so its share counts them. **Carmona — revenue integrity** (`carmona-revenue`) has the 402s served, the usage reports
-stored against the `/v1` requests served, the reports not stored in the last hour (any answer but 2xx), and a collapsed row with the
+stored against the `/v1` requests answered 2xx, the reports not stored in the last hour (any answer but 2xx), and a collapsed row with the
 reconciliation mismatches, the seal and debit lag and the organizations with `no_credit` set.
 
 The engine's `/metrics` may want the engine key, and Prometheus expands no environment variable in a scrape config. The

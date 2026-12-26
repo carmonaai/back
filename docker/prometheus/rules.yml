@@ -172,13 +172,13 @@ groups:
             and check usage-service's ingestion errors and the usage:events stream in Valkey.
 
       # The revenue-leak signature: inference-service is answering requests and usage-service is storing
-      # nothing. Both series are real HTTP metrics, so this one works with today's stack. A 503 served nothing and is left out: clients send such a request
-      # again and again (the registered models before the first read of their list, no replica), and none of it is usage.
+      # nothing. Both series are real HTTP metrics, so this one works with today's stack. Only a request answered 2xx was served: a refused one (401, 402,
+      # 429, a 503) bills nothing and clients send it again and again, so counted here it would raise the alert with nothing lost.
       # Only a report answered 2xx is stored: a refused one (401, a wrong internal secret) bills nothing. `or vector(0)`: the series of a status is born with
       # its first answer, so with every report refused since the start there is no 2xx series, and an empty sum compares to nothing.
       - alert: UsageIngestionStalled
         expr: |
-          sum(rate(http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status!="503"}[5m])) > 0
+          sum(rate(http_server_requests_seconds_count{job="inference", uri="/v1/chat/completions", status=~"2.."}[5m])) > 0
             and
           (sum(rate(http_server_requests_seconds_count{job="usage", uri="/usage/events", status=~"2.."}[5m])) or vector(0)) == 0
         for: 5m
@@ -186,10 +186,12 @@ groups:
         annotations:
           summary: "requests are being served and usage-service stores no usage event"
           description: >-
-            inference-service is answering /v1/chat/completions while usage-service has stored nothing for
+            inference-service is answering /v1/chat/completions with 2xx while usage-service has stored nothing for
             5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
-            401: the two services do not hold the same internal_token), then the usage:events stream in Valkey (inference-service
-            retries from there, so events are not lost yet -- a full stream or a dead relay is what to look for).
+            401: the two services do not hold the same internal_token), then the usage:events stream in Valkey. After a 401, a
+            5xx or no answer the events wait there and are sent again, so they are not lost yet (a full stream or a dead relay is
+            what to look for). A 400 is the exception: an event refused again on its own is dropped and logged by
+            inference-service ("usage events not delivered"), to be replayed by hand.
 
   # SLO breaches on the inference path. Both share the 5% line: the phase-4/phase-5 exit check is enterprise
   # goodput >= 95%, and phase-3's bench counts an error or a refusal as a miss. ErrorShareHigh leaves
