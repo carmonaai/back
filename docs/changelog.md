@@ -4,6 +4,38 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-26, what an engine answers is read up to fixed bounds
+
+An answer of an engine now comes in [a bounded number of pieces](requests/relay.md), taken from the limit it is read with, and one event of a stream holds at most 1 MiB, in at most 4,096 lines and pieces. An answer past a bound is an `engine_error`: a 502 before the first event, an `error` event after it. One read of a replica's `/metrics` page ends within `scrape-every`, and a page not read in full by then [counts as no answer](reference/glossary-customers-and-capacity.md).
+
+## 2026-12-26, one request and one organization are held to three more bounds
+
+One organization holds at most [64 of the 96 places of the inference route](services/gateway.md#the-route-table) on each gateway replica, each until its call ends, and past that the answer is 429 `gateway_busy`. In inference-service it holds at most half of the room for request bodies, and that half is never less than one request of the largest size; past it the answer is [503 `server_busy`](api/index.md#codes-inference-service-writes). A caller that takes nothing for the model's `idle-timeout` while part of its stream waits to be sent is [disconnected](requests/ending.md): the request ends `cancelled`, or `ok` where the engine had already finished, and is billed what was counted. The engine's idle time now runs only while its next event is asked for. The calls that need no token are [counted by client address](api/index.md#rate-limits) also when they carry one.
+
+## 2026-12-26, wrong passwords are counted at sign-in, and a password reset closes more
+
+Sign-in answers 429 `rate_limit_exceeded` with `Retry-After` after [10 wrong passwords](services/auth.md#wrong-passwords-at-sign-in) for one e-mail from one client address in 15 minutes. A [password reset request](api/reference-console.md#post-accountspassword-reset) answers 202 before the mail is sent, never 503, and no link is mailed to an address the account no longer has. A completed reset, and a change of address, end the account's other reset links. The account's sessions are ended again once a reset is committed, a sign-in that had begun when they were closed [opens none](services/auth.md#why-it-is-like-this), and signing out ends the session the cookie names, also with a secret already replaced.
+
+## 2026-12-26, the alert on stored usage counts only reports answered 2xx
+
+[`UsageIngestionStalled`](operations/alerts.md) takes as stored only a usage report answered 2xx and as served only a request answered 2xx, and it fires also when no report was ever stored. The revenue dashboard counts a report answered with anything else as rejected. A report that usage-service refuses on its own with 400 is dropped and logged, not sent again.
+
+## 2026-12-26, by chat, a role above member needs scope spend
+
+`member_set_role` now asks for a [personal token](services/mcp.md#errors) of scope `spend` for any role but `member`, so making somebody an owner or an admin by chat takes that scope.
+
+## 2026-12-26, `ci` runs in ten jobs and every action is named by its commit
+
+[`ci`](operations/ci.md#the-ci-workflow) builds and tests in seven jobs side by side, dealt by `docker/pick-modules.sh ci`, keeps the simulated engine's image between runs, and the batch file-expiry test moves `expires_at` back instead of waiting. Every action of another repository is named by its full commit, which `docker/check-copies.sh` holds. The pages now say that an image package which a public repository's workflow creates is public from its first push ([publishing](operations/ci.md#the-agent-image-workflow)).
+
+## 2026-12-26, the usage routes and account creation ask for the internal token
+
+The five usage routes that only our own services call, and `POST /accounts`, now need the [internal token](architecture/hardening.md#7-internal-endpoints-carry-a-shared-secret-override-7). inference-service and usage-service do not start without the file, so a stack of your own has to mount it for both. The calls the gateway makes stay open: it never holds the token.
+
+## 2026-12-26, an installation may have no public model
+
+`CARMONA_INFERENCE_MODELS` set and empty now removes the configured public models while the model registry is on. Without the registry the service does not start ([No public model](services/inference-configuration.md#no-public-model)).
+
 ## 2026-12-26, a model with its own drafting head answers faster on one card
 
 A launch of a `qwen3_5` model whose repository ships a drafting head now [drafts with it](services/catalog.md#what-a-launch-runs) on a machine with one card, where the context still fits beside it: the same model, precision, context and slots, and in the measured runs more tokens a second. [`launch.draft-tokens`](operations/configuration.md#deployment-service), 2 as shipped, sets the tokens drafted at a time, and 0 turns it off. A change of model that drafts says 60 s more of `switchSeconds`. The ceiling is [row 145](reference/gaps-ceilings.md).

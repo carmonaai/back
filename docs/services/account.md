@@ -267,9 +267,9 @@ is an account nobody can log into; leaving it behind would also occupy the addre
 
 ## What would change it
 
-- **Reset mail is limited per account and per IP, not per mailbox as a whole.** Three links an hour per
-  account is the cap, and the gateway's anonymous bucket is 1 request per second per client IP. Someone who
-  controls many accounts can still send many reset mails to one mailbox.
+- **Reset mail is limited per account and per IP, not per mailbox as a whole.** Three unused links issued in an
+  hour per account is the cap (a used link frees its place), and the gateway's anonymous bucket is 1 request per
+  second per client IP. Accounts whose addresses deliver to one mailbox are counted one by one.
 - **Acceptance evidence is the operator's word.** `acceptedAt` is stated by the caller and the service keeps no
   `recorded_at` beside it. The rows are append-only by trigger, which does not defend against the database owner.
 - **Both link lifetimes are constants**, so changing them is a code change and a redeploy of this service.

@@ -18,8 +18,9 @@ bound first, on the head of the request and before the model is known (`BodyDrai
 `request_too_large`, ahead of `context_length_exceeded`, which needs the model and so comes after the parse. A
 body with no declared length is cut by the codecs as it is read, with the same `request_too_large`, and the rest of it is not read first (no caller
 sends one, the gateway requires a length: [gaps](../reference/gaps.md)). A non-streamed
-answer of an engine that is longer than the limit is the engine's failure (a 502), no longer a 413. What is read from an
-engine is also held to a number of lines and pieces taken from this limit ([the relay](../requests/relay.md)).
+answer of an engine that is longer than the limit is the engine's failure (a 502), no longer a 413. A whole answer of an
+engine is also held to a number of pieces taken from this limit; one event of a stream is held to a fixed 1 MiB, in at
+most 4,096 lines and pieces ([the relay](../requests/relay.md)).
 
 ## The answer waits for the body
 

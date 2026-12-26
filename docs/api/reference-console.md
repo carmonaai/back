@@ -195,7 +195,7 @@ curl -s -X POST "$G/accounts/confirm-email" -H "Content-Type: application/json" 
 
 ### POST /accounts/password-reset
 
-Public. Mails a reset link, valid for 1 hour, to a known email; at most 3 links an hour are issued for one account.
+Public. Mails a reset link, valid for 1 hour, to a known email. An account holds at most 3 unused links issued in the last hour: past that the request mails nothing, and a link that was used no longer counts.
 
 ```bash
 curl -s -X POST "$G/accounts/password-reset" -H "Content-Type: application/json" -d '{"email":"ada@example.com"}'

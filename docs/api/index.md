@@ -65,7 +65,8 @@ console's list (403 `forbidden_origin`). A request with no `Origin` header, such
 
 Send `Authorization: Bearer cmn_pat_<43 characters><6 characters>`. A token is created, listed and revoked under
 `/auth/personal-tokens`, and it has one scope: `read`, `manage` or `spend`, each including the ones before it. It works
-on `/mcp` and nowhere else. A call the scope does not allow is 403 `not_for_personal_tokens`, and some things no scope
+on `/mcp` and nowhere else. A tool of the server above the token's scope answers [`scope_too_small`](../services/mcp.md#errors); behind it
+the gateway refuses a call the scope does not allow with 403 `not_for_personal_tokens`, and some things no scope
 allows, such as closing the account ([which scope does what](../services/gateway.md#personal-tokens-and-mcp)). A body
 over 1 MB is 413 `request_too_large`, and a browser `Origin` that is not a console origin is 403 `forbidden_origin`.
 [Connect an AI client](mcp.md) has the steps.
@@ -82,7 +83,8 @@ over 1 MB is 413 `request_too_large`, and a browser `Origin` that is not a conso
 | Console: the token's key set cannot be fetched, `Retry-After: 5` | 503 | `service_unavailable` |
 | `/mcp`: no personal token, or one that is wrong, revoked or expired, with `WWW-Authenticate: Bearer` | 401 | `invalid_token` |
 | `/mcp`: the token cannot be checked, `Retry-After: 5` | 503 | `service_unavailable` |
-| A call the scope of a personal token does not allow | 403 | `not_for_personal_tokens` |
+| `/mcp`: a tool above the scope of the personal token, in the tool's result | 403 | `scope_too_small` |
+| A call the scope of a personal token does not allow, at the gateway | 403 | `not_for_personal_tokens` |
 
 Credit is asked only where reais are spent. A model the organization registered for itself (`org-`) is never charged
 per token, so it is served at zero credit, and listing and reading models is free. A public model, files and batches
@@ -192,7 +194,7 @@ engine is called; nothing was generated.
 | 503 | `engine_unavailable` | No engine replica may take work, or the engine is unreachable |
 | 503 | `engine_timeout` | The engine did not answer in time |
 | 503 | `model_switching` | The model of this deployment is being changed. The message names the model that is changed from, the one changed to (the old one, where a change goes back) and about how many minutes are left, and `Retry-After` is half of the seconds left, held from 5 to 60. Requests accepted before, also the queued ones, finish. Nothing is billed |
-| 503 | `server_busy` | The service is holding too many request bodies, from all callers or from your organization alone (which gets at most half of the room, and always one request of the largest size), or, with the registry on, it has not read the list of registered models since it started, so it cannot say that a model it does not know does not exist; `Retry-After: 5` |
+| 503 | `server_busy` | The service is holding too many request bodies, from all callers or from your organization alone (whose share is half of the room and never smaller than one request of the largest size; a request still gets this code while others hold all of the room), or, with the registry on, it has not read the list of registered models since it started, so it cannot say that a model it does not know does not exist; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 
 When the engine itself refuses a request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and
@@ -263,7 +265,8 @@ The engine must send its first event within 30 seconds and a next event within 3
 while your client is taking the stream; a non-streamed answer has 600 seconds. A client that hangs up stops the
 generation, and the request is recorded as cancelled and billed the tokens generated and counted by then, which can be
 more than your client received. The same holds for a client that takes nothing for 30 seconds while part of its stream
-waits to be sent: its connection is closed, with no error event and no `[DONE]`. The time runs only then: an answer
+waits to be sent: its connection is closed, with no error event and no `[DONE]`. Where the engine had already
+finished, the request is recorded `ok`. The time runs only then: an answer
 that fits in the network buffers on the way, as most ordinary answers do, is sent in full, ends normally and nothing is
 closed. Read a stream as it arrives; a model may set another time than 30 seconds.
 

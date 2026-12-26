@@ -5,7 +5,7 @@ request in front of the model, and no database anywhere on the path.
 
 ## What it is
 
-inference-service is the only client of the model engines. It checks the request, admits it, relays the
+inference-service is the only way a customer's request reaches a model engine. It checks the request, admits it, relays the
 engine's stream, and meters what came out — but it never runs a model, never decides how many requests the
 GPU works on at once, and never assembles a batch. That decision belongs to the engine, and it is remade at
 every token.
@@ -164,8 +164,8 @@ Java service can do better than an engine is decide *who* gets in, and that is w
 
 **The unit of capacity is the token, not the request.** A request that asks for 20 tokens and one that asks
 for 1,024 occupy the same slot in the running set but cost wildly different amounts of GPU time. So the limits
-are in tokens per minute, the reservation is in `max_tokens`, and the metrics are TTFT and the gap between
-tokens rather than requests per second.
+are in tokens per minute, the reservation is in `max_tokens`, and the metrics are TTFT and the time between two
+pieces of a stream rather than requests per second.
 
 **The engine's queue is short and the refusal is early.** `--max-num-queued-reqs` is 6, the enterprise ceiling,
 so what can wait is two requests, and the rest of the queueing that can happen, happens in our admission, where
@@ -232,7 +232,7 @@ adds waiting.
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java)
   — where a request becomes a stream and a stream becomes an event.
 - [`Engine.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Engine.java)
-  — the only caller of an engine, and its pool and timeouts.
+  — how inference-service calls an engine, and its pool and timeouts.
 - [`application-gpu.yaml`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/resources/application-gpu.yaml)
   — `slots` and `queue` per model, with the measurement they came from.
 - [`Metrics.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Metrics.java)
