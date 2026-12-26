@@ -144,7 +144,7 @@ stored.</figcaption>
    Where the engine's stream has ended and part of the answer still waits to be written, the event says `ok` and only
    the connection is closed. A non-streamed answer has no such limit.
 4. **The usage event is built from what the tracker saw**: the last usage the engine reported, the time to
-   the first token, the gaps between tokens, and the outcome. It keeps no text.
+   the first token, the time between two pieces of a stream, and the outcome. It keeps no text.
 5. **The buckets are settled first**, with the real counts: the input estimate's error, and the output
    actually generated in place of the `max_tokens` that was set aside. A request refused after its wait
    gives back only the output reservation, once — the request and its input still count.

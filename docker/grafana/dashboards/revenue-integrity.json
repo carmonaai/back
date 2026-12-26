@@ -65,7 +65,7 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Usage events rejected (last hour)",
+      "title": "Usage reports rejected (last hour)",
       "description": "SLO: zero. usage-service rejects a batch of events as a whole, so any rejection (every answer that is not 2xx, a 401 for a wrong internal secret included) is work already answered and not yet billed. After a 401 or a 5xx inference-service keeps the events in the Valkey stream and sends them again, so the number can stay above zero without data loss — until the stream fills. A 400 is the exception: inference-service sends the events one at a time, drops each one refused again and logs it ('usage events not delivered'), to be replayed by hand.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 7, "w": 6, "x": 18, "y": 1},

@@ -177,12 +177,13 @@ are 2, 3 and 6. Since every organization cap is at or above its tier's ceiling, 
 cap while the tier ceiling is doing the work. On a model with more slots the ceilings rise above the cap and it
 starts to bind, so it is a limit waiting for a bigger engine and not one that carries load today.
 
-**An own deployment has the whole fleet.** A model an organization registered for itself (an id that starts with `org-`) is paid
+**An own deployment has the whole fleet, as far as admission goes.** A model an organization registered for itself (an id that starts with `org-`) is paid
 for as a machine and callable by its owner alone, so a tier's share of it protects nobody. When its registration names no limits
 for the caller's tier, `tierCap` gives that tier what enterprise gets, `C+q`, for live calls, and the organization cap does not
 apply (and no per-minute bucket either: [Admission](../requests/admission.md#an-own-deployment-has-no-tier-limits)). Its batch
 and flex lines keep half of the slots, which is no limit of the tier: it keeps the customer's own batch from starving the
-customer's own chat. A registration that names `tiers.<tier>` keeps that tier's limits and its share. What protects the machine
+customer's own chat. The gateway still holds the organization to 64 calls at once on the inference route, on each gateway replica
+([the route table](../services/gateway.md#the-route-table)). A registration that names `tiers.<tier>` keeps that tier's limits and its share. What protects the machine
 is the same as for any model: the replica gates, the wait for a slot, the KV token budget, the context and output ceilings.
 
 **Flex is a lane, not a tier.** `service_tier: "flex"` takes the same ceiling as a batch line — half the model

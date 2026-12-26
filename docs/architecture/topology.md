@@ -126,7 +126,8 @@ appears to pass behind a service rather than through it. The edge to deployment-
 5. **Usage** stores what was consumed: `POST /usage/events` from inference-service, plus sealed windows.
 6. **Billing** prices a sealed window and writes a ledger entry, and posts the machine hours that deployment-service
    debits one slice at a time; its `no_credit:{org}` flag in Valkey turns the next `/v1` call that would cost reais into a 402.
-7. **Inference** is the only caller of the engines and the only writer of usage events. It has no database.
+7. **Inference** is the only way a customer's request reaches an engine, and the only writer of usage events. It has no database.
+   deployment-service also calls the engines it launched: to check them, to watch them and to [measure their speed](../services/deployment.md#a-launch).
 8. **Batch** runs Files and Batch API lines *through* inference-service over HTTP with a `batch-line` header.
 9. **One or more engine replicas per model**: the simulator by default, vLLM on a GPU with `compose.gpu.yaml`.
    A model has a list of replicas, and inference picks one per request, taking a slot lease on it ([why](../decisions/0001-slot-leases-in-shared-store.md)); see [resilience](resilience.md).
@@ -159,7 +160,7 @@ Valkey holds things that expire or are rebuilt, on purpose. Every key has one wr
 | Key | Written by | TTL |
 |---|---|---|
 | `apikey:{sha256}` | gateway (from auth-service's lookup); auth-service deletes it on revoke | 60 s, misses cached too |
-| `login:pw:{sha256 of the e-mail}` | auth-service (wrong passwords at sign-in, one field per client address, also a SHA-256) | 15 min from a field's first try; a field is deleted by a right password, all of them by a password reset |
+| `login:pw:{sha256 of the e-mail}` | auth-service (wrong passwords at sign-in, one field per client address, also a SHA-256) | 15 min from a field's first try; a field is deleted by a right password, and a password reset deletes all of them, best effort |
 | `session:closed:{account}` | auth-service (`closeSessions`: a password reset or an erasure), read by the sign-ins | 2 min |
 | `pat:pw:{account}` | auth-service (the password attempts for a new personal token) | 1 h from the last attempt looked at (the fifth, at most); deleted by a right password |
 | `no_credit:{org}` | billing-service (`CreditFlags`); read by the gateway and by inference for batch lines | none — state, re-synced every `reconcile-every` (10 min) |
@@ -167,7 +168,7 @@ Valkey holds things that expire or are rebuilt, on purpose. Every key has one wr
 | `rl:{org:model}:requests\|input\|output` | inference's rate buckets (a hash: `level`, `at`) | until full again plus 1 s, about a minute at most |
 | `lease:{model}:N` and `lease:{model}:org:{org}` | inference's in-flight slot leases (a sorted set per replica N, and one per organization) | each lease lives `lease-ttl` (30 s) and is renewed every third of it; the key outlives its newest member by 1 s |
 | `v1:replica:{model}:state` | inference's operator drain state (`ReplicaStates`) | none |
-| `usage:events` | inference-service (`UsageReporter`); consumer group `usage-relay` | no TTL — a stream; inference-service's relay deletes and acks an entry once usage-service has answered 202 |
+| `usage:events` | inference-service (`UsageReporter`); consumer group `usage-relay` | no TTL — a stream; inference-service's relay deletes and acks an entry once usage-service has answered 202, or has refused that event on its own with 400 (it is then logged and dropped) |
 
 ## The container set
 

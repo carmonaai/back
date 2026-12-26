@@ -293,7 +293,7 @@ the answers and the log.
 
 The access log is a file in a volume with no access control of its own; production ships it to a system with
 restricted access, and that is unwritten. Password resets and the verification resend have a per-IP throttle (the anonymous bucket) and a
-per-account one (three links an hour), so a distributed attacker cannot spam one mailbox past three. There is no DPA gate, no CSAM reporting flow and no
+per-account one (three unused links an hour), so a distributed attacker cannot spam one mailbox past three. There is no DPA gate, no CSAM reporting flow and no
 second factor. TLS in transit is a deployment concern that is not configured anywhere in this repository —
 the edge proxy terminates it (Caddy is the design), and it is not built. Every one of those is listed in
 [known gaps](../reference/gaps.md); the LGPD rules the code follows are engineering working rules, to be confirmed with legal counsel and a data protection officer before a launch.
