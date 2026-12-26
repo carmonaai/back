@@ -68,7 +68,9 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
    be arriving, and `RouteBulkheadFilter` limits the calls the route holds. Both refuse at once and never queue.
 6. **The route's breaker, then `IdentityHeadersFilter`**, which removes every inbound identity header and sets
    its own: `id-account`, or `id-organization` + `id-api-key` + `tier` (and [`credit: none`](#the-credit-gate-and-the-brake-that-does-not-gate) where it applies); for a personal token `id-account`, `id-personal-token`, `mcp-scope` and `Authorization` with the minted JWT. It also sets `gateway-held-ms`, the whole
-   milliseconds since `AccessLogFilter` accepted the request.
+   milliseconds since `AccessLogFilter` accepted the request, and on `POST /auth/login` alone `client-address`, the
+   address it read for the caller (an IPv6 one as its /64), which auth-service
+   [counts wrong passwords by](auth.md#wrong-passwords-at-sign-in).
 7. **The call is placed**, with the route's `response-timeout`.
 
 ## The chain, in the order it runs
@@ -328,7 +330,7 @@ an API key is resolved from a 60 s Valkey cache.
 
 **Strip, then set.** `IdentityHeadersFilter` removes `id-account`, `id-organization`, `id-api-key`, `tier`,
 `credit`, `batch-line`, `x-internal-token`, `gateway-held-ms`, `cookie`, every `x-forwarded-*`, `forwarded`, `traceparent`,
-`tracestate`, `baggage`, `id-personal-token`, `mcp-scope` and `connection` from the inbound request before adding its
+`tracestate`, `baggage`, `id-personal-token`, `mcp-scope`, `connection` and `client-address` from the inbound request before adding its
 own (`Connection` because the gateway drops every header a client names in it, after the filter has set its own). Services trust these headers and
 nothing else, so an inbound copy would be a complete authentication bypass. `Cookie` is removed too, except on the
 two paths that need `__Host-carmona-rt`, `/auth/refresh` and `/auth/logout`. `/auth/logout-all` gets none: the account

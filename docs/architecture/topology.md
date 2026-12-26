@@ -159,6 +159,7 @@ Valkey holds things that expire or are rebuilt, on purpose. Every key has one wr
 | Key | Written by | TTL |
 |---|---|---|
 | `apikey:{sha256}` | gateway (from auth-service's lookup); auth-service deletes it on revoke | 60 s, misses cached too |
+| `login:pw:{sha256 of the e-mail}` | auth-service (wrong passwords at sign-in, one field per client address, also a SHA-256) | 15 min from a field's first try; a field is deleted by a right password, all of them by a password reset |
 | `pat:pw:{account}` | auth-service (the password attempts for a new personal token) | 1 h from the last attempt looked at (the fifth, at most); deleted by a right password |
 | `no_credit:{org}` | billing-service (`CreditFlags`); read by the gateway and by inference for batch lines | none — state, re-synced every `reconcile-every` (10 min) |
 | `rl:gw:{key:\|token:\|account:\|anonymous:}<id>` | gateway's flood brake (a hash: `tokens`, `last`) | at least 120 s, longer when a refill takes longer |

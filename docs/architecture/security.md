@@ -110,10 +110,10 @@ organization whose prepaid balance is spent (on chat, inference-service does it,
    `/v1/chat/completions` and the `/v1/models` paths: there the request is forwarded with `credit: none`, and
    inference-service refuses a public model and serves the organization's own, which is never charged per token.
 5. **What is forwarded carries identity, not credentials.** `IdentityHeadersFilter` strips the client's
-   copy of twenty-one named headers: `id-account`, `id-organization`, `id-api-key`, `tier`, `credit`, `batch-line`,
+   copy of twenty-two named headers: `id-account`, `id-organization`, `id-api-key`, `tier`, `credit`, `batch-line`,
    `cookie`, `forwarded`, `x-forwarded-for`, `-host`, `-proto`, `-port` and `-prefix`, `traceparent`,
-   `tracestate`, `baggage`, `x-internal-token`, `gateway-held-ms`, `id-personal-token`, `mcp-scope` and `connection` — a
-   fixed list, not a pattern. It then
+   `tracestate`, `baggage`, `x-internal-token`, `gateway-held-ms`, `id-personal-token`, `mcp-scope`, `connection` and
+   `client-address` — a fixed list, not a pattern. It then
    sets the identity headers from the principal, and the `/v1` routes' `RemoveRequestHeader=Authorization`
    filter drops the key itself. The session cookie is the one exception: it is kept on `/auth/refresh` and
    `/auth/logout` only.
@@ -137,6 +137,10 @@ tell a second tab or a reload from a copy. Idle limit 7 days, absolute 30 days, 
 expires the cookie. Expired sessions are deleted by a nightly job. Public sign-up is closed by
 default: `POST /auth/register` answers `403 registration_closed` unless `carmona.gateway.registration-open` is
 true (compose sets it, because the smoke test registers through the gateway).
+
+Sign-in is braked twice: by the gateway's bucket for a caller with no token, per client address, and by
+auth-service's count of [wrong passwords](../services/auth.md#wrong-passwords-at-sign-in) per e-mail and client
+address. That count keeps the e-mail and the address as SHA-256 only, for 15 minutes.
 
 Because the cookie exists, the five POST endpoints that touch it are guarded twice: `SameSite=Strict` keeps
 it off cross-site requests, and `OriginFilter` refuses a POST to `/auth/login`, `/auth/register`,

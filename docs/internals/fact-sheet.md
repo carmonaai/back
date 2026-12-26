@@ -61,7 +61,7 @@ Migration counts are the files in each service's `src/main/resources/db/migratio
 | `ApiKeyFormat` | The key's shape and its checksum, so an obviously malformed key never costs a round trip. |
 | `McpAuthenticationManager` | `/mcp` only: Bearer `cmn_pat_…` → format + CRC check → SHA-256 → auth-service `POST /personal-tokens/exchange`, no cache, a pool of 8. |
 | `McpScopeFilter` | A JWT with the claim `mcp` may do only what the route's `mcp` metadata says for the method; otherwise 403 `not_for_personal_tokens`. |
-| `IdentityHeadersFilter` | Strips every inbound identity header, then sets `id-account` (from the JWT) or `id-organization` + `id-api-key` + `tier` (from the API key, plus `credit: none` on the chat and model paths when its organization's balance is used up), or for a personal token `id-account`, `id-personal-token`, `mcp-scope` and the minted JWT as `Authorization`. Also strips `Cookie` except on the two session endpoints. About who is calling, services trust these headers and nothing else. |
+| `IdentityHeadersFilter` | Strips every inbound identity header, then sets `id-account` (from the JWT) or `id-organization` + `id-api-key` + `tier` (from the API key, plus `credit: none` on the chat and model paths when its organization's balance is used up), or for a personal token `id-account`, `id-personal-token`, `mcp-scope` and the minted JWT as `Authorization`. Also strips `Cookie` except on the two session endpoints, and sets `client-address` on `POST /auth/login` alone. About who is calling, services trust these headers and nothing else. |
 | `RateLimitFilter` | Per-caller token bucket in Valkey (`application.yaml` `rate-limit`): an API key gets 100 req/s with burst 6000, a console user (JWT) 10 req/s burst 20, a personal token on `/mcp` 5 req/s burst 30, an anonymous caller (login/register) 1 req/s burst 20. The key's burst is sized so the tier limits, not this brake, are what a paying key meets. Replicas share the bucket; it fails **open** if Valkey is down, because nothing here is the last line of defence. |
 | `RegistrationFilter` | `POST /auth/register` is a **403** unless `carmona.gateway.registration-open` is true (default `false`; true only in the test harness). |
 | `BatchHiddenFilter` | With `carmona.gateway.batch-enabled=false` (the `prod` profile) `/v1/files` and `/v1/batches` answer 404; batch-service keeps running. Default `true` outside production (ADR 0009). |
@@ -81,6 +81,8 @@ routed.
   `GET /api-keys/{hash}` and `POST /personal-tokens/exchange`.
 - `JwtService`: **RS256**, access token **15 minutes**, JWKS published. The gateway verifies locally from the
   cached JWKS, so no request-path call to auth-service.
+- `LoginBrake`: 10 wrong passwords per e-mail and client address (the gateway's `client-address`), then 429 until 15 minutes after
+  the first; a right password or a password reset clears; Valkey down, uncounted.
 - `SessionService` + `SessionModel`: the console session behind the `__Host-carmona-rt` refresh cookie
   (HttpOnly, Secure, SameSite=Strict). Only the secret's SHA-256 is stored. Every refresh rotates it; a
   reused cookie means it was copied, and **every** copy is ended, except the secret the last refresh spent for
@@ -97,7 +99,7 @@ routed.
 
 - `AccountResource`: register (the service answers **202** whether or not the email is known, so nobody can
   probe who has an account, after it checked that `termsVersion` and `privacyVersion` are the current ones: 400 `terms_required`, known email or not, before the email is looked up; the gateway answers 403 first unless `registration-open` is true), verify-email and
-  its resend (202 for every address; the mail goes after the answer), password-reset request and confirm,
+  its resend and the password-reset request (202 for every address; the mail goes after the answer), password-reset confirm,
   `PUT /accounts/{id}` (name only), `POST /accounts/{id}/email-change` and the public `POST /accounts/confirm-email` (the login moves
   only when the link mailed to the new address is used; other sessions stay), `GET /accounts/{id}/export`, `DELETE /accounts/{id}`.
 - Passwords: **Argon2id**. The hash never leaves this service and no `Out` record carries it.

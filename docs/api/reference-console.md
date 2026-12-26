@@ -76,6 +76,10 @@ curl -s -X POST "$G/auth/login" -H "Content-Type: application/json" \
 `Path=/`), and `Cache-Control: no-store`. Send the token as `Authorization: Bearer <token>`; it is good for 15
 minutes. 401 with `code` `invalid_credentials` and detail "wrong email or password" for a wrong password or an unknown email (the same body, byte for byte). 403 with `code` `email_not_verified` when the
 password is right and the email is not verified yet; `POST /accounts/verify-email/resend` sends a new link.
+429 `rate_limit_exceeded` with `Retry-After` (seconds) after 10 wrong passwords for one e-mail from one client
+address within 15 minutes, counted from the first: from that address the right password is refused too, other
+addresses are not, and a password reset clears the count
+([auth-service](../services/auth.md#wrong-passwords-at-sign-in)).
 
 ### POST /auth/refresh
 
@@ -195,7 +199,9 @@ Public. Mails a reset link, valid for 1 hour, to a known email; at most 3 links 
 curl -s -X POST "$G/accounts/password-reset" -H "Content-Type: application/json" -d '{"email":"ada@example.com"}'
 ```
 
-202 with no body, whether the email has an account or not. A bare 503 when the email could not be sent (the link is taken back): repeat the call. Only a known email reaches the send, so that 503 does say who has an account.
+202 with no body, whether the email has an account or not, and whether or not the mail server works: the mail is
+sent after the answer, so its speed and its failures do not show. A mail that fails is not reported: its link is
+taken back and the call can be repeated.
 
 ### POST /accounts/password-reset/confirm
 
@@ -467,7 +473,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 | 401 | `invalid_credentials` | Login |
 | 403 | `email_not_verified` | Login |
 | 403 | `wrong_password` | Change my email, create a personal token |
-| 429 | `rate_limit_exceeded` | Change my email (the account's 3 requests an hour are used), create a personal token (5 wrong passwords) |
+| 429 | `rate_limit_exceeded` | Login (10 wrong passwords for one e-mail from one address), change my email (the account's 3 requests an hour are used), create a personal token (5 wrong passwords) |
 | 400 | `invalid_name`, `invalid_scope`, `invalid_expires_in_days` | Create a personal token |
 | 409 | `token_limit_reached` | Create a personal token |
 | 403 | `manager_required` | API keys, Members |
