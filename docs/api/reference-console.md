@@ -162,7 +162,7 @@ curl -s -X POST "$G/auth/personal-tokens" -H "Authorization: Bearer $TOKEN" -H "
 `Cache-Control: no-store`. 400 `invalid_name`, `invalid_scope` or `invalid_expires_in_days`; 403
 `wrong_password`; 409 `token_limit_reached` (10 tokens that have not expired); 429 `rate_limit_exceeded` after
 5 wrong passwords, until an hour after the fifth attempt, and when the password got no
-[turn](../services/account.md#passwords) within 2 s (that attempt is one of the 5).
+[turn](../services/account.md#passwords) within 2 s (that attempt is not counted).
 
 ### GET /auth/personal-tokens
 

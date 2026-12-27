@@ -226,9 +226,10 @@ at login. A wrong password is 403 `wrong_password`, never 401, which the console
 
 **Wrong passwords are braked.** The Valkey key `pat:pw:{account}` counts the attempts: 5 are looked at, the next
 is 429 `rate_limit_exceeded` without looking at the password. The count ends an hour after the last attempt that
-was looked at, so once braked, an hour after the fifth. A right password clears it. An attempt is counted before the check, so attempts sent together cannot pass the limit, and
-it is given back when the check failed with a 5xx or did not answer; a 429 of account-service (no
-[turn](account.md#passwords) for the check) passes through and the attempt stays counted. With Valkey down no token is created.
+went to the check, so once braked, an hour after the fifth. A right password clears it. An attempt is counted
+before the check, so attempts sent together cannot pass the limit, and it is given back, so not counted, when the
+check failed with a 5xx, did not answer, or got no [turn](account.md#passwords) for the password (a 429 of
+account-service, which passes through). With Valkey down no token is created.
 
 **The exchange.** The token itself goes no further than the gateway, which sends its SHA-256 here and gets a JWT
 of the account that lasts 2 minutes and carries `jti`, the personal token's id, and `mcp`, its scope. Nothing
@@ -251,7 +252,7 @@ The refusals carry a stable `code` in the body:
 | 400 | `invalid_expires_in_days` | `expiresInDays` is outside 1 to 365 |
 | 403 | `wrong_password` | the password is wrong |
 | 409 | `token_limit_reached` | the account already has 10 tokens that have not expired |
-| 429 | `rate_limit_exceeded` | the 5 attempts are used |
+| 429 | `rate_limit_exceeded` | the 5 attempts are used, or the password got no [turn](account.md#passwords) within 2 s |
 
 ## Why it is like this
 
