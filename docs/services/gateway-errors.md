@@ -22,7 +22,7 @@ nothing from the request is echoed, and `e.getMessage()` is never used.
 | 404 | `invalid_request_error` | `not_found` | no route, or batch hidden | — |
 | 408 | `invalid_request_error` | `request_timeout` | the body did not arrive in time (the connection is closed) | — |
 | 411 | `invalid_request_error` | `length_required` | a `POST` to `/v1` without `Content-Length` | — |
-| 413 | `invalid_request_error` | `request_too_large` | body over its cap: 4 MB, or 32 MB for a chat completion; 1 MB on `/mcp` | — |
+| 413 | `invalid_request_error` | `request_too_large` | body over its cap: 4 MB on `/v1/`, or 32 MB for a chat completion; 1 MB on every other route | — |
 | 429 | `rate_limit_exceeded` | `rate_limit_exceeded` | the caller's flood-brake bucket is empty | `Retry-After` and `Retry-After-Ms` from the refill, at least 1 |
 | 429 | `rate_limit_error` | `gateway_busy` | a route holds its `max-concurrent` calls, or the organization holds its `organization-share` of them or is over its `upload-share` on that route | `Retry-After: 1`, `Retry-After-Ms: 1000` |
 | 503 | `api_error` | `service_unavailable` | the key lookup, the JWKS, the credit check or the personal token exchange is unavailable; or an upstream with no breaker is unreachable | `Retry-After: 5` for the lookup, 30 for a route |

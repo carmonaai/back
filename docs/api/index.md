@@ -158,7 +158,7 @@ not exist, on purpose.
 | 406, 415 | `not_acceptable`, `unsupported_media_type` | Content negotiation |
 | 408 | `request_timeout` | The body did not arrive in time; the connection is closed |
 | 411 | `length_required` | POST on `/v1` with no Content-Length |
-| 413 | `request_too_large` | Body over the cap (4 MB, or 32 MB for a chat completion) |
+| 413 | `request_too_large` | Body over the cap (on `/v1` 4 MB, or 32 MB for a chat completion; 1 MB on every other route) |
 | 414, 431 | `uri_too_long`, `request_header_fields_too_large` | Oversized URL or headers |
 | 429 | `rate_limit_exceeded` | The flood brake (below), type `rate_limit_exceeded` |
 | 429 | `gateway_busy` | The route is full for this gateway replica, or your organization holds its share of it (64 of the inference route's 96 calls, or its uploads in flight); `Retry-After: 1` |

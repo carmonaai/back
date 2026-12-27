@@ -88,8 +88,9 @@ The count is one Valkey hash per e-mail, `login:pw:{SHA-256 of the e-mail}`, wit
 The address is the one the gateway read, an IPv6 caller as its /64, in the `client-address` header, which the gateway
 [sets on this route and strips from every client](gateway.md#why-it-is-like-this). A try is counted before the check,
 so tries sent together cannot pass the limit. A right password clears the field (so does the 403 of an unverified
-e-mail, which only a right password gets), a check that failed with a 5xx or did not answer gives its try back, and a
-password reset clears every address of the e-mail. That clear is best effort and runs after each of the reset's two
+e-mail, which only a right password gets), a check that account-service refused with a 429 (no
+[turn](account.md#passwords), so the password was never looked at), that failed with a 5xx or that did not answer gives
+its try back, and a password reset clears every address of the e-mail. That clear is best effort and runs after each of the reset's two
 calls to auth-service is answered, because account-service holds the reset's transaction open while it waits for the
 first: if the e-mail cannot be read back from account-service or Valkey fails, the reset still succeeds and the counts
 run out on their own within 15 minutes. With Valkey down, sign-in goes on without the count, as the gateway's brake
@@ -226,7 +227,8 @@ at login. A wrong password is 403 `wrong_password`, never 401, which the console
 **Wrong passwords are braked.** The Valkey key `pat:pw:{account}` counts the attempts: 5 are looked at, the next
 is 429 `rate_limit_exceeded` without looking at the password. The count ends an hour after the last attempt that
 was looked at, so once braked, an hour after the fifth. A right password clears it. An attempt is counted before the check, so attempts sent together cannot pass the limit, and
-it is given back when the check failed with a 5xx or did not answer. With Valkey down no token is created.
+it is given back when the check failed with a 5xx or did not answer; a 429 of account-service (no
+[turn](account.md#passwords) for the check) passes through and the attempt stays counted. With Valkey down no token is created.
 
 **The exchange.** The token itself goes no further than the gateway, which sends its SHA-256 here and gets a JWT
 of the account that lasts 2 minutes and carries `jti`, the personal token's id, and `mcp`, its scope. Nothing
@@ -322,7 +324,7 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 
 | Method and path | Kind | Answer |
 |---|---|---|
-| `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401 `invalid_credentials`, 403 `email_not_verified` while unverified, or 429 `rate_limit_exceeded` after [10 wrong passwords](#wrong-passwords-at-sign-in) |
+| `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401 `invalid_credentials`, 403 `email_not_verified` while unverified, or 429 `rate_limit_exceeded` after [10 wrong passwords](#wrong-passwords-at-sign-in) or without a [turn](account.md#passwords) for the check |
 | `POST /auth/register` | public, anonymous, **403 by default** | 202 when `registration-open` is true (400 for invalid input or a terms or privacy version that is not current, 503 when the mail fails), else 403 `registration_closed` |
 | `POST /auth/refresh` | public, the cookie | 200 with a new token and cookie (no cookie for one spent less than 10 seconds ago), or 401 |
 | `POST /auth/logout` | public, the cookie | 204, cookie expired |

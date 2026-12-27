@@ -56,7 +56,7 @@ Migration counts are the files in each service's `src/main/resources/db/migratio
 
 | Class | What it does |
 |---|---|
-| `V1RequestFilter` | `/v1` checks that run *before* authentication: refuses `Transfer-Encoding` and HTTP/1.0 (a body must not be readable two ways), refuses credentials in the query string, requires `Content-Length`, caps the body at **4 MB** (`request-body.max-size`), or **32 MB** (`chat-max-size`) for `POST /v1/chat/completions` only. |
+| `V1RequestFilter` | `/v1` checks that run *before* authentication: refuses `Transfer-Encoding` and HTTP/1.0 (a body must not be readable two ways), refuses credentials in the query string, requires `Content-Length`, caps the body at **4 MB** (`request-body.max-size`), or **32 MB** (`chat-max-size`) for `POST /v1/chat/completions` only. Every route outside `/v1`: **1 MB**, no other check. |
 | `ApiKeyAuthenticationManager` | Bearer `cmn_…` → format + CRC check (no I/O) → SHA-256 → Valkey `apikey:{hash}` (60 s TTL) → on a miss, auth-service. Caches misses too, so garbage keys cannot hammer auth-service. Refuses an expired key from the cache. Then the `no_credit:{org}` flag → 402, except on the chat and model paths, where it adds `credit: none` and inference-service decides by the model. |
 | `ApiKeyFormat` | The key's shape and its checksum, so an obviously malformed key never costs a round trip. |
 | `McpAuthenticationManager` | `/mcp` only: Bearer `cmn_pat_…` → format + CRC check → SHA-256 → auth-service `POST /personal-tokens/exchange`, no cache, a pool of 8. |
@@ -103,7 +103,8 @@ routed.
   its resend and the password-reset request (202 for every address; the mail goes after the answer), password-reset confirm,
   `PUT /accounts/{id}` (name only), `POST /accounts/{id}/email-change` and the public `POST /accounts/confirm-email` (the login moves
   only when the link mailed to the new address is used; other sessions stay), `GET /accounts/{id}/export`, `DELETE /accounts/{id}`.
-- Passwords: **Argon2id**. The hash never leaves this service and no `Out` record carries it.
+- Passwords: **Argon2id**. The hash never leaves this service and no `Out` record carries it. At most 4 checks run at once;
+  one that gets no turn within 2 s is 429 `rate_limit_exceeded` (`PasswordHashing`).
 - Verification, reset and e-mail change links: 24 h, 1 h and 24 h, single use, only the SHA-256 of the token stored. At most 3 unspent
   reset links exist per account in an hour, and the same number of verification links (the resend); the next request
   mails nothing (`AccountService.java` 36-44). A reset or a change of address ends the other reset links. The e-mail change has its own 3 an hour, and there the next request answers 429

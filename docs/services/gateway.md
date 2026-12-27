@@ -56,7 +56,7 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
    replaced — stamps it on the response at commit time, and registers the line it writes when the exchange
    ends, however it ends.
 2. **Five `WebFilter`s run before Spring Security.** `ShutdownDrain` refuses new work while the replica restarts,
-   `OriginFilter` guards the cookie endpoints and `/mcp`, `V1RequestFilter` checks framing and body size on `/v1/` and caps the body of `/mcp`,
+   `OriginFilter` guards the cookie endpoints and `/mcp`, `V1RequestFilter` checks framing and body size on `/v1/` and caps the body of every other route,
    `RegistrationFilter` closes sign-up and `BatchHiddenFilter` hides the batch paths when batch is not offered.
    The [path of a request](../requests/edge.md) follows the first checks one by one.
 3. **Authentication runs by path.** On `/v1/**` the API key is resolved by `ApiKeyAuthenticationManager` and
@@ -79,7 +79,7 @@ can happen next: the gateway writes a refusal itself, or the request reaches an 
 | Order | Component | Kind | What it decides |
 |---|---|---|---|
 | first | `AccessLogFilter` | `WebFilter` | the request id, the moment the request was accepted (the start of the request's clock), and the access line written on the way out |
-| +1 | `ShutdownDrain`, `OriginFilter`, `V1RequestFilter` | `WebFilter` | a replica that is restarting answers 503 `server_draining`; a browser `POST` to the five session endpoints must come from a console origin, and so must a browser's call to `/mcp`, whatever its method; framing, body size and credentials in the URL, for `/v1/`; the 1 MB cap of `/mcp` |
+| +1 | `ShutdownDrain`, `OriginFilter`, `V1RequestFilter` | `WebFilter` | a replica that is restarting answers 503 `server_draining`; a browser `POST` to the five session endpoints must come from a console origin, and so must a browser's call to `/mcp`, whatever its method; framing, body size and credentials in the URL, for `/v1/`; the 1 MB cap of every other route |
 | +2 | `RegistrationFilter` | `WebFilter` | `POST /auth/register` is 403 `registration_closed` unless `carmona.gateway.registration-open` is true |
 | +3 | `BatchHiddenFilter` | `WebFilter` | with `carmona.gateway.batch-enabled` false (the production profile), every method on `/v1/files/**` and `/v1/batches/**` is a 404 `not_found`, before the key is looked at |
 | next | Security chains | Spring Security | `apiKeys` on `/v1/**`, `mcp` on `/mcp` and `/mcp/`, the JWT chain everywhere else |
@@ -118,6 +118,10 @@ the model list: `chat-max-size` is one number set by hand for the deployment. 32
 inference-service holds a model with a window of 2,097,152 tokens to (2,097,152 × 16 bytes). It is a flood guard,
 not a model limit; each model's own bound is [inference-service's](inference-request-limits.md). A
 `chat-max-size` below `max-size` stops the gateway at start.
+
+Every route outside `/v1/` has one cap, `/mcp` included: 1 MB (1,048,576 bytes), a constant and no setting. Their
+bodies are small JSON. A declared length over it is 413 `request_too_large` at once and nothing is sent upstream; a
+chunked body, which these routes accept, is counted as it is read and gets the same 413 once it passes the cap.
 
 Two timeouts bound how long a body may take to arrive: `request-body.read-timeout` (10 s between reads) and
 `request-body.timeout` (60 s in all). Past either, the connection is cut, with a 408 `request_timeout` when an
@@ -176,8 +180,8 @@ JWKS fetch. An unknown token is a 401 `invalid_token`; anything else that is not
 `service_unavailable` with `Retry-After: 5`.
 
 The call then goes to mcp-service with `id-account`, `id-personal-token`, `mcp-scope` and the minted JWT as
-`Authorization`. The client's token never leaves the gateway. `/mcp` also has a body cap of 1 MB (1,048,576 bytes, 413
-`request_too_large`, chunked bodies counted as they are read), refuses a foreign `Origin` (403 `forbidden_origin`) and
+`Authorization`. The client's token never leaves the gateway. `/mcp` has the body cap of every route outside `/v1/`
+([1 MB](#what-v1requestfilter-refuses), 413 `request_too_large`), refuses a foreign `Origin` (403 `forbidden_origin`) and
 has a [flood bucket](#the-credit-gate-and-the-brake-that-does-not-gate) per token.
 
 A call through the gateway with that JWT, one that carries the claim `mcp`, may do only what the route says for the

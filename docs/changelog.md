@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-27, password checks take turns, and every request body has a cap
+
+account-service now runs [at most four password checks at once](services/account.md#passwords); the others wait up to 2 s for a turn and then answer 429 `rate_limit_exceeded` (sign-in, sign-up, the confirm of a password reset, the e-mail change, a new personal token and the operator's provision). The sign-in brake [gives such a try back](services/auth.md#wrong-passwords-at-sign-in). The gateway now takes [at most 1 MB of body](services/gateway.md#what-v1requestfilter-refuses) on every route outside `/v1/`, as it did on `/mcp`: more is 413 `request_too_large`.
+
 ## 2026-12-27, a dense Qwen opens as many slots as any other model
 
 A launch that asks no `slots` no longer holds a `qwen3_5` on one card to 16 for drafting: it [opens](services/catalog.md#what-a-launch-runs) as many as its room gives, up to 62, like every other model. A `qwen3_5` that drafts was measured at 39 slots on a 24 GB card, and 16 was the slowest there. A deployment that exists keeps its stored slots until a resume with `settings` or a change of model calculates them again. [Decision](reference/decisions.md#engineering).
