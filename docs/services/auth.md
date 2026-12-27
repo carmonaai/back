@@ -325,7 +325,7 @@ routed. Open internal endpoints carry no secret, and are protected only by not b
 | Method and path | Kind | Answer |
 |---|---|---|
 | `POST /auth/login` | public, anonymous | 200 with the token and the cookie, 401 `invalid_credentials`, 403 `email_not_verified` while unverified, or 429 `rate_limit_exceeded` after [10 wrong passwords](#wrong-passwords-at-sign-in) or without a [turn](account.md#passwords) for the check |
-| `POST /auth/register` | public, anonymous, **403 by default** | 202 when `registration-open` is true (400 for invalid input or a terms or privacy version that is not current, 503 when the mail fails), else 403 `registration_closed` |
+| `POST /auth/register` | public, anonymous, **403 by default** | 202 when `registration-open` is true (400 for invalid input or a terms or privacy version that is not current, 429 `rate_limit_exceeded` without a [turn](account.md#passwords) for the password, 503 when the mail fails), else 403 `registration_closed` |
 | `POST /auth/refresh` | public, the cookie | 200 with a new token and cookie (no cookie for one spent less than 10 seconds ago), or 401 |
 | `POST /auth/logout` | public, the cookie | 204, cookie expired |
 | `POST /auth/logout-all` | public, console session | 204, every session and personal token of the account ends, cookie expired |
