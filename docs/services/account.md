@@ -209,7 +209,7 @@ stay valid. The gateway closes only
 **Changing the e-mail uses the third link.** `POST /accounts/{id}/email-change` (signed in, own id, body
 `{email, password}`) takes a place of the same throttle first (3 per hour, `change_email` counted apart), whatever the
 address is, and the new address is stored with the link in `new_email`. No place left, or the account row held by
-another request: 429 `rate_limit_exceeded`, said to the signed-in caller only. Then the password is checked against
+another request or erased while this one waited for it: 429 `rate_limit_exceeded`, said to the signed-in caller only. Then the password is checked against
 the stored hash, read after that place was taken (a reset that held the account meanwhile has replaced it): a wrong or
 missing one is 403 `wrong_password` and its place stays used, so guesses are capped at 3 an hour per account. A right
 password answers 202 with an empty body in every case that follows, and only an address no account holds (verified or
@@ -353,8 +353,9 @@ requires STARTTLS. Without it a stack could send reset links that point at `loca
   export.
 - Both clients have a 1 s connect and 3 s read timeout, a circuit breaker, and a bulkhead of 25 calls.
   A 4xx from them is an answer and does not open the breaker.
-- account-service's own meter is `carmona.account.mail.failed`, the mails the mail server did not take, by `kind`;
-  it and the standard JVM and HTTP series are on port 8081, which is never published or routed. Health is at `/actuator/health` there.
+- account-service's own meter is `carmona.account.mail.failed`, by `kind`: the mails the mail server did not take and,
+  under `reset`, those not sent because the address could not be read again. It and the standard JVM and HTTP series are
+  on port 8081, which is never published or routed. Health is at `/actuator/health` there.
 
 ## Where to look
 

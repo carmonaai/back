@@ -122,6 +122,7 @@ One class, `EngineChooser`, picks what a model runs on a machine: the engine, it
     - vLLM runs the model on one card (a machine with one card);
     - the `model_type` is `qwen3_5` or `qwen3_5_moe`;
     - `config.json` says `mtp_num_hidden_layers` above 0 and states the sizes of the linear attention layers, and the repository's `model.safetensors.index.json` names a tensor that starts with `mtp.`;
+    - no layer, head or kernel number that the calculation reads from `config.json` is above 4,096 (no model has one);
     - it is not the tested pair;
     - the context, asked or calculated, is at most three quarters (`CONTEXT_SHARE`) of the tokens the engine's cache holds while it drafts (`ModelFacts.draftingTokens`, a formula from the engine's code);
     - [`launch.draft-tokens`](../operations/configuration.md#deployment-service) is not 0.
