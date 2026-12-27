@@ -80,7 +80,7 @@ When registration is open, `POST /auth/register` **answers 202 whether the email
 registered, or being registered twice at the same instant**. That is enumeration resistance: the endpoint cannot
 be used to ask whether an address has an account. It answers 400, with a `code` per rule (`invalid_name`, `invalid_email`, `invalid_password`), for an invalid name,
 email or password, 400 `terms_required` when the request does not name the current versions of the terms of use and
-the privacy notice (`termsVersion` and `privacyVersion`, see below), and a bare 503 when the mail fails (nothing is saved) or when auth-service gets no answer from this service in time (3 seconds), which does not undo a sign-up that is still running. A client repeats the call after a 503: it is safe and answers 202.
+the privacy notice (`termsVersion` and `privacyVersion`, see below), 429 `rate_limit_exceeded` when the password got no [turn](#passwords), the same for a known and an unknown address, and a bare 503 when the mail fails (nothing is saved) or when auth-service gets no answer from this service in time (3 seconds), which does not undo a sign-up that is still running. A client repeats the call after a 503: it is safe and answers 202.
 
 Behind it, the two cases are genuinely different, and `POST /accounts` shows it:
 
@@ -90,6 +90,7 @@ Behind it, the two cases are genuinely different, and `POST /accounts` shows it:
 | terms or privacy version not current | nothing is saved, no mail; checked before the email is looked up, so a known email gets it too | 400 `terms_required` |
 | new email | the account is saved and a verification email is sent in the same transaction | 201, `Location: /accounts/{id}` |
 | known email | the owner is sent a "you already have an account" email instead | 202 |
+| no [turn](#passwords) for the password within 2 s | nothing is saved, no mail; checked before the email is looked up, so a known email gets it too | 429 `rate_limit_exceeded` |
 | two at once | the loser hits the unique constraint and answers like a known email | 202 |
 | the mail server is down | `MailException` rolls the whole thing back | 503 |
 
@@ -138,11 +139,21 @@ answers for verified and unverified accounts alike and never carries a password 
 parallelism 1, 19 MiB of memory and 2 iterations. That is the OWASP minimum for Argon2id, and the code says so
 where it is written.
 
+**Password checks take turns.** A run holds 19 MiB, so at most 4 run at once (4 x 19 MiB = 76 MiB), whether for a
+sign-in, a sign-up, the confirm of a reset, an e-mail change or the operator's provision. A caller waits up to 2 s for
+a turn; without one the answer is 429 `rate_limit_exceeded` ("too many attempts, try again later") and the password
+was never looked at. It is a 429 and not a 503 because auth-service's breaker counts a 5xx as a failure and would
+close sign-in for everybody, while a 4xx is an answer. auth-service waits 3 s for account-service, so the wait stays
+under that. A reset refused this way rolls back and its link still works. An e-mail change refused this way has used
+one of its 3 places of the hour. Sign-up, the confirm of a reset and provision wait inside their transaction, so they
+hold a database connection while they wait.
+
 Two details make the login path uninformative in the other direction too:
 
 - **An unknown email costs the same as a known one.** The service hashes against a `DUMMY_HASH` of
-  `"carmona-timing-dummy"` when the lookup misses, so the response time does not reveal whether the address
-  exists.
+  `"carmona-timing-dummy"` when the lookup misses, and that run takes its turn like any other, so neither the
+  response time nor a 429 reveals whether the address exists. Sign-up hashes the password before it looks the
+  address up, for the same reason.
 - **Only a correct password learns that the email is unverified.** `POST /accounts/login` answers 401 `invalid_credentials`
   ("wrong email or password", the same bytes for a wrong password and an unknown email) for a
   wrong password, and 403 with "verify your email first: follow the link we sent" and the code
@@ -209,7 +220,8 @@ stay valid. The gateway closes only
 **Changing the e-mail uses the third link.** `POST /accounts/{id}/email-change` (signed in, own id, body
 `{email, password}`) takes a place of the same throttle first (3 per hour, `change_email` counted apart), whatever the
 address is, and the new address is stored with the link in `new_email`. No place left, or the account row held by
-another request or erased while this one waited for it: 429 `rate_limit_exceeded`, said to the signed-in caller only. Then the password is checked against
+another request or erased while this one waited for it: 429 `rate_limit_exceeded`, said to the signed-in caller only (and so is a password
+check that got no [turn](#passwords); its place stays used). Then the password is checked against
 the stored hash, read after that place was taken (a reset that held the account meanwhile has replaced it): a wrong or
 missing one is 403 `wrong_password` and its place stays used, so guesses are capped at 3 an hour per account. A right
 password answers 202 with an empty body in every case that follows, and only an address no account holds (verified or
@@ -295,18 +307,18 @@ gateway does not route them.
 | `POST /accounts/verify-email/resend` | public, no login | 202 for every address |
 | `POST /accounts/confirm-email` | public, no login | 204, or 400 `invalid_link` for a bad, used or expired link or an address taken meanwhile |
 | `POST /accounts/password-reset` | public, no login | 202 for every address |
-| `POST /accounts/password-reset/confirm` | public, no login | 204, or 400 `invalid_password` or `invalid_link` |
+| `POST /accounts/password-reset/confirm` | public, no login | 204, 400 `invalid_password` or `invalid_link`, or 429 `rate_limit_exceeded` |
 | `GET /accounts/{id}` | public, console session, self only | 200, or 403 for another id |
 | `PUT /accounts/{id}` | public, console session, self only | 200 with the new name, 400 `invalid_name`, or 403 for another id |
 | `POST /accounts/{id}/email-change` | public, console session, self only | 202 (link mailed, address taken or own: same bytes), 400 `invalid_email`, 403 `wrong_password` or for another id, 429 `rate_limit_exceeded` |
 | `GET /accounts/{id}/export` | public, console session, self only | 200 with the export |
 | `DELETE /accounts/{id}` | public, console session, self only | 204, or the 409 of organization-service |
-| `POST /accounts/login` | internal token, auth-service | 200, 401 `invalid_credentials` for a wrong password or unknown email, 403 `email_not_verified` while unverified |
-| `POST /accounts/provision` | internal token, the operator | 200 with the id, 400 for a refused request |
+| `POST /accounts/login` | internal token, auth-service | 200, 401 `invalid_credentials` for a wrong password or unknown email, 403 `email_not_verified` while unverified, 429 `rate_limit_exceeded` |
+| `POST /accounts/provision` | internal token, the operator | 200 with the id, 400 for a refused request, 429 `rate_limit_exceeded` |
 | `POST /accounts/lookup` | internal token, organization-service | 200 with the id, 404 |
 | `POST /accounts/lookup-many` | internal token, organization-service | 200 with the id, name and email of the known ids, 400 over 100 ids |
 | `GET /accounts` | internal token, nobody calls it | a page of accounts, size capped at 100 |
-| `POST /accounts` | internal token, auth-service | 201, 202, 400 for invalid input or a version that is not current, or 503 when mail fails |
+| `POST /accounts` | internal token, auth-service | 201, 202, 400 for invalid input or a version that is not current, 429 `rate_limit_exceeded`, or 503 when mail fails |
 
 An internal-token endpoint answers 401 without the header, before the body is read. The public reaches
 registration only through `POST /auth/register`, which the gateway's registration filter refuses while
@@ -360,7 +372,8 @@ requires STARTTLS. Without it a stack could send reset links that point at `loca
 ## Where to look
 
 - [AccountController.java](https://github.com/carmonaai/back/blob/main/api/account/src/main/java/ai/carmona/account/AccountController.java) — the contract, including the public and internal endpoints.
-- [AccountService.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/AccountService.java) — Argon2id, the dummy hash and the erasure order.
+- [PasswordHashing.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/PasswordHashing.java) — Argon2id, the dummy hash and the turns.
+- [AccountService.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/AccountService.java) — the erasure order.
 - [AccountTokens.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/AccountTokens.java) — issue and spend, in one statement.
 - [Mailer.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/Mailer.java) — the three emails and the console links.
 - [email_flows.sql](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/resources/db/migration/V2026.10.03.001__email_flows.sql) — the token table and the verified column.

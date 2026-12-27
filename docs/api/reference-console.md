@@ -35,7 +35,7 @@ instead, so the route does not say who has an account. 400 with `code` `invalid_
 400 `terms_required`, with the `detail` "accept the current terms of use and privacy notice", when either version is missing or is not
 the current one. It is checked before the email is looked up, so a known and an unknown address get the same answer, and nothing is
 saved and no email is sent. There is no route yet to read the current versions. The two versions are kept with the account until its
-email is verified, then they become two acceptances in its data export. 403 `registration_closed`. 503, a bare answer that does not tell the cause. Among others: the email could not be sent (the sign-up is rolled back, nothing is saved), or auth-service stopped waiting for account-service (3 seconds) while account-service went on to save the account. A 503 on this route may therefore hide a saved account. Repeat the call: it is safe and answers 202.
+email is verified, then they become two acceptances in its data export. 403 `registration_closed`. 429 `rate_limit_exceeded` when the password got no [turn](../services/account.md#passwords) within 2 s; a known and an unknown address get it alike, so repeat the call. 503, a bare answer that does not tell the cause. Among others: the email could not be sent (the sign-up is rolled back, nothing is saved), or auth-service stopped waiting for account-service (3 seconds) while account-service went on to save the account. A 503 on this route may therefore hide a saved account. Repeat the call: it is safe and answers 202.
 
 ### POST /accounts/verify-email
 
@@ -80,7 +80,8 @@ password is right and the email is not verified yet; `POST /accounts/verify-emai
 address within 15 minutes, counted from the first: from that address the right password is refused too, other
 addresses are not, and a password reset clears the count. That clear is best effort: if it fails, the reset still
 succeeds and the count runs out on its own within 15 minutes
-([auth-service](../services/auth.md#wrong-passwords-at-sign-in)).
+([auth-service](../services/auth.md#wrong-passwords-at-sign-in)). 429 `rate_limit_exceeded` without `Retry-After`
+also answers when the password got no [turn](../services/account.md#passwords) within 2 s; that try is not counted.
 
 ### POST /auth/refresh
 
@@ -160,7 +161,8 @@ curl -s -X POST "$G/auth/personal-tokens" -H "Authorization: Bearer $TOKEN" -H "
 201 with `id`, `name`, `scope`, `hint`, `token`, `createdAt` and `expiresAt`, a `Location` header and
 `Cache-Control: no-store`. 400 `invalid_name`, `invalid_scope` or `invalid_expires_in_days`; 403
 `wrong_password`; 409 `token_limit_reached` (10 tokens that have not expired); 429 `rate_limit_exceeded` after
-5 wrong passwords, until an hour after the fifth attempt.
+5 wrong passwords, until an hour after the fifth attempt, and when the password got no
+[turn](../services/account.md#passwords) within 2 s (that attempt is not counted).
 
 ### GET /auth/personal-tokens
 
@@ -215,7 +217,7 @@ curl -s -X POST "$G/accounts/password-reset/confirm" -H "Content-Type: applicati
   -d '{"token":"...","password":"a-new-password"}'
 ```
 
-204. 400 `invalid_password` for a password outside 8 to 128 characters (the link is not used up), or 400 `invalid_link` for a bad, used or expired link.
+204. 400 `invalid_password` for a password outside 8 to 128 characters (the link is not used up), or 400 `invalid_link` for a bad, used or expired link. 429 `rate_limit_exceeded` when the password got no [turn](../services/account.md#passwords) within 2 s (the link is not used up).
 
 ### GET /accounts/{id}
 
@@ -244,7 +246,7 @@ curl -s -X POST "$G/accounts/$ACCOUNT/email-change" -H "Authorization: Bearer $T
   -H "Content-Type: application/json" -d '{"email":"ana.new@example.com","password":"..."}'
 ```
 
-202 with no body, and the same bytes whether a link was mailed to the new address, the address belongs to another account (verified or not), or it is the account's own: only the mailbox of the new address tells. When a link is mailed, a notice also goes to the old address, naming the new one masked (`a***@example.com`) and saying that nothing changed yet. The link (24 hours, one use) is posted to `POST /accounts/confirm-email`; the login changes only then, and other sessions stay open. 400 `invalid_email` for an address outside the rule (checked first). 403 `wrong_password` for a wrong or missing password (never 401, which would sign the console out). 429 `rate_limit_exceeded` with detail "too many attempts, try again later" when the account has used its 3 requests of the hour: every request takes a place, a wrong password included, so a password cannot be guessed here faster than 3 an hour; the same 429 answers when another request holds the account at that moment or has just erased it. Pending links die when one of them is used and when the password is reset. The console page that receives the link is `/confirm-email?token=...`.
+202 with no body, and the same bytes whether a link was mailed to the new address, the address belongs to another account (verified or not), or it is the account's own: only the mailbox of the new address tells. When a link is mailed, a notice also goes to the old address, naming the new one masked (`a***@example.com`) and saying that nothing changed yet. The link (24 hours, one use) is posted to `POST /accounts/confirm-email`; the login changes only then, and other sessions stay open. 400 `invalid_email` for an address outside the rule (checked first). 403 `wrong_password` for a wrong or missing password (never 401, which would sign the console out). 429 `rate_limit_exceeded` with detail "too many attempts, try again later" when the account has used its 3 requests of the hour: every request takes a place, a wrong password included, so a password cannot be guessed here faster than 3 an hour; the same 429 answers when another request holds the account at that moment or has just erased it, and when the password got no [turn](../services/account.md#passwords) within 2 s (that request has used its place). Pending links die when one of them is used and when the password is reset. The console page that receives the link is `/confirm-email?token=...`.
 
 ### GET /accounts/{id}/export
 
@@ -475,7 +477,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 | 401 | `invalid_credentials` | Login |
 | 403 | `email_not_verified` | Login |
 | 403 | `wrong_password` | Change my email, create a personal token |
-| 429 | `rate_limit_exceeded` | Login (10 wrong passwords for one e-mail from one address), change my email (the account's 3 requests an hour are used, or the account's row is held or the account was erased in that moment), create a personal token (5 wrong passwords) |
+| 429 | `rate_limit_exceeded` | Login (10 wrong passwords for one e-mail from one address, or no turn for the password), register and password reset confirm (no turn for the password), change my email (the account's 3 requests an hour are used, the account's row is held or the account was erased in that moment, or no turn for the password), create a personal token (5 wrong passwords, or no turn for the password) |
 | 400 | `invalid_name`, `invalid_scope`, `invalid_expires_in_days` | Create a personal token |
 | 409 | `token_limit_reached` | Create a personal token |
 | 403 | `manager_required` | API keys, Members |

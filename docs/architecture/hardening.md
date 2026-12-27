@@ -105,16 +105,21 @@ the simulator engine, which is built locally and never pulled. Readiness is a re
 ```java
 // OWASP minimum for Argon2id: m=19 MiB, t=2, p=1.
 private static final Argon2PasswordEncoder ENCODER = new Argon2PasswordEncoder(16, 32, 1, 19 * 1024, 2);
+
 // Checked when the email is unknown, so a miss costs the same Argon2 run as a hit.
 private static final String DUMMY_HASH = ENCODER.encode("carmona-timing-dummy");
 ```
 
 Salt 16 bytes, hash 32 bytes, parallelism 1, 19 MiB of memory, 2 iterations — the OWASP floor, in
-[AccountService.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/AccountService.java).
+[PasswordHashing.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/PasswordHashing.java).
 `spring-security-crypto` and `bcprov-jdk18on` are its dependencies, and the encoded hash lives in
 `AccountModel` only: `AccountOut` carries an id, a name and an email, which is what makes
 `GET /accounts/{id}/export` safe to return to its owner. The dummy hash is what stops an unknown email
 answering measurably faster than a known one.
+
+A run holds 19 MiB, so at most 4 run at once; a caller waits up to 2 s for a turn and then gets 429
+`rate_limit_exceeded` ([account-service](../services/account.md#passwords)). Every hash of the service goes through
+that one class.
 
 ## 3 · Tokens: RS256, verified locally (override 2)
 
@@ -252,8 +257,10 @@ a library, and none exists yet. The K8s manifest, tracing and an Alertmanager de
 
 ## Where to look
 
+- [PasswordHashing.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/PasswordHashing.java)
+  — the Argon2id encoder, the dummy hash and the turns.
 - [AccountService.java](https://github.com/carmonaai/back/blob/main/api/account-service/src/main/java/ai/carmona/account/AccountService.java)
-  — the Argon2id encoder, the dummy hash and the export/erasure order.
+  — the export and erasure order.
 - [JwtService.java](https://github.com/carmonaai/back/blob/main/api/auth-service/src/main/java/ai/carmona/auth/JwtService.java)
   — RS256, the 15-minute TTL and the JWKS it publishes.
 - [GatewayApplication.java](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/java/ai/carmona/gateway/GatewayApplication.java)
