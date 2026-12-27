@@ -4,6 +4,18 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-27, a dense Qwen opens as many slots as any other model
+
+A launch that asks no `slots` no longer holds a `qwen3_5` on one card to 16 for drafting: it [opens](services/catalog.md#what-a-launch-runs) as many as its room gives, up to 62, like every other model. A `qwen3_5` that drafts was measured at 39 slots on a 24 GB card, and 16 was the slowest there. A deployment that exists keeps its stored slots until a resume with `settings` or a change of model calculates them again. [Decision](reference/decisions.md#engineering).
+
+## 2026-12-26, a full disk has its own reason, and head numbers no model has no longer fail a launch
+
+A launch or a resume whose engine image finds no room on the machine's disk now ends `failed` with [`machine_disk_full`](api/reference-usage.md#deployments), not `engine_failed` ([the image pull](operations/own-machine.md#the-image-pull)). A `qwen3_5` or `qwen3_5_moe` whose `config.json` gives a layer, head or kernel number above 4,096 no longer makes the [launch](services/catalog.md#what-a-launch-runs) answer 500: it drafts nothing.
+
+## 2026-12-26, a reset that meets the erasure of its account answers like any other
+
+A password reset or a verification resend that meets the erasure of its account now answers 202 like any other, where it answered 500; an [e-mail change](services/account.md#the-three-links) in that moment answers 429. [`carmona.account.mail.failed`](operations/metrics.md) also counts, as `reset`, a reset mail not sent because the address could not be read again, and the warning is written also when the link cannot be taken back.
+
 ## 2026-12-26, a rented machine keeps the KV cache in its RAM too
 
 A launch on one card of a rented machine whose listing says its RAM now [keeps vLLM's KV cache in that RAM too](services/catalog.md#what-a-launch-runs): half of the RAM that goes with the card less 8 GiB, at most 40 GiB and none under 16, so a long prompt that comes again is not computed again once the card's cache has dropped it. Context, slots, model and precision are the same, and the customer is asked nothing. [`launch.kv-offload-gib`](operations/configuration.md#deployment-service) sets the most, 0 turns it off; a machine of your own never gets it. The [limits are recorded](reference/gaps-ceilings.md), row 152.

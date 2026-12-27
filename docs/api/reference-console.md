@@ -475,7 +475,7 @@ curl -s -X DELETE "$G/organizations/$ORG/api-keys/$KEY_ID" -H "Authorization: Be
 | 401 | `invalid_credentials` | Login |
 | 403 | `email_not_verified` | Login |
 | 403 | `wrong_password` | Change my email, create a personal token |
-| 429 | `rate_limit_exceeded` | Login (10 wrong passwords for one e-mail from one address), change my email (the account's 3 requests an hour are used), create a personal token (5 wrong passwords) |
+| 429 | `rate_limit_exceeded` | Login (10 wrong passwords for one e-mail from one address), change my email (the account's 3 requests an hour are used, or the account's row is held or the account was erased in that moment), create a personal token (5 wrong passwords) |
 | 400 | `invalid_name`, `invalid_scope`, `invalid_expires_in_days` | Create a personal token |
 | 409 | `token_limit_reached` | Create a personal token |
 | 403 | `manager_required` | API keys, Members |
