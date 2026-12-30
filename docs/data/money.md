@@ -256,7 +256,7 @@ three are null on an unmetered line.
 - **The close.** The line closes on every exit from `serving` and `switching_model` (the move of a change of model from the one to the other closes nothing) and when such a change is to stop the old engine (a new line opens when the change ends `done` or `rolled_back`), never below `billed_until`: at the first miss if no good
   read followed it, else at `now`. So a dead engine is not billed while the watch makes up its mind (ten misses 30
   seconds apart, about 5 to 6 minutes). A rented machine is not debited in reais at all, and its cost in US dollars,
-  what the provider charges, does not stop when its engine dies: it runs until the delete of its pod is answered.
+  what the provider charges, does not stop when its engine dies: it runs until its pod is proven gone.
 - **A price of 0.** The line moves with an amount of 0 and billing is not called: no ledger row, balance row or flag,
   and the line is never refused or stopped for credit.
 - **When it fails.** Billing not reached (any status but 400 or 422): the pass stops with one WARN
