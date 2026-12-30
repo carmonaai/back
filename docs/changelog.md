@@ -4,6 +4,14 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-30, the model list can keep one publisher's repositories
+
+`GET /catalog/models` takes [`author`](services/catalog.md#models), the name of a user or an organization on Hugging Face, and lists that publisher's repositories only; the MCP tool [`models_search`](services/mcp.md) takes it too. `author=unsloth` lists what Unsloth publishes. The models are read from Hugging Face, like every list of the catalog, and the same rows are hidden.
+
+## 2026-12-30, draft heads are no longer versions, and a model with no task is listed
+
+The `dflash-`, `dspark-` and `lilicorr-` files of a GGUF repository are no longer [versions](services/catalog.md#gguf-repositories) of its model: the smallest one, whose header speaks for the repository, could be such a draft head and have the whole repository refused. A safetensors repository with bitsandbytes weights, or with `bits` and no `quant_method` (MLX), is now `model_not_runnable` at the [lookup](services/catalog.md#models) and the launch, and is in no list, smaller versions included, since the engine cannot load it. A repository the hub gives no task is now listed when it shows a chat template, in both formats, so the Hugging Face list is wider than before, for every publisher. `TQ1_0`, `TQ2_0` and `NVFP4` are read as the quantization word of a file.
+
 ## 2026-12-27, password checks take turns, and every request body has a cap
 
 account-service now runs [at most four password checks at once](services/account.md#passwords); the others wait up to 2 s for a turn and then answer 429 `rate_limit_exceeded` (sign-in, sign-up, the confirm of a password reset, the e-mail change, a new personal token and the operator's provision). The [sign-in brake](services/auth.md#wrong-passwords-at-sign-in) and the [count for a new personal token](services/auth.md#personal-tokens) give such a try back. The gateway now takes [at most 1 MB of body](services/gateway.md#what-v1requestfilter-refuses) on every route outside `/v1/`, as it did on `/mcp`: more is 413 `request_too_large`.
