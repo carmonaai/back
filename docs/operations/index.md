@@ -208,8 +208,10 @@ cloned the repository. The alternative — a CI-only test suite — would make "
 have to push a branch to answer.
 
 **The same checks locally and in CI.** CI runs the same `mvn -B verify`, the same `compose up`, and the same
-`smoke.sh`, on the simulated engine. The GPU-only checks are excluded because GitHub's runners have no GPU; that is
-the one genuine difference, and it is stated rather than papered over with a stub.
+`smoke.sh`, on the simulated engine. There are two genuine differences, and they are stated rather than papered over
+with a stub. The GPU-only checks are excluded because GitHub's runners have no GPU. And on a Windows computer
+`mvn -B verify` skips `VmBootScriptTest`, the tests of the boot script of a rented virtual machine; CI runs them on
+Linux.
 
 **Observability as operator tools, not as a product.** Prometheus and Grafana run inside the compose network,
 hold no data worth keeping (15 days of local TSDB) and publish nothing. That keeps the prototype's attack
