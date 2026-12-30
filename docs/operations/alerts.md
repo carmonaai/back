@@ -43,7 +43,7 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 | [`OrphanEngineStopped`](#orphanenginestopped) | `pipeline-health` | the audit stopped an engine that no deployment owned, in the last 10 minutes | - | warning |
 | [`MeterFailing`](#meterfailing) | `pipeline-health` | the passes of the machine meter keep failing with one reason | 5m | warning |
 | [`MeterLagHigh`](#meterlaghigh) | `pipeline-health` | `carmona_deployment_meter_unbilled_seconds` is over 900 | 10m | warning |
-| [`RentalStrayDeleted`](#rentalstraydeleted) | `pipeline-health` | the sweep deleted a rented machine that no deployment owned, in the last 10 minutes | - | warning |
+| [`RentalStrayDeleted`](#rentalstraydeleted) | `pipeline-health` | the sweep deleted a rented machine, or a disk that bills, that no deployment owned, in the last 10 minutes | - | warning |
 | [`RentalSweepFailing`](#rentalsweepfailing) | `pipeline-health` | the sweep of the provider account keeps failing: a delete, a read, or no provider key while a run is open | 10m | critical |
 | [`ReplicaUnhealthy`](#replicaunhealthy) | `engine-replicas` | the health gate has an engine replica out of rotation | 1m | warning |
 | [`ReplicaWentUnhealthy`](#replicawentunhealthy) | `engine-replicas` | a replica was taken out of rotation at least once in the last 10 minutes | - | warning |
@@ -189,8 +189,8 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### RentalStrayDeleted
 
-**Means:** the [sweep](rented-machines.md#the-sweep) of deployment-service, which every minute holds the pods of the provider account against its rows, found a pod that no deployment owned and deleted it (`carmona_rental_sweep_total`, `result="pod_deleted"`). It ran at the provider's price with nothing to bill it to. One pod is enough; a template costs nothing and does not fire it. As with `DeploymentFailed`, a delete right after a restart counts, and one in a stretch of over 10 minutes without a scrape is missed.
-**First look:** the `deployment` container's log line that starts with `rental sweep: deleted the pod`. It names the deployment and the run.
+**Means:** the [sweep](rented-machines.md#the-sweep) of deployment-service, which every minute holds the pods of the provider account against its rows, found a pod or a disk that bills that no deployment owned, or a second pod of a run, and deleted it (`carmona_rental_sweep_total`, `result="pod_deleted"`). It ran at the provider's price with nothing to bill it to. One is enough; a template costs nothing and does not fire it. As with `DeploymentFailed`, a delete right after a restart counts, and one in a stretch of over 10 minutes without a scrape is missed.
+**First look:** the `deployment` container's log line that starts with `rental sweep: deleted the pod` (or `the disk`). It names the deployment and the run.
 **Usual cause:** a delete of the run's machine that was lost, a rent whose answer was lost, or a second installation on the same provider key.
 **Fix:** find why the run did not delete its own machine. One provider key serves one installation.
 
