@@ -252,7 +252,7 @@ three are null on an unmetered line.
   between the two, the next pass rebuilds the same slice and key and billing writes nothing. Two workers make one row
   and one move; the loser counts `lost_race`.
 - **The first miss.** When the watch misses the engine's health, the line keeps that moment in `first_miss_at` and the
-  meter bills nothing past it. A good read clears it, and the held time is billed then.
+  meter bills nothing past it, and the deployment's `costSoFarMicroBrl` and `servedSeconds` count the line no further. A good read clears it, and the held time is billed, and counted, then.
 - **The close.** The line closes on every exit from `serving` and `switching_model` (the move of a change of model from the one to the other closes nothing) and when such a change is to stop the old engine (a new line opens when the change ends `done` or `rolled_back`), never below `billed_until`: at the first miss if no good
   read followed it, else at `now`. So a dead engine is not billed while the watch makes up its mind (ten misses 30
   seconds apart, about 5 to 6 minutes). A rented machine is not debited in reais at all, and its cost in US dollars,
