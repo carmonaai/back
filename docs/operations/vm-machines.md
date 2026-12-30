@@ -19,7 +19,7 @@ A machine may take `rental.vm.renting-timeout` (30 minutes) to come up. The sett
 A provider of virtual machines sells types of machine, not particular machines. An offer is `<provider>:<type>@<region>:<cards>`, with 1, 2, 4 or 8 cards, the region written without spaces and the whole of 64 characters at most, what a launch takes; an offer whose id does not fit is not offered.
 
 - **A machine of its own.** Every time an offer is read it gets a new machine id, `<provider>:<uuid>`. The launch writes it on the machine of the deployment, which keeps it through a pause and a resume. So two deployments on one type are two machines, and one never shows the other's type as held.
-- **The catalog.** Each provider with a readable key is a source of the [catalog](../services/catalog.md#machines), read every 5 minutes on the catalog's own threads, so that no request waits for it: one row for each type and region, priced as its fewest cards. An organization that may rent reads it as a [Lium row](rented-machines.md#what-the-catalog-shows), one row for each number of cards the model fits. Which providers have a source is settled at start, so a key added later needs a restart. With a Runcrate key the public price list of Runcrate is not read.
+- **The catalog.** Each provider with a readable key is a source of the [catalog](../services/catalog.md#machines). Its list is kept 5 minutes and refreshed by a read, not by a timer: a read of the catalog or of the presets that finds none, or an older one, starts the next one on the catalog's own threads and does not wait for it. The source gives one row for each type and region, priced as its fewest cards. An organization that may rent reads it as a [Lium row](rented-machines.md#what-the-catalog-shows), one row for each number of cards the model fits. Which providers have a source is settled at start, so a key added later needs a restart. With a Runcrate key the public price list of Runcrate is not read.
 - **The disk.** The rule is [that of every rented machine](rented-machines.md#the-disk-a-model-has-to-fit-in), the weights and 40 GiB more, held against what the provider's client says Docker gets of the disk. `rental.docker-disk-share` is Lium's alone.
 - **The driver.** An offer that names no driver is taken to start every engine image, because the machine installs the driver it needs at its first boot. A driver it does name keeps no offer out, because `rental.min-driver` is not asked of a virtual machine, and it counts for `engine.image` alone: that image needs [`rental.vllm-min-driver`](rented-machines.md#what-can-be-offered) or newer, and of the 615 series 615.71.09 or newer.
 
@@ -31,7 +31,7 @@ A client gives a new machine `rental/vm-boot.sh` of the deployment service as it
 
 1. sets the machine to power itself off 25 hours after its first boot, before anything that can fail, and does it again at every boot;
 2. closes the firewall to all but the agent (7870) and the engine (7871), and port 22 where the provider needs it, with keys only; a container can ask the metadata address, where the user data and so the key is, for nothing but DNS;
-3. installs driver 595 where an older one is there, and restarts once;
+3. installs driver 595 where none or an older one is there, and restarts once;
 4. installs Docker and the NVIDIA container toolkit where they are missing, and keeps Docker's data on the large disk where the machine has one mounted at `/ephemeral`;
 5. starts the machine agent over TLS, as [a machine of your own](own-machine.md) runs it in TLS mode.
 
