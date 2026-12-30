@@ -1,7 +1,7 @@
 # CI and shipping
 
 Six GitHub Actions workflows live in `back`. `ci` proves the code, in ten jobs: the cheap checks, the build and tests of every module in seven jobs side by side, the whole
-stack with its smoke test, and the machine agent's tests. `check` tests a change before it reaches `main`. `docs` builds this site and publishes it. `agent-image` publishes the machine agent's image, `agent-rental-image` the one for rented machines. `engine-image-basalt` publishes the image of the basalt engine. This page says what each one does, step by step, what the
+stack with its smoke test, and the machine agent's tests. `check` tests a change before it reaches `main`. `docs` builds this site and publishes it. `agent-image` publishes the machine agent's image, `agent-rental-image` the one for pods rented from Lium. `engine-image-basalt` publishes the image of the basalt engine. This page says what each one does, step by step, what the
 credentials and repository settings are, and the order in which repositories have to be merged. It describes the files as
 they are today; the files win if they disagree.
 
@@ -11,7 +11,7 @@ they are today; the files win if they disagree.
 | `check` | `.github/workflows/check.yaml` | a push to a branch `check/**` | runs what the change against `main` can affect ([below](#the-check-workflow)) |
 | `docs` | `.github/workflows/docs.yaml` | a push to `main` or a pull request that changes the docs, and a manual run | builds the site with `--strict` and checks it against the code; a push or a manual run deploys it to GitHub Pages, a pull request does not |
 | `agent-image` | `.github/workflows/agent-image.yaml` | a push to `main` that changes `machine-agent/**` or the workflow file, and a manual run on `main`; never a pull request | tests the machine agent, builds its image, pushes it to `ghcr.io` and attests it; [the runbook](own-machine.md#install-the-agent-on-the-machine) pulls it by digest |
-| `agent-rental-image` | `.github/workflows/agent-rental-image.yaml` | a manual run on `main` only | tests the machine agent, builds its image for rented machines, tests that image, pushes it to `ghcr.io` and attests it ([below](#the-agent-rental-image-workflow)) |
+| `agent-rental-image` | `.github/workflows/agent-rental-image.yaml` | a manual run on `main` only | tests the machine agent, builds its image for pods rented from Lium, tests that image, pushes it to `ghcr.io` and attests it ([below](#the-agent-rental-image-workflow)) |
 | `engine-image-basalt` | `.github/workflows/engine-image-basalt.yaml` | a push to `main` that changes `engine-images/basalt/**` or the workflow file, and a manual run on `main`; never a pull request | tests the entry point, builds the basalt engine image, runs it on the CPU in its test mode, and only then pushes it to `ghcr.io` and attests it; [the runbook](own-machine.md) verifies it |
 
 ## The `ci` workflow
@@ -240,7 +240,7 @@ change before you push it, install them and run the command CI runs, `mkdocs bui
 
 ## The `agent-rental-image` workflow
 
-`agent-rental-image.yaml` publishes the image of the agent for a machine that is reached over the open internet (`machine-agent/Dockerfile.rental`): Ubuntu 24.04 by digest, the docker engine, the NVIDIA container toolkit, the agent and an ssh server, with the entry script `rental-start.sh`. [TLS mode](own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet) says what the agent does inside it.
+`agent-rental-image.yaml` publishes the image of the agent for a pod rented from Lium, which is reached over the open internet (`machine-agent/Dockerfile.rental`): Ubuntu 24.04 by digest, the docker engine, the NVIDIA container toolkit, the agent and an ssh server, with the entry script `rental-start.sh`. [TLS mode](own-machine.md#tls-mode-for-a-machine-reached-over-the-open-internet) says what the agent does inside it.
 
 - **Trigger.** `workflow_dispatch` only, which the job refuses off `main`. It has no push trigger on purpose: publishing this image is a decision, not a side effect of a change in `machine-agent/`. `docker/check-copies.sh` fails when a push trigger stands in the file.
 - **Pins.** The Dockerfile names the base by digest, writes every package of its install line as `name=exact-version` and checks the two repository keys by sha256. A step of the workflow, and the same two greps in `docker/check-copies.sh`, fail a package without `=`. A version that leaves its repository makes the build fail loudly; the fix is to bump the line from the repository's own index.
