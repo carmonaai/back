@@ -407,12 +407,12 @@ groups:
           sum(carmona_rental_sweep_total{result="pod_deleted"} > 0 and on (job, instance) (time() - process_start_time_seconds < 600))
         labels: {severity: warning}
         annotations:
-          summary: "a rented machine that no deployment owned was deleted in the last 10m"
+          summary: "a rented machine, or a disk of one, that no deployment owned was deleted in the last 10m"
           description: >-
-            deployment-service's sweep of the provider account found a pod with this platform's name that no deployment owned, and deleted it. It
-            ran, at the provider's price, with nothing to bill it to. The log line starts with "rental sweep: deleted the pod" and names the
-            deployment and the run it was made for. Find why that run did not delete its own machine, and that no second installation uses the
-            same provider key.
+            deployment-service's sweep of the provider account found a machine or a disk with this platform's name that no deployment owned, and
+            deleted it. It ran up cost at the provider with nothing to bill it to. The log line starts with "rental sweep: deleted the pod" or
+            "deleted the disk" and names the deployment and the run it was made for. Find why that run did not delete its own machine and its disk,
+            and that no second installation uses the same provider key.
 
       # A sweep that cannot work leaves money running with nobody to stop it, hence critical. A pass runs a minute after the last one ended (PT60S) and
       # each call to the provider waits at most 20 s, so a failure that lasts counts again within about 2 minutes: 3m of window joins it into one. One bad
@@ -428,7 +428,7 @@ groups:
           description: >-
             deployment-service's sweep of the provider account has failed pass after pass, so a rented machine that nothing else ends can go on
             costing money. Look at the provider's own page and end there by hand every machine that no deployment should have. Check the
-            provider's key file: without a readable key nothing is deleted, and the key is read at the start. The log lines start with "rental
+            provider's key file: without a readable key nothing is deleted, and Lium's key is read at the start. The log lines start with "rental
             sweep:" and say which it is, a list that cannot be read, a delete that is refused (of a template too) or no key.
 
   # The replica gates and the engine contract (DeepInfer packages WP-03, WP-08 and WP-09B). Every inference-service replica exports
