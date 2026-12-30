@@ -197,7 +197,8 @@ Valkey holds nine kinds of key, each with one writer (the full list, with every 
 - `session:closed:{account}` is the time the account's sessions were last closed by a password reset or an erasure,
   kept for 2 minutes, so a sign-in that was already on its way opens none.
 - `login:pw:…` and `pat:pw:{account}` count password tries: at sign-in per e-mail and client address, both as
-  SHA-256, for 15 minutes; and for a new personal token per account, for an hour.
+  SHA-256, for 15 minutes; and for a new personal token per account, for an hour from the last attempt that went
+  to the check.
 - `usage:events` is a stream, written as each request ends and drained by a relay; Valkey runs with
   `--appendonly yes --appendfsync everysec` in a volume, so losing Valkey loses about a second.
 

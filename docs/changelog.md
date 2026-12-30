@@ -6,11 +6,11 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 
 ## 2026-12-27, password checks take turns, and every request body has a cap
 
-account-service now runs [at most four password checks at once](services/account.md#passwords); the others wait up to 2 s for a turn and then answer 429 `rate_limit_exceeded` (sign-in, sign-up, the confirm of a password reset, the e-mail change, a new personal token and the operator's provision). The sign-in brake [gives such a try back](services/auth.md#wrong-passwords-at-sign-in). The gateway now takes [at most 1 MB of body](services/gateway.md#what-v1requestfilter-refuses) on every route outside `/v1/`, as it did on `/mcp`: more is 413 `request_too_large`.
+account-service now runs [at most four password checks at once](services/account.md#passwords); the others wait up to 2 s for a turn and then answer 429 `rate_limit_exceeded` (sign-in, sign-up, the confirm of a password reset, the e-mail change, a new personal token and the operator's provision). The [sign-in brake](services/auth.md#wrong-passwords-at-sign-in) and the [count for a new personal token](services/auth.md#personal-tokens) give such a try back. The gateway now takes [at most 1 MB of body](services/gateway.md#what-v1requestfilter-refuses) on every route outside `/v1/`, as it did on `/mcp`: more is 413 `request_too_large`.
 
 ## 2026-12-27, a dense Qwen opens as many slots as any other model
 
-A launch that asks no `slots` no longer holds a `qwen3_5` on one card to 16 for drafting: it [opens](services/catalog.md#what-a-launch-runs) as many as its room gives, up to 62, like every other model. A `qwen3_5` that drafts was measured at 39 slots on a 24 GB card, and 16 was the slowest there. A deployment that exists keeps its stored slots until a resume with `settings` or a change of model calculates them again. [Decision](reference/decisions.md#engineering).
+A launch that names no `slots` no longer holds a `qwen3_5` on one card to 16 for drafting: it [opens](services/catalog.md#what-a-launch-runs) as many as its room gives, up to 62, like every other model on vLLM. A `qwen3_5` that drafts was measured at 39 slots on a 24 GB card, and 16 was the slowest there. A deployment that exists keeps its stored slots until a resume with `settings` or a change of model calculates them again. [Decision](reference/decisions.md#engineering).
 
 ## 2026-12-26, a full disk has its own reason, and head numbers no model has no longer fail a launch
 
@@ -30,7 +30,7 @@ A launch of a `qwen3_5_moe` model whose repository ships a drafting head now [dr
 
 ## 2026-12-26, a large machine runs more requests at once
 
-A launch that asks no `slots` now [opens](services/catalog.md#what-a-launch-runs) one for every 16,384 tokens of nine tenths of the room, up to 62, where that is more than the one for every 4,096, up to 16, that it opened before; the context does not change. A `qwen3_5` on one card stays at 1 to 16 unless `launch.draft-tokens` is 0. A deployment that exists keeps its stored slots until a resume with `settings` or a change of model calculates them again. [Decision](reference/decisions.md#engineering).
+A launch that names no `slots` now [opens](services/catalog.md#what-a-launch-runs) one for every 16,384 tokens of nine tenths of the room, up to 62, where that is more than the one for every 4,096, up to 16, that it opened before; the context does not change. A `qwen3_5` on one card stays at 1 to 16 unless `launch.draft-tokens` is 0. A deployment that exists keeps its stored slots until a resume with `settings` or a change of model calculates them again. [Decision](reference/decisions.md#engineering).
 
 ## 2026-12-26, a whole answer nobody takes ends its connection
 
