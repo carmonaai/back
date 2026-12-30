@@ -21,9 +21,9 @@ A customer who is about to launch a model needs three answers first: which machi
 Chosen: the catalog is a package of deployment-service, behind three `GET` routes of the gateway. It stores nothing and has no table. [Catalog](../services/catalog.md) describes it.
 
 - **One fit rule.** The catalog calls `ModelFacts.fits`, the call a launch makes, with the same overhead and the same width of the key-value cache. A market machine is sized at 0.90 of its memory, because no engine runs on it. The console shows the verdict and the reason, and does no arithmetic of its own.
-- **Threads and permits of its own.** The price sources refresh on two threads that are not the scheduling pool. The Hugging Face reads have a bulkhead of two places and a pacer of one operation a second for the instance, and they take no permit of the launch. So a catalog read cannot starve the pipeline or refuse a launch.
+- **Threads and permits of its own.** The price sources refresh on threads of the catalog's own, not on the scheduling pool. The Hugging Face reads have a bulkhead of two places and a pacer of one operation a second for the instance, and they take no permit of the launch. So a catalog read cannot starve the pipeline or refuse a launch.
 - **Information, not offers.** A market offer has `rentable` false and the reason `market_price_only`. A launch names only a machine the platform runs itself, and it never reads the catalog.
-- **Two sources and a rate.** The price lists that are on are `lium` and `runcrate` (`CatalogSources.MARKET_SOURCES`), and the exchange rate is the central bank's. A change of that set is an edit and a deploy.
+- **Two public price lists and a rate.** The public price lists that are on are `lium` and `runcrate` (`CatalogSources.MARKET_SOURCES`), and the exchange rate is the central bank's. A change of that set is an edit and a deploy. A [provider of virtual machines](../operations/vm-machines.md) with a key is a source too, and with a Runcrate key the public list of Runcrate is not read.
 
 ### Consequences
 
@@ -32,7 +32,7 @@ Chosen: the catalog is a package of deployment-service, behind three `GET` route
 - **Caches belong to a replica,** and a failure is never kept. Two replicas read a cold key once each, and two customers who ask one cold key at the same moment both read it.
 - **No throttle of its own for an account.** The gateway's flood brake counts the calls like any other. One customer's reads share the two places of the instance and can make another's answer 503; they cannot touch a launch.
 - **A pass is not a proof.** Sliding-window and latent attention count as full attention, so such a model is counted larger than the engine holds (a linear-attention layer is not counted), and the launch refuses more models than before. On one card the engine's own part grows with the weights by a rule from few measurements, so a refusal there can be early ([recorded ceilings](../reference/gaps-ceilings.md)).
-- **Market offers come from two sources only,** and a card that is under 16 GB or that `catalog/gpus.json` does not name is left out.
+- **Market offers come from those lists and the providers the platform rents from only,** and a card that is under 16 GB or that `catalog/gpus.json` does not name is left out of the public lists and of Lium's offers. The offers of a [provider of virtual machines](../operations/vm-machines.md) are not held to the 16 GB floor, and [UpCloud](../operations/providers/upcloud.md) offers only cards that `catalog/gpus.json` names.
 
 ## More information
 

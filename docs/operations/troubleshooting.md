@@ -155,7 +155,7 @@ You set `FLEET=1` on a stack that was not started with `compose.fleet.yaml`. Sta
 
 ### The alert `RentalSweepFailing` fires
 
-A rented machine can be costing money with nobody to stop it: the [sweep](rented-machines.md#the-sweep) has failed for 10 minutes. Open the provider's own page and end there by hand every machine that no deployment should have. Then read the lines of the `deployment` container that start with `rental sweep:`. With no readable key, put the key in the file that `carmona.deployment.rental.api-key-file` names and restart deployment-service, because the key is read at the start. A list that cannot be read or a delete that is refused is the provider's or the database's to mend; the sweep tries again every minute. [The alert](alerts.md#rentalsweepfailing) has the causes by result.
+A rented machine can be costing money with nobody to stop it: the [sweep](rented-machines.md#the-sweep) has failed for 10 minutes. Open the provider's own page and end there by hand every machine that no deployment should have. Then read the lines of the `deployment` container that start with `rental sweep:`. With no readable key, put the key back in its file: for Lium the one that `carmona.deployment.rental.api-key-file` names, then restart deployment-service, because that key is read at the start; for a provider of virtual machines the one that `rental.providers.<id>.api-key-file` names, which is read at each call. A list that cannot be read or a delete that is refused is the provider's or the database's to mend; the sweep tries again every minute. [The alert](alerts.md#rentalsweepfailing) has the causes by result.
 
 ## The docs site
 

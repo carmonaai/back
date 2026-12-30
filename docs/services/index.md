@@ -233,7 +233,7 @@ first customer.
 
     ---
 
-    `deployment-service`: the machines that can be offered and the models that exist, read from public sites and stored nowhere.
+    `deployment-service`: the machines that can be offered and the models that exist, read from public sites and the providers the platform rents from, and stored nowhere.
 
 -   **[Batch](batch.md)**
 
