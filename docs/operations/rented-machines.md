@@ -62,7 +62,7 @@ The list of machines is read from the provider and kept for 30 seconds. When an 
 - the machine's tier is `secure` or `spot`, it is not offered as spot only and no notice is scheduled on it;
 - it has at least three free ports and the sysbox runtime.
 
-The price cap and the two floors are the platform's own: they hold for every provider, on the price of the whole machine an hour, with what the provider charges for its disk and address.
+The price cap and the two floors are the platform's own: they hold for every provider, on the price of the whole machine an hour, with what the provider charges for its disk and address. So is the need for an agent image: a provider with none set offers nothing and rents nothing. Lium's is `rental.agent-image`, that of the providers of virtual machines is `rental.vm.agent-image`, empty as shipped.
 
 The image in `engine.image`, the one vLLM runs, asks more of the driver: `rental.vllm-min-driver` (595 as shipped, for [that image](own-machine.md#the-driver-the-engine-needs)). This is no rule of the offer, which stays for the other images. The [check before a change of model](../services/deployment.md#the-change-of-model) asks it where the new engine would run `engine.image`, of the driver the machine's cards say and not of the provider's list, and lets a driver it cannot read pass. A [launch](#the-gates-of-a-launch), a resume and [the rent](#what-a-rental-does) ask it of the image they would start, so a deployment that keeps an older vLLM image asks only `rental.min-driver`.
 
@@ -151,7 +151,7 @@ Every minute the deployment service lists, at each provider, the pods of its acc
 - Each provider is swept on its own. A list that cannot be read, or a database that does not answer, stops that provider's pass before anything of it is deleted, and no other provider's. A delete that fails is a warning, and the next pass tries again.
 - What a pass deletes and what it cannot do is counted in `carmona_rental_sweep_total` ([metrics](metrics.md)). A deleted pod or disk raises [`RentalStrayDeleted`](alerts.md#rentalstraydeleted), and a sweep that keeps failing raises [`RentalSweepFailing`](alerts.md#rentalsweepfailing). Both are only states in Grafana and Prometheus: nothing pages anybody.
 
-The sweep does not ask `rental.organizations`. It runs when the key file was read; with no readable key it does nothing, and writes a warning every pass while a run of a rented machine is open. Its log lines name the deployment and the run, never an id of the provider.
+The sweep does not ask `rental.organizations`. It runs at a provider whose key file was read; at one with no readable key it does nothing, and writes a warning every pass while a run of a rented machine is open. Its log lines name the deployment and the run, never an id of the provider.
 
 ## Make the provider's key
 
@@ -168,6 +168,8 @@ One key serves one installation: every pod is named with the fixed prefix `cm-`,
 ## When the key file is read
 
 The key is read once, at start. A missing or malformed file never stops the start. With no well formed key in it, a warning that names the setting (never the path or the content) is written when an organization is listed in `rental.organizations`, when a run of a rented machine is still open, or when the file could be read and is malformed. The public key file is read at each new rent.
+
+That key file is Lium's. The one of a provider of virtual machines (`rental.providers.<id>.api-key-file`) holds lines of 8 to 200 printable characters without spaces; an empty or missing one leaves that provider off. No provider of virtual machines has a client yet, so nothing reads one ([the settings](configuration.md#deployment-service)).
 
 `carmona.deployment.rental.organizations` lists the ids of the organizations that may rent a new machine, and nobody is listed by default. Emptying it stops new rents only: the key is still read and the [sweep](#the-sweep) goes on, so that what is already rented can be deleted.
 
