@@ -1,0 +1,14 @@
+Carmona vLLM engine image
+
+What is in this image
+  - The official vLLM 0.35.0 image (vllm/vllm-openai), by its digest, as the base, unchanged. vLLM is released under the
+    Apache License 2.0: https://github.com/vllm-project/vllm, tag v0.35.0. The base keeps the licences of what it carries,
+    and the NVIDIA terms for its CUDA libraries (/NGC-DL-CONTAINER-LICENSE).
+  - vllm-bnb-plugin 0.0.3, Apache License 2.0: https://github.com/vllm-project/vllm-bnb-plugin
+  - bitsandbytes 0.51.0, MIT licence: https://github.com/bitsandbytes-foundation/bitsandbytes
+    Both are installed from PyPI as the wheels that /opt/carmona/requirements.txt pins by sha256, and each keeps its LICENSE
+    file in its dist-info folder.
+
+What is not in this image
+  - No model. The machine agent downloads it into a volume at launch.
+  - No key, token or address. The key comes in the environment at start.
