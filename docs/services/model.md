@@ -92,7 +92,7 @@ holds `efforts`, `defaultEffort`, `templateKwarg` and `enableThinking`, the last
 engine was started to read pictures ([Pictures](../api/reference.md#pictures)); absent, the model takes text only. A
 registered model has no roles and no control-token patterns: it runs on the global ones. A `task` of `chat` is stored and answered as
 absent, so the entry of a chat model reads as it always did. An inference-service older than `task` refuses an image entry alone, for
-its missing window, and goes on with the others.
+its engine word `omni`, which it does not know (with another engine word, for its missing window), and goes on with the others.
 
 A replica that names no `slots` or `queue` is stored with 1 and 0, and the answer shows it. These are placeholders so that an
 unmeasured model can be tried, never measurements; inference-service refuses an entry that arrives without them and invents none. A
