@@ -1,0 +1,168 @@
+# Publishes our vLLM engine image (engine-images/vllm/) to GitHub's container registry and attests where it came from.
+#
+# What it is: the official vLLM image by digest plus two wheels pinned by sha256, so that vLLM can load pre-quantised
+# bitsandbytes copies. A GPU machine never gets this repository or builds anything: it pulls the image by its digest. The image
+# holds no model and no secret. Tags (the commit and `main`) are for people to read. No `latest` tag is made on purpose. The
+# image is for linux/amd64 only, because the GPU machines are amd64.
+#
+# The official layers keep their digests, so a machine that holds the official image fetches only what this one adds. That
+# needs Docker's containerd image store, which pushes a pulled layer as it was pulled (the classic store compresses it again),
+# and a step after the push fails the run when they differ.
+#
+# Who may change it: whoever can merge to `main`. A change here, or in engine-images/vllm/, publishes a new image that runs
+# on someone's GPU machine, so review it like code that runs there. A pull request never runs this workflow, so a fork cannot
+# publish. A manual run is refused unless it is on `main`.
+#
+# The package `engine-vllm` must be Public, so that a machine pulls it with no login and no stored token. A package that a
+# workflow of a public repository creates with its own token is public at once, while the organization allows public packages.
+# `docs/operations/ci.md` says more.
+#
+# The smoke test below runs before anything is pushed. A runner has no GPU: it proves that the add-on imports and registers,
+# not that a model loads.
+#
+# The first-party actions below are pinned by full commit SHA, as in engine-image-basalt.yaml (the same SHAs). Everything else
+# is plain `docker`.
+
+name: engine-image-vllm
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - engine-images/vllm/**
+      - .github/workflows/engine-image-vllm.yaml
+  workflow_dispatch:
+
+# Least privilege. Anything not listed is `none`, which is why `contents: read` is written out.
+#   contents: read       checkout
+#   packages: write      push the image to ghcr.io
+#   id-token: write      the OIDC token the attestation is signed with
+#   attestations: write  store the attestation
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+# Two pushes never publish at once, and one in flight is never cancelled: a half-pushed image is worse than a late one.
+concurrency:
+  group: engine-image-vllm
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash   # -eo pipefail, so a failed command in a pipe stops the step
+    steps:
+      # The image has no submodule, so none is fetched.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The base is about 10 GB to download and over 30 GB unpacked, and the containerd image store keeps both: more than a
+      # runner has free. The SDKs this run has no use for go, and containerd moves to /mnt when that disk has more room.
+      - name: Make room, and use the containerd image store
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache /usr/share/swift
+          sudo systemctl stop docker.socket docker containerd
+          if (( $(df --output=avail /mnt | tail -n 1) > $(df --output=avail / | tail -n 1) )); then
+            sudo mkdir -p /mnt/containerd
+            sudo mount --bind /mnt/containerd /var/lib/containerd
+          fi
+          cfg=/etc/docker/daemon.json
+          [[ -s $cfg ]] || echo '{}' | sudo tee "$cfg" > /dev/null
+          jq 'del(."storage-driver") | .features."containerd-snapshotter" = true' "$cfg" > "$RUNNER_TEMP/daemon.json"
+          sudo cp "$RUNNER_TEMP/daemon.json" "$cfg"
+          sudo systemctl start containerd docker
+          [[ $(docker info -f '{{.DriverStatus}}') == *io.containerd.snapshotter* ]] || { echo "::error::Docker does not use the containerd image store"; exit 1; }
+          df -h / /mnt
+
+      # The workflow's own token, through standard input: no personal token and no stored secret.
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # The owner part of a registry name must be lower case. The `source` label links the package to this repository.
+      # --provenance=false: one manifest and no index, like our other images; the attestation below says where it came from.
+      - name: Build the image
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/engine-vllm"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build --platform linux/amd64 --provenance=false \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.title=Carmona vLLM engine" \
+            --label "org.opencontainers.image.description=The official vLLM image with the bitsandbytes add-on. Holds no model and no secret." \
+            -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:main" engine-images/vllm
+
+      # vLLM calls the add-on's register() in EVERY engine start, so one that raises breaks every launch. This calls it on a
+      # runner with no card. Nothing has been pushed yet, so a red step leaves the registry as it was.
+      - name: Smoke test (no card)
+        run: |
+          docker run --rm --entrypoint python3 "$IMAGE:$GITHUB_SHA" -c "import vllm_bnb_plugin, bitsandbytes; vllm_bnb_plugin.register()"
+          echo "Smoke test passed: the add-on and bitsandbytes import, and register() returns."
+
+      - name: Push the image
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:main"
+
+      # What the registry holds now, not what was built: the digest the attestation and the machines name.
+      - name: Read the pushed digest
+        id: digest
+        run: |
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA" 2>/dev/null || true)
+          digest=${ref#*@}
+          if [[ $ref != "$IMAGE@sha256:"* || ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::no registry digest for $IMAGE:$GITHUB_SHA after the push (RepoDigests gave '$ref')"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # Read from both registries: the pushed image starts with the layers of the official amd64 image, under the same digests.
+      # Before the attestation, so that an image that fails this is not attested.
+      - name: Check that the official layers are unchanged
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          base=$(sed -n 's/^FROM //p' engine-images/vllm/Dockerfile)
+          raw() { docker buildx imagetools inspect --raw "$1"; }
+          amd64=$(raw "$base" | jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest')
+          official=$(raw "${base%@*}@$amd64" | jq -c '[.layers[].digest]')
+          ours=$(raw "$IMAGE@$DIGEST" | jq -c '[.layers[].digest]')
+          jq -ne --argjson official "$official" --argjson ours "$ours" '($official | length) > 0 and $ours[:($official | length)] == $official' > /dev/null \
+            || { echo "::error::the pushed image does not start with the official image's layers"; exit 1; }
+          echo "The official layers are unchanged."
+
+      # subject-name is the image name with no tag. The storage record is a metadata feature that needs `artifact-metadata: write`,
+      # a permission this workflow does not ask for, so it is off.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Write the reference and the verify command
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          echo "Reference: $IMAGE@$DIGEST"
+          {
+            echo '### vLLM engine image'
+            echo
+            echo "Reference: \`$IMAGE@$DIGEST\`"
+            echo
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo
+            echo 'Verify it from any computer with `gh`:'
+            echo
+            echo "    gh attestation verify oci://$IMAGE@$DIGEST --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/engine-image-vllm.yaml"
+          } >> "$GITHUB_STEP_SUMMARY"

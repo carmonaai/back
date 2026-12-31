@@ -1,7 +1,7 @@
 # CI and shipping
 
-Six GitHub Actions workflows live in `back`. `ci` proves the code, in ten jobs: the cheap checks, the build and tests of every module in seven jobs side by side, the whole
-stack with its smoke test, and the machine agent's tests. `check` tests a change before it reaches `main`. `docs` builds this site and publishes it. `agent-image` publishes the machine agent's image, `agent-rental-image` the one for pods rented from Lium. `engine-image-basalt` publishes the image of the basalt engine. This page says what each one does, step by step, what the
+Seven GitHub Actions workflows live in `back`. `ci` proves the code, in ten jobs: the cheap checks, the build and tests of every module in seven jobs side by side, the whole
+stack with its smoke test, and the machine agent's tests. `check` tests a change before it reaches `main`. `docs` builds this site and publishes it. `agent-image` publishes the machine agent's image, `agent-rental-image` the one for pods rented from Lium. `engine-image-basalt` publishes the image of the basalt engine, `engine-image-vllm` the vLLM image with the bitsandbytes add-on. This page says what each one does, step by step, what the
 credentials and repository settings are, and the order in which repositories have to be merged. It describes the files as
 they are today; the files win if they disagree.
 
@@ -13,6 +13,7 @@ they are today; the files win if they disagree.
 | `agent-image` | `.github/workflows/agent-image.yaml` | a push to `main` that changes `machine-agent/**` or the workflow file, and a manual run on `main`; never a pull request | tests the machine agent, builds its image, pushes it to `ghcr.io` and attests it; [the runbook](own-machine.md#install-the-agent-on-the-machine) pulls it by digest |
 | `agent-rental-image` | `.github/workflows/agent-rental-image.yaml` | a manual run on `main` only | tests the machine agent, builds its image for pods rented from Lium, tests that image, pushes it to `ghcr.io` and attests it ([below](#the-agent-rental-image-workflow)) |
 | `engine-image-basalt` | `.github/workflows/engine-image-basalt.yaml` | a push to `main` that changes `engine-images/basalt/**` or the workflow file, and a manual run on `main`; never a pull request | tests the entry point, builds the basalt engine image, runs it on the CPU in its test mode, and only then pushes it to `ghcr.io` and attests it; [the runbook](own-machine.md) verifies it |
+| `engine-image-vllm` | `.github/workflows/engine-image-vllm.yaml` | a push to `main` that changes `engine-images/vllm/**` or the workflow file, and a manual run on `main`; never a pull request | builds the official vLLM image plus the bitsandbytes add-on, checks that the add-on registers, only then pushes it to `ghcr.io`, checks that the official layers are unchanged and attests it ([below](#the-engine-image-vllm-workflow)) |
 
 ## The `ci` workflow
 
@@ -44,7 +45,7 @@ costs seconds. A job that fails by chance is run again alone with `gh run rerun 
 The checks have a job of their own so that a drift is reported in about two minutes and not at the end of the Maven run. The job `stack`
 sets `COMPOSE_FILE: compose.yaml:compose.minio.yaml`, so every compose command in it uses both files.
 
-Every action of another repository, in all six workflows, is named by its full commit with the version in a comment, because whoever takes over that repository can move a tag; `docker/check-copies.sh` fails on a `uses:` without one. The check reads the files of this repository only, not what an action calls inside itself: `actions/upload-pages-artifact` v3, which `docs` runs, calls `actions/upload-artifact@v4` by its tag.
+Every action of another repository, in all seven workflows, is named by its full commit with the version in a comment, because whoever takes over that repository can move a tag; `docker/check-copies.sh` fails on a `uses:` without one. The check reads the files of this repository only, not what an action calls inside itself: `actions/upload-pages-artifact` v3, which `docs` runs, calls `actions/upload-artifact@v4` by its tag.
 
 The table has 17 steps. Some more have no number. In `stack`, the kept image of [the simulated engine](#the-simulated-engine) is restored before step 11
 and, when the restore found none, saved after step 12. Only when the Maven cache has no exact match, the test jobs and `stack` restore
@@ -258,6 +259,17 @@ change before you push it, install them and run the command CI runs, `mkdocs bui
 - **What it does not prove.** The runner has no GPU, so `bin/basalt`, the real engine, is never run there: nothing about loading a model, speed, memory or a GPU fault. A mock is ready at once, so "503 while loading" is not asserted, and it reports its own context length, not the configured one.
 - **Visibility.** The package `engine-basalt` is public from its first push, on the same condition as [`machine-agent`](#the-agent-image-workflow).
 
+## The `engine-image-vllm` workflow
+
+`engine-image-vllm.yaml` publishes the image of `engine-images/vllm/` on GitHub's container registry: the official vLLM image, named by its digest, plus the two wheels that `requirements.txt` pins by sha256, `vllm-bnb-plugin` and `bitsandbytes`. The official image cannot load a pre-quantised bitsandbytes copy; the add-on can. The image holds no model and no secret.
+
+- **Triggers, permissions, concurrency.** The same as `agent-image`, for the paths `engine-images/vllm/**` and the workflow file: a push to `main`, a manual run that the job refuses off `main`, never a pull request, and one run at a time in the group `engine-image-vllm`.
+- **One job, `publish`,** with a 60-minute limit. In order: checkout; room for the base image (SDKs of the runner that the run has no use for are removed, and containerd moves to `/mnt` when that disk has more room) and Docker's containerd image store; login to `ghcr.io`; the image for `linux/amd64` with the labels `source`, `revision`, `title` and `description`, as one manifest with no BuildKit provenance; **the smoke test**; the push as `<owner>/engine-vllm:<commit>` and `:main`, and never `latest`; the digest the registry holds; **the layer check**; build provenance; the reference in the log, and with the verify command in the run's summary.
+- **The smoke test** runs before anything is pushed, so a red step leaves the registry as it was. In the image it imports `vllm_bnb_plugin` and `bitsandbytes` and calls the add-on's `register()`. vLLM calls that function in every engine start, so one that raises would break every launch on this image.
+- **The layer check** reads both manifests from their registries: the pushed image has to start with the layers of the official `linux/amd64` image, under the same digests, so that a machine that holds the official image fetches only what is added. That is why the run uses the containerd image store, which pushes a pulled layer as it was pulled. A difference fails the run before the attestation; the image is then in the registry under its tags, with no provenance.
+- **What it does not prove.** The runner has no GPU: nothing about loading a bitsandbytes copy, its memory or its speed.
+- **Visibility.** The package `engine-vllm` is public from its first push, on the same condition as [`machine-agent`](#the-agent-image-workflow).
+
 ## The merge order
 
 Ordering across repositories is the one thing a green workflow cannot prove: each repository can pass on its own branch while
@@ -309,6 +321,7 @@ run's state, and the one long-lived secret is a read-only token.
 - [docs.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/docs.yaml): the site build and its one setting.
 - [agent-image.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/agent-image.yaml): the agent's image, its attestation and its visibility.
 - [engine-image-basalt.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/engine-image-basalt.yaml): the basalt engine image, its smoke test and its attestation.
+- [engine-image-vllm.yaml](https://github.com/carmonaai/back/blob/main/.github/workflows/engine-image-vllm.yaml): the vLLM image with the bitsandbytes add-on, its two checks and its attestation.
 - [pom.xml](https://github.com/carmonaai/back/blob/main/pom.xml): the 18 modules in dependency order, the order the reactor builds them in.
 - [.gitmodules](https://github.com/carmonaai/back/blob/main/.gitmodules): the 19 repositories the token must read.
 - [check-docs.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs.sh) and [check-docs-guards.sh](https://github.com/carmonaai/back/blob/main/docker/check-docs-guards.sh): the docs check and the proof that it can fail.
