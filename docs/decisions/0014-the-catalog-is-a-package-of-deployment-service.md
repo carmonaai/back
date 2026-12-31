@@ -32,7 +32,7 @@ Chosen: the catalog is a package of deployment-service, behind three `GET` route
 - **Caches belong to a replica,** and a failure is never kept. Two replicas read a cold key once each, and two customers who ask one cold key at the same moment both read it.
 - **No throttle of its own for an account.** The gateway's flood brake counts the calls like any other. One customer's reads share the two places of the instance and can make another's answer 503; they cannot touch a launch.
 - **A pass is not a proof.** Sliding-window and latent attention count as full attention, so such a model is counted larger than the engine holds (a linear-attention layer is not counted), and the launch refuses more models than before. On one card the engine's own part grows with the weights by a rule from few measurements, so a refusal there can be early ([recorded ceilings](../reference/gaps-ceilings.md)).
-- **Market offers come from those lists and the providers the platform rents from only,** and a card that is under 16 GB or that `catalog/gpus.json` does not name is left out of the public lists and of Lium's offers. The offers of a [provider of virtual machines](../operations/vm-machines.md) are not held to the 16 GB floor, and [UpCloud](../operations/providers/upcloud.md) offers only cards that `catalog/gpus.json` names.
+- **Market offers come from those lists and the providers the platform rents from only,** and a card that is under 16 GB or that `catalog/gpus.json` does not name is left out of the public lists and of what every rented provider offers, a [provider of virtual machines](../operations/vm-machines.md) as much as Lium.
 
 ## More information
 
