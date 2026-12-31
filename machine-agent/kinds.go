@@ -50,7 +50,8 @@ var basaltTable = kindTable{
 var llamacppTable = kindTable{
 	flags: map[string]rule{
 		"--revision":            {matches(revRe)},
-		"--gguf-file":           {func(v string) bool { return safeRel(v) && strings.HasSuffix(v, ".gguf") }},
+		"--gguf-file":           {ggufPath},
+		"--mmproj":              {ggufPath}, // the projector of a model that reads pictures, from the same snapshot
 		"--alias":               {matches(nameRe)},
 		"--host":                {exactly("0.0.0.0")},
 		"--port":                {exactly("8000")},
@@ -71,6 +72,9 @@ var llamacppTable = kindTable{
 	required: []string{"--revision", "--gguf-file", "--alias", "--host", "--port", "-np", "-c", "--kv-unified", "--kv-unified-per-slot", "-ngl", "--fit", "--jinja", "--metrics", "--no-webui"},
 	keyEnv:   "LLAMA_API_KEY",
 }
+
+// ggufPath is a .gguf file name inside a snapshot.
+func ggufPath(v string) bool { return safeRel(v) && strings.HasSuffix(v, ".gguf") }
 
 // snapshotFile is the path of a file of a downloaded model inside the engine container: built from the repository, the revision
 // and a file name that validate has checked, never taken from the request.
@@ -109,10 +113,11 @@ func kindOf(allowed []string, image string) (string, bool) {
 
 // engineCmd is the command of the engine's container, built from the arguments validate has accepted. vllm gets them as sent.
 // basalt gets a path the agent builds from the repository, the revision and a file name (never a path from the request),
-// then the settings; a mock gets no path, no --kv and no --ple-io. llamacpp gets -m and that path, then the other flags as sent.
+// then the settings; a mock gets no path, no --kv and no --ple-io. llamacpp gets -m and that path, then the other flags as sent, and
+// for a projector --mmproj with its path, built the same way.
 func engineCmd(kind string, args []string) []string {
 	if kind == "llamacpp" {
-		var rev, file string
+		var rev, file, projector string
 		rest := []string{}
 		for i := 1; i < len(args); i++ {
 			switch f := args[i]; {
@@ -122,6 +127,9 @@ func engineCmd(kind string, args []string) []string {
 			case f == "--gguf-file":
 				i++
 				file = args[i]
+			case f == "--mmproj":
+				i++
+				projector = args[i]
 			default:
 				rest = append(rest, f)
 				if llamacppTable.flags[f].ok != nil {
@@ -130,7 +138,11 @@ func engineCmd(kind string, args []string) []string {
 				}
 			}
 		}
-		return append([]string{"-m", snapshotFile(args[0], rev, file)}, rest...)
+		cmd := append([]string{"-m", snapshotFile(args[0], rev, file)}, rest...)
+		if projector != "" {
+			cmd = append(cmd, "--mmproj", snapshotFile(args[0], rev, projector))
+		}
+		return cmd
 	}
 	if kind != "basalt" {
 		return args

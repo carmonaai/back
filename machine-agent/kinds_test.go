@@ -96,8 +96,8 @@ func TestLoadConfigRefusesABadKindAndTwiceTheSameRef(t *testing.T) {
 // R6, the guard: a request for vllm reaches Docker with the arguments it sent, whatever else the allow list holds.
 func TestVllmRecipesKeepTheSameSpecArgs(t *testing.T) {
 	g := loadGolden(t)
-	if len(g.Recipes) != 6 {
-		t.Fatalf("the golden file holds six vllm recipes, it holds %d", len(g.Recipes))
+	if len(g.Recipes) != 7 {
+		t.Fatalf("the golden file holds seven vllm recipes, it holds %d", len(g.Recipes))
 	}
 	for _, r := range g.Recipes {
 		f := newFake()
@@ -380,7 +380,7 @@ func TestLlamaFlagTable(t *testing.T) {
 		{"-m", append(llamaGood(), "-m", "/etc/x"), "-m"},
 		{"a vllm flag", append(llamaGood(), "--max-model-len", "4096"), "--max-model-len"},
 		{"a basalt flag", append(llamaGood(), "--slots", "2"), "--slots"},
-		{"mmproj", append(llamaGood(), "--mmproj", "x.gguf"), "--mmproj"},
+		{"a projector that is no gguf", append(llamaGood(), "--mmproj", "x.bin"), "--mmproj"},
 		{"threads low", append(llamaGood(), "-t", "1"), ""},
 		{"threads high", append(llamaGood(), "-t", "256"), ""},
 		{"threads zero", append(llamaGood(), "-t", "0"), "-t"},
@@ -412,6 +412,27 @@ func TestLlamaFlagTable(t *testing.T) {
 			t.Errorf("%s: accepted", r.name)
 		case r.flag != "" && (got.status != 422 || got.code != "argument_not_allowed" || got.flag != r.flag):
 			t.Errorf("%s: got %d %s %q, want 422 argument_not_allowed %q", r.name, got.status, got.code, got.flag, r.flag)
+		}
+	}
+}
+
+// The projector llama-server loads is a .gguf of the downloaded snapshot under the rule of --gguf-file, and reaches it as a path the agent builds.
+func TestLlamaProjector(t *testing.T) {
+	with := func(value string) []string { return append(llamaGood(), "--mmproj", value) }
+	for _, value := range []string{"../mmproj.gguf", "a/../mmproj.gguf", "/etc/mmproj.gguf", "mmproj.safetensors", "a b.gguf"} {
+		if got := validateLlama(with(value), llamaEnv()); got == nil || got.flag != "--mmproj" {
+			t.Errorf("%q: got %+v, want a refusal of --mmproj", value, got)
+		}
+	}
+	const snapshot = "/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-GGUF/snapshots/" + llamaRev + "/"
+	before := append(append([]string{}, llamaGood()[:1]...), append([]string{"--mmproj", "mmproj-F16.gguf"}, llamaGood()[1:]...)...)
+	for _, args := range [][]string{with("mmproj-F16.gguf"), before} {
+		got := engineCmd("llamacpp", args)
+		if at := slices.Index(got, "--mmproj"); at < 0 || got[at+1] != snapshot+"mmproj-F16.gguf" || slices.Contains(got, "mmproj-F16.gguf") {
+			t.Errorf("the container got %q", got)
+		}
+		if got[0] != "-m" {
+			t.Errorf("the model comes first: %q", got)
 		}
 	}
 }

@@ -140,8 +140,8 @@ a hit is 400 `control_token_in_content` in both modes.
 Content is text, and, for a model whose entry says it reads images, [pictures](../api/reference.md#pictures) sent as
 `data:` URLs. No model takes audio or file parts, and no address is fetched on a request's behalf. `PictureParts` checks each
 part of such a model (the URL, the base64, the bytes and, from the file's own header, the pixels) without decoding a picture.
-A model the platform launches that also reads images is still served as a text chat: its engine starts with
-`--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed.
+A model the platform launches that reads images is served with pictures where it fits, and as text when only the run as
+text fits ([catalog](catalog.md#what-a-launch-runs)); a run as text is registered as reading no pictures.
 
 The input estimate used below is the request's bytes divided by four; for a request with pictures their base64 is taken out
 first, and each picture adds one token for each 28 × 28 pixels, at least 256 and at most 4,096 on llama.cpp or 16,384 on any

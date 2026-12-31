@@ -7,6 +7,9 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 ## 2026-12-31, one large JSON body at a time, and picture marks in text
 
 An instance of inference-service takes [one request body of more than 100,000 JSON values, names and brackets](services/inference-request-limits.md#the-size-limit) at a time; another that arrives meanwhile is `503 server_busy`. For a model that reads pictures, a string that marks a picture in its prompt, typed in a text, is [neutralised as a control token is](api/reference.md#pictures).
+## 2026-12-31, a model that reads pictures is launched with them
+
+A [launch](services/catalog.md#what-a-launch-runs) or a change of model now serves pictures for a model that reads them: vLLM for safetensors with a `vision_config`, llama.cpp for a GGUF repository with a [projector](services/catalog.md#gguf-repositories) it can use. When only the run as text fits, it runs as text and the offers' fit and the swap check say `textOnly`. The fit counts 2.0 GiB more for pictures on vLLM and 0.75 GiB on llama.cpp, estimates that no run has measured. The [agent](decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md) accepts the new engine flags with their one value; with an older agent the model runs as text. A deployment stored before stays text. A safetensors model marked image-and-text with no `vision_config` no longer says `readsImages` in the lookup.
 
 ## 2026-12-31, a vLLM image with the bitsandbytes add-on
 
