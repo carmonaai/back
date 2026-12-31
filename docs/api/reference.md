@@ -217,7 +217,7 @@ cancelled stream on a llama.cpp or basalt engine), this estimate is billed as it
 [not billed](../requests/ending.md).
 
 A text that holds a string a prompt marks a picture with (`<image>` and `[IMG]` are two), or any `<｜name｜>` written with full-width bars
-(U+FF5C), is sent to the engine with a zero-width space after its first character, so that no typed string takes a picture's place; where
+(U+FF5C; a name of 1 to 48 characters with no space, bar or angle bracket), is sent to the engine with a zero-width space after its first character, so that no typed string takes a picture's place; where
 the guard's `hard-mode` is `reject` it is 400 `control_token_in_content`, and inside `response_format` such a string is that 400 in both
 modes ([the guard](../operations/configuration-inference.md)).
 
