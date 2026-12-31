@@ -180,6 +180,7 @@ engine is called; nothing was generated.
 | Status | `code` | When |
 |---|---|---|
 | 400 | `invalid_json` | The body is not a JSON object |
+| 400 | `model_not_chat` | The model creates images (`task` `image` in [the model list](reference.md#get-v1models)) and answers no chat request |
 | 400 | `invalid_messages` | `messages` is missing, not an array, or empty |
 | 400 | `unsupported_content` | A message part the model does not take: anything but text, or, for a model that reads pictures, a part that is neither text nor a picture, or a picture outside [its limits](reference.md#pictures) |
 | 400 | `unsupported_n` | `n` is present, not `null` and not 1 |

@@ -140,7 +140,7 @@ memory; the Valkey leases came after it and have not been benched).
 
 **What is per model.** `slots`, `queue` and the KV budget were always per model, and per replica. A model with
 another window or other hardware has its own `C` and `q`, and its entry no longer starts without them: `slots`,
-`queue`, `context-window` and `max-output` are required, with no default. The limits of a tier, the
+`queue`, and a chat model's `context-window` and `max-output`, are required, with no default. The limits of a tier, the
 timeouts and the prefill allowance can be per model too, each falling back to the global key. A model's
 `tiers.<tier>` replaces that tier's per-minute budgets and `max-in-flight` for that model alone; the tier's
 ceiling is still the global fraction of that model's own `C` and `q`, except on an organization's own deployment ([below](#why-it-is-like-this)). No number on this page is a number for any

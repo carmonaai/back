@@ -18,7 +18,7 @@ The backend was first sized around one model and one public alias. The goal is t
 
 ## Decision outcome
 
-Chosen: the first option. A model nobody has measured can still be added with the safe settings. The service refuses to start when a model leaves out one of the four values it cannot guess (context window, maximum output, slots and queue), instead of guessing them. This supersedes the launch decisions of one model and one public alias for what the backend can serve: the public name is a field of an entry.
+Chosen: the first option. A model nobody has measured can still be added with the safe settings. The service refuses to start when a model leaves out one of the four values it cannot guess (a chat model's context window and maximum output, slots and queue), instead of guessing them. This supersedes the launch decisions of one model and one public alias for what the backend can serve: the public name is a field of an entry.
 
 ### Consequences
 
