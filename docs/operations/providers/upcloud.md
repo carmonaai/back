@@ -13,7 +13,7 @@ The platform rents virtual machines from [UpCloud](https://upcloud.com): a serve
 
 ## What is offered
 
-- A plan with one GPU that UpCloud says is free in the zone now, of a card that `catalog/gpus.json` names, inside the platform's [price cap and floors](../rented-machines.md#what-can-be-offered). What the answer about free cards looks like is not documented by UpCloud; an answer the client cannot read offers nothing.
+- A plan with one GPU that UpCloud says is free in the zone now, of a card that `catalog/gpus.json` names with 16 GB or more, inside the platform's [price cap and floors](../rented-machines.md#what-can-be-offered). What the answer about free cards looks like is not documented by UpCloud; an answer the client cannot read offers nothing.
 - The price the platform counts is the plan, a 300 GB MaxIOPS disk and the public IPv4 address. Only the plan and the address are read from UpCloud's price list; the disk is a fixed 0.25 US$ a GB-month of 730 hours, so a change of UpCloud's disk price is not followed. The list's figures are read as cents, which the API does not say: a plan under US$0.10 or over US$20 an hour is not offered, and without a price for the address nothing is.
 - Docker gets 280 GiB of the disk, so a model of up to 240 GiB of weights fits ([the rule](../rented-machines.md#the-disk-a-model-has-to-fit-in)).
 

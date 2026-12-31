@@ -19,7 +19,7 @@ The platform rents virtual machines from [Runcrate](https://www.runcrate.ai): a 
 
 ## What is offered
 
-- A type of instance with `deployment_type` `vm`, one GPU, ports that are reached without a mapping (`port_mapped` false), no minimum charge beyond one minute, not marked community or spot, of an NVIDIA card that `catalog/gpus.json` names, inside the platform's [price cap and floors](../rented-machines.md#what-can-be-offered).
+- A type of instance with `deployment_type` `vm`, one GPU, ports that are reached without a mapping (`port_mapped` false), no minimum charge beyond one minute, not marked community or spot, of an NVIDIA card that `catalog/gpus.json` names with 16 GB or more, inside the platform's [price cap and floors](../rented-machines.md#what-can-be-offered).
 - Only the three cities: the city is what stands before the first comma of the type's `region` or `location`, with case, spaces and hyphens left aside. An offer is `runcratevm:<instance type id>@<region>:1`, the region `des-moines`, `kansas-city` or `montreal`. An id over 64 characters is not offered.
 - The price the platform counts is Runcrate's `hourly_rate`, read again before each rent. A type with no price that can be read, or one over US$100 an hour, is not offered.
 - Runcrate states no stock: a type that is listed is taken to be there.
