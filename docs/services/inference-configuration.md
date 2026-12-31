@@ -19,7 +19,7 @@ The list may be empty. That removes the public models of the configuration and o
 owner ([What a registration says](model.md#what-a-registration-says)) is public too, and every organization still lists
 and calls it. An empty list takes the registry on (`carmona.inference.registry.url`, with its `max-context-window`): with
 no model and no registry the service does not start. The most one request may be is then the registry's ceiling times 16
-bytes ([The size limit](inference-request-limits.md#the-size-limit)).
+bytes, and 16 MiB at least, since a registered model may read pictures ([The size limit](inference-request-limits.md#the-size-limit)).
 
 An installation with no public model therefore does two things: it sets the list empty, and it registers no model without
 an owner. Only such an installation serves nothing but what organizations register for themselves
@@ -56,6 +56,7 @@ behaves exactly as before these keys existed:
 | Key | What it sets for this model alone |
 |---|---|
 | `reasoning.efforts`, `.default`, `.template-kwarg` | The levels a client may ask for, the level sent when it names none, and the chat-template keyword that carries the level ([Reasoning level](inference.md#reasoning-level)). |
+| `reads-images` | `true` when the engine was started to read pictures: a chat request may then [send them](../api/reference.md#pictures). Unset, the model takes text only |
 | `reasoning.enable-thinking` | `true` when the model has a thinking switch, so a client may turn thinking off with `reasoning_effort` `none` or `chat_template_kwargs.enable_thinking` `false`. It needs no `efforts`; unset, that request is a 400 ([Reasoning level](inference.md#reasoning-level)). |
 | `tiers.<tier>` | The limits of one tier (requests per minute, input and output tokens per minute, `max-in-flight`), replacing the global ones for that tier on this model. An entry is a whole set, so it states all four keys; a tier left out keeps the global limits, except on an organization's own deployment (an id that starts with `org-`), where a tier left out has no limits at all: no buckets, no `x-ratelimit-*` headers, no cap on the organization's requests in flight, and the whole fleet for live calls ([admission](../requests/admission.md#an-own-deployment-has-no-tier-limits)). The limits that admit a request are the ones that settle it ([admission](../requests/admission.md)). |
 | `ttft-timeout`, `idle-timeout`, `response-timeout` | The model's own timeouts, each at least 1s with its unit (a bare `30` is 30 ms). `response-timeout` is at most the global one, from which the shutdown phase, the container's grace period and the gateway's route wait are sized. |

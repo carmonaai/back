@@ -87,7 +87,8 @@ is the bearer token the engine expects: 16 to 256 printable ASCII characters, no
 (at most `carmona.model.max-context-window`), 1 to 16 `replicas` (`url`, `slots`, `queue`, `kvTokens` and `pin`, the sha256 of the engine's certificate as 64 lower-case hex characters, which is allowed for an `https` url only and is never shown in a log or an error) and, all optional, `reasoning`,
 `tiers`, the three timeouts, `prefill` and `engine` (the engine word, `vllm`, `basalt` or `llamacpp`: the platform sets it, a customer never does, and absent means `vllm`), with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). `reasoning`
 holds `efforts`, `defaultEffort`, `templateKwarg` and `enableThinking`, the last a boolean that says the model has a thinking switch
-([Reasoning level](inference.md#reasoning-level)); it stands without `efforts`. A
+([Reasoning level](inference.md#reasoning-level)); it stands without `efforts`. `readsImages`, optional too, is `true` when the
+engine was started to read pictures ([Pictures](../api/reference.md#pictures)); absent, the model takes text only. A
 registered model has no roles and no control-token patterns: it runs on the global ones.
 
 A replica that names no `slots` or `queue` is stored with 1 and 0, and the answer shows it. These are placeholders so that an

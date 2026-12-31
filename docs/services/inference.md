@@ -96,7 +96,7 @@ YAML entry ([Add a model](inference-add-a-model.md)) or registering one
 ([Registered models](inference-registered-models.md)); [why settings alone are enough](../decisions/0003-any-model-by-settings.md). A model that belongs to an organization is listed for that
 organization's keys only. Each model object has OpenAI's `id`, `object`, `created` and `owned_by`, then
 `context_window` and `max_output_tokens`, the model's own sizes, which a client needs to fit its requests to it, and
-`reasoning_efforts`, only for a model that lists levels of reasoning. `POST /v1/chat/completions` is the one that
+`reasoning_efforts`, only for a model that lists levels of reasoning, and `reads_images` (`true`), only for a model that reads pictures. `POST /v1/chat/completions` is the one that
 matters. There is no `GET /v1/embeddings`: it does not exist, and an OpenAI SDK that calls it gets a 404 from the
 gateway.
 
@@ -137,9 +137,15 @@ The control-token guard reads `response_format` as it reads `messages` and `tool
 renderers write the schema into the prompt. It never rewrites it: a changed property name or enum value would change the JSON the caller gets back, so
 a hit is 400 `control_token_in_content` in both modes.
 
-Content is text only — no `image_url`, no audio, no file parts — so the engine never fetches anything on a
-request's behalf. A model that also reads images is served as a text chat: its engine starts with
+Content is text, and, for a model whose entry says it reads images, [pictures](../api/reference.md#pictures) sent as
+`data:` URLs. No model takes audio or file parts, and no address is fetched on a request's behalf. `PictureParts` checks each
+part of such a model (the URL, the base64, the bytes and, from the file's own header, the pixels) without decoding a picture.
+A model the platform launches that also reads images is still served as a text chat: its engine starts with
 `--language-model-only` ([catalog](catalog.md#what-a-launch-runs)), so it has no image tower to feed.
+
+The input estimate used below is the request's bytes divided by four; for a request with pictures their base64 is taken out
+first, and each picture adds one token for each 28 × 28 pixels, at least 256 and at most 4,096 on llama.cpp or 16,384 on any
+other engine.
 
 `max_completion_tokens`, unless it is `null`, wins over the older `max_tokens`, and a named number may be anything from 1 to the model's `max-output`. A deployment
 the platform launches registers its context window as `max-output`, so the longest answer it takes is the window; one that was already running
@@ -185,18 +191,19 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 
 | Status | `code` | When |
 |---|---|---|
-| 413 | `request_too_large` | the declared length is over the largest body any model takes, or a body with no declared length passes it as it is read |
+| 413 | `request_too_large` | the declared length is over the largest body any model takes ([16 MiB at least](inference-request-limits.md#the-size-limit) where pictures can be sent, and the message then names the sizes), or a body with no declared length passes it as it is read |
 | 503 | `server_busy` | the bodies the service holds at once would pass the [body budget](inference-request-limits.md), or those of the caller's organization its share of it; answered before the body is read |
 | 401 | `invalid_api_key` | the identity headers are missing, or `tier` is not `trial`, `standard` or `enterprise` |
 | 400 | `invalid_batch_line` | a `batch-line` header that is not `{batchId} {line} {batchCreatedAt}` (only batch-service sends one) |
 | 400 | `invalid_json` | the body is not JSON, or not a JSON object |
 | 503 | `server_busy` | the [registry](inference-registered-models.md) is on, its list has not been read since the start, and `model` is not a configured one: it cannot be said not to exist |
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
-| 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes |
+| 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes, or, for a model that reads pictures, than that or 16 MiB, whichever is more |
 | 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
 | 400 | `unsupported_parameter` | a `response_format` that is not `text`, `json_object` or a `json_schema` with a name and a schema, or JSON output on an engine other than vLLM; `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a `chat_template_kwargs` that is not an object, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |
 | 400 | `invalid_messages` | `messages` missing, not an array, or empty |
-| 400 | `unsupported_content` | a content part that is not text |
+| 400 | `unsupported_content` | a content part that is not text; for a model that reads pictures, a part that is neither text nor a picture, or a [picture](../api/reference.md#pictures) that is not allowed |
+| 413 | `context_length_exceeded` | a model that reads pictures: the request without their base64 is over `context-window × 16` bytes |
 | 400 | `invalid_max_tokens` | `max_tokens` (or `max_completion_tokens`) outside 1 to the model's `max-output` |
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
 | 400 | `invalid_reasoning_effort` | `reasoning_effort` is not one of the levels the model lists, except the word `none` (only a model that lists some) |

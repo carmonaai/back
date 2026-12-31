@@ -36,9 +36,10 @@ x-valkey: &valkey
 x-engine-image: &engine-image ${ENGINE_IMAGE:-carmona/llm-d-inference-sim:v0.11.4-disconnect.2}
 
 # The largest context window of a model that is registered while the stack runs (round AM, step B), in tokens. One number with two readers, which must
-# agree: model-service refuses a registration above it, and inference-service neither follows a model above it nor reads a request body bigger than
-# it allows (the read limit is the larger of this and the biggest configured window, times 16 bytes; a change takes a restart of both). A value for this
-# harness, not the measurement of any model: an operator sets what their hardware allows, and the simulator's own window is 4096.
+# agree: model-service refuses a registration above it, and inference-service follows no model above it. It also sizes the most inference-service reads of
+# a request body: the larger of this and the biggest configured window, times 16 bytes, and 16 MiB at least (a registered model may read pictures). A
+# change takes a restart of both. A value for this harness, not the measurement of any model: an operator sets what their hardware allows, and the
+# simulator's own window is 4096.
 x-registry-ceiling: &registry-ceiling ${REGISTRY_MAX_CONTEXT_WINDOW:-131072}
 
 services:

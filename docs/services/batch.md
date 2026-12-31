@@ -146,7 +146,8 @@ needed. A deployment that forgets `SPRING_PROFILES_ACTIVE=prod` keeps batch visi
 `custom_id` is non-empty, at most 512 characters and unique. `method` is exactly `POST` and `url` exactly
 `/v1/chat/completions`. `body` is an object with a `model`, and the model is the same on every line. The file
 holds at most 50,000 requests. The batch body must say `completion_window` `24h`. Streaming is not an option,
-so each body gets `stream: false` and loses `stream_options`.
+so each body gets `stream: false` and loses `stream_options`. Message content is text only: a content part of
+another type, or a content that is an object, is 400 `invalid_line`, so no picture is stored with a line.
 
 OpenAI accepts a file into a `validating` state and fails the batch later. This API refuses at creation, with
 the line number: `Line 7: custom_id must be a unique, non-empty string.` That costs one pass over a file the

@@ -9,13 +9,15 @@ in front of these ([Gateway](gateway.md#what-v1requestfilter-refuses)).
 
 The request-size limit follows the settings of the models; it is not a constant. The most the service accepts of any
 request is the biggest `context-window` of its models times 16 bytes (`BodyLimit`, from `maxBodyBytes`; with the registry on, the larger of that and `carmona.inference.registry.max-context-window` times 16 bytes, read at start; with
-[no public model](inference-configuration.md#no-public-model), that second figure alone), and the
+[no public model](inference-configuration.md#no-public-model), that second figure alone), and 16 MiB at least where a request may bring
+[pictures](../api/reference.md#pictures): where a configured model reads them, or the registry is on, for a registered model may. The
 codecs that read bodies, a non-streamed answer of an engine among them, are given that figure too, never less than
 Spring's own 256 KiB, which is what the engines' `/metrics` page and usage-service are read with. A model with a
 window of 1,048,576 tokens takes bodies of up to 1,048,576 × 16 = 16,777,216 bytes (16 MiB), and a smaller model
-in the same service is still held to its own bound. The declared `Content-Length` is checked against the largest
+in the same service is still held to its own bound. A model that reads pictures takes 16 MiB at least, their base64
+not counted against its window. The declared `Content-Length` is checked against the largest
 bound first, on the head of the request and before the model is known (`BodyDrain`), so a request over it answers
-`request_too_large`, ahead of `context_length_exceeded`, which needs the model and so comes after the parse. A
+`request_too_large` (where pictures can be sent the message names the sizes), ahead of `context_length_exceeded`, which needs the model and so comes after the parse. A
 body with no declared length is cut by the codecs as it is read, with the same `request_too_large`, and the rest of it is not read first (no caller
 sends one, the gateway requires a length: [gaps](../reference/gaps.md)). A non-streamed
 answer of an engine that is longer than the limit is the engine's failure (a 502), no longer a 413. A whole answer of an
@@ -46,7 +48,9 @@ the gateway names; calls that name none count together) holds at most half of th
 request of the largest bound, so the requests it keeps open leave room for the others. A request that does not fit,
 in that share or in the whole budget, is
 `503 server_busy`, its body unread and the engine not called; the budget has to be at least the largest bound, or
-the service does not start. A body longer than `carmona.inference.body.offload-above` (256 KB, measured on the
+the service does not start. Where pictures can be sent that bound is 16 MiB at least, so an unset budget needs a heap
+of 160 MiB or more, and a few large requests with pictures from one organization fill its share: the next is
+`503 server_busy`. A body longer than `carmona.inference.body.offload-above` (256 KB, measured on the
 body's text, so a body of multi-byte characters is offloaded at a larger size in bytes) is parsed and guarded on a
 worker of the service's own, so that megabytes of JSON do not stall every stream the event-loop thread serves; a
 guard must not rely on which thread it runs on. A refusal is logged as a WARN, as every 5xx of the service is.

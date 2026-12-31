@@ -24,7 +24,8 @@ One request per non-empty line, as JSON:
 
 `custom_id` is a unique non-empty string. `method` is `POST` and `url` is `/v1/chat/completions`. `body` is a
 chat request with a `model`, and every line of a file uses the same model. A line runs as a chat request
-that never streams, with the rules of the [inference routes](reference.md#post-v1chatcompletions). A file holds
+that never streams, with the rules of the [inference routes](reference.md#post-v1chatcompletions), and takes text only: a
+line with a message part that is not text (a picture) is refused at creation, 400 `invalid_line`. A file holds
 at most 50,000 requests, and a file is at most 4 MB.
 
 ## POST /v1/files

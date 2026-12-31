@@ -118,6 +118,7 @@ Response 200:
 | `context_window` | Most tokens a request may hold |
 | `max_output_tokens` | The cap on `max_tokens`, and the most a request that names none gets (less when the prompt leaves less room in the window). A model of your organization's own (an id that starts with `org-`) gives a request that names none at most 8,192, except near the end of the window, where the engine gives [what is left](#request-fields) |
 | `reasoning_efforts` | Only for a model that lists levels of reasoning: the levels `reasoning_effort` accepts, in order |
+| `reads_images` | `true`, and only for a model that takes [pictures](#pictures); no other model has the field |
 
 Errors: the credential errors of the [overview](index.md). The ids and numbers above are the local stack's; a
 deployment lists its own.
@@ -151,10 +152,10 @@ curl -s "$G/v1/chat/completions" -H "Authorization: Bearer $KEY" \
 | Field | Type | Rule |
 |---|---|---|
 | `model` | string | Required in practice: a missing or unknown id is 404 `model_not_found` (with the registry on, an unknown one is a 503 `server_busy` until the registered models have been read) |
-| `messages` | array | Required, not empty (400 `invalid_messages`). Each `content` is a string, null, or an array of parts that all have `"type":"text"` (400 `unsupported_content` otherwise: no images, audio or files) |
+| `messages` | array | Required, not empty (400 `invalid_messages`). Each `content` is a string, null, or an array of parts. A model takes parts of `"type":"text"` only, and a model with `reads_images` takes text and [pictures](#pictures) (400 `unsupported_content` otherwise); audio, video and files are never taken |
 | `stream` | boolean | Default `false`. `true` streams (see the [overview](index.md#streaming)) |
 | `stream_options.include_usage` | boolean | Default `false`. Streaming only: adds the usage chunk |
-| `max_tokens`, `max_completion_tokens` | integer | `max_completion_tokens` wins if both are sent; a JSON `null` counts as not sent. From 1 to the model's `max_output_tokens`, else 400 `invalid_max_tokens`. An upper bound: on a vLLM engine, a number that does not fit beside the prompt cuts the answer at the room left (`finish_reason` `length`); a basalt engine refuses the request. A deployment the platform launches takes its context window as that cap; one that was already running keeps the number it had, at most 8,192, until its next start. On a model of your organization's own, a number above the window less a quarter of the body's bytes (the input estimate) does not fit beside the prompt and is shortened: to the room the estimate leaves or, when that room is under 256 tokens (an eighth of a window below 2,048), by the engine itself, which is sent no number and gives what is left of the window (vLLM also keeps a `max_new_tokens` of the model there). An answer that runs to the shorter limit ends with `finish_reason` `length`; a prompt that is over the window is 400 `context_length_exceeded`. Where no number is sent and the estimate counted high, the answer can be longer than the number named. A number of at most 256 (an eighth of a window below 2,048) is the exception to all this: it is always sent as named, whatever the estimate says: when the prompt leaves less than that, a basalt engine refuses it as 400 `context_length_exceeded` and a vLLM engine cuts the answer at the room left. Absent means the model's cap, at most 8,192 on a model of your organization's own, or less when the prompt leaves less room in the window. Near the end of the window a model of your organization's own is left to the engine in the same way; any other can give as little as 1 token, so set a `max_tokens` that fits yourself there. A non-streamed answer has [600 seconds](index.md#streaming), so stream a long one |
+| `max_tokens`, `max_completion_tokens` | integer | `max_completion_tokens` wins if both are sent; a JSON `null` counts as not sent. From 1 to the model's `max_output_tokens`, else 400 `invalid_max_tokens`. An upper bound: on a vLLM engine, a number that does not fit beside the prompt cuts the answer at the room left (`finish_reason` `length`); a basalt engine refuses the request. A deployment the platform launches takes its context window as that cap; one that was already running keeps the number it had, at most 8,192, until its next start. On a model of your organization's own, a number above the window less the input estimate (a quarter of the body's bytes; [pictures](#pictures) count apart) does not fit beside the prompt and is shortened: to the room the estimate leaves or, when that room is under 256 tokens (an eighth of a window below 2,048), by the engine itself, which is sent no number and gives what is left of the window (vLLM also keeps a `max_new_tokens` of the model there). An answer that runs to the shorter limit ends with `finish_reason` `length`; a prompt that is over the window is 400 `context_length_exceeded`. Where no number is sent and the estimate counted high, the answer can be longer than the number named. A number of at most 256 (an eighth of a window below 2,048) is the exception to all this: it is always sent as named, whatever the estimate says: when the prompt leaves less than that, a basalt engine refuses it as 400 `context_length_exceeded` and a vLLM engine cuts the answer at the room left. Absent means the model's cap, at most 8,192 on a model of your organization's own, or less when the prompt leaves less room in the window. Near the end of the window a model of your organization's own is left to the engine in the same way; any other can give as little as 1 token, so set a `max_tokens` that fits yourself there. A non-streamed answer has [600 seconds](index.md#streaming), so stream a long one |
 | `service_tier` | string | `auto` or `default` (the normal [lane](../reference/glossary-customers-and-capacity.md)) or `flex` (the batch lane: batch prices, lower priority, and only the model's spare capacity, so it is refused at once, 429 `resource_unavailable`, when there is none). Anything else, a non-string included, is 400 `unsupported_service_tier` |
 | `reasoning_effort` | string | For a model that lists levels: one of its `reasoning_efforts`, else 400 `invalid_reasoning_effort`. Absent means the model's default level. A model that lists no level ignores the field. The word `none` is the exception: it asks for no thinking, the same as `chat_template_kwargs.enable_thinking` set to `false` (below), unless the model lists `none` as one of its levels |
 | `chat_template_kwargs` | object | Only one member is read, `enable_thinking`, a JSON boolean. `false` (or `reasoning_effort` `none`) turns thinking off, and the answer is then expected to hold no thinking and `completion_tokens` to be smaller; `reasoning_tokens` is 0 when the engine reports it (a model served with a reasoning parser), and absent or null otherwise. A model that has no thinking switch (see the [reasoning level](../services/inference.md#reasoning-level)) answers 400 `unsupported_parameter` with `This model has no thinking switch.`; `true` is accepted by every model, and sent to the engine only when the model has the switch. A `chat_template_kwargs` that is not an object is 400 `unsupported_parameter` with `chat_template_kwargs must be an object.`, a value of `enable_thinking` that is not a boolean is 400 `unsupported_parameter` with `chat_template_kwargs.enable_thinking must be true or false.`, and any other member is 400 `unsupported_parameter` with `chat_template_kwargs accepts only enable_thinking.`. `reasoning_effort` `none` together with `enable_thinking` `true` is 400 `unsupported_parameter` too, with `reasoning_effort none and chat_template_kwargs.enable_thinking true disagree.`, except on a model that lists `none` as a level: there `none` stays a level and the pair is accepted. A JSON `null`, or an empty object, counts as not sent |
@@ -171,6 +172,44 @@ receives are the service's own, not the client's.
 
 The tier sets the request's scheduling priority, and each organization's prompt cache is separate. A client
 cannot change either.
+
+### Pictures
+
+A model whose entry in `GET /v1/models` has `reads_images` takes pictures in the content of a message, as OpenAI writes them:
+
+```json
+{"role":"user","content":[
+  {"type":"text","text":"What is in this picture?"},
+  {"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo...","detail":"auto"}}
+]}
+```
+
+The picture travels in the request itself. `url` starts with `data:image/png;base64,` or `data:image/jpeg;base64,`; an `http`,
+`https` or `file` address is refused, and neither the platform nor the engine fetches anything. `detail`, if sent, is `auto`,
+`low` or `high`. A picture part holds no other field, and here a text part holds `type` and `text` only.
+
+| Limit | Value |
+|---|---|
+| Formats | PNG and JPEG, as the URL declares them |
+| Pictures in one request | 4 |
+| One picture, decoded | 5 MiB (5,242,880 bytes) |
+| All pictures of a request, decoded | 10 MiB |
+| Pixels of one picture | 16,777,216 (4096 × 4096) |
+| Sides | 8192 pixels at most, the long one at most 200 times the short one |
+
+A picture outside these is 400 `unsupported_content`, and the message names the limit it met. The size is read from the file's
+own header and no picture is decoded; a header that cannot be read is refused the same way. The API neither stores nor logs a
+picture: it goes to the engine with the request.
+
+The base64 of the pictures does not count against the context window. The rest of the request still has to fit it (16 bytes for
+each token), else 413 `context_length_exceeded`. A request to a model that reads pictures may be 16 MiB, or 16 times its window
+in bytes when that is more. Above that it is a 413 whose message names both sizes: `request_too_large` when the body is over
+what the service reads for any model, `context_length_exceeded` when it is over this model's only.
+
+In the input estimate (see `max_tokens` above) a picture counts one token for each 28 × 28 pixels, at least 256 and at most
+4,096 on a llama.cpp engine or 16,384 on any other. What is billed and counted against the limits is what the engine reports.
+
+A [batch](reference-batch.md) takes text only.
 
 ### Response
 
