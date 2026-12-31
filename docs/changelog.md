@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-31, marks of newer model families
+
+The turn, role and tool marks of [newer model families](api/reference.md#control-strings-in-text), typed in a text, are neutralised as a control token is, for every model: the open and closing bar forms, any name between full-width bars and the written marks of families such as Gemma, Mistral, GLM and Nemotron.
+
 ## 2026-12-31, a model's files are read from resolve/
 
 A [lookup, a check and a launch](services/catalog.md#reading-a-file-of-a-repository) read `config.json` and the tensor index from the hub's `resolve/` instead of `raw/`, which the hub limits as it does its web pages and can refuse for many minutes while `resolve/` answers. One redirect is followed, and the customer's token goes along only while it stays on the hub. A lookup of a safetensors model is now up to three hub requests.
