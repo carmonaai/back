@@ -83,13 +83,16 @@ do not have is a 400, not read with a default.
 `modelId` is `namespace/name` in lower case (`a-z`, `0-9`, `.`, `-`, `_`; 128 characters at most): it is also the name the engine is
 started with (`--served-model-name`). `ownerOrganizationId` is the organization that rented the machine, or absent for a public model;
 an owned model's namespace is exactly `org-<owner uuid>` and a public one never starts with `org-`, so the two cannot meet. `apiKey`
-is the bearer token the engine expects: 16 to 256 printable ASCII characters, no space. `spec` carries `contextWindow` and `maxOutput`
-(at most `carmona.model.max-context-window`), 1 to 16 `replicas` (`url`, `slots`, `queue`, `kvTokens` and `pin`, the sha256 of the engine's certificate as 64 lower-case hex characters, which is allowed for an `https` url only and is never shown in a log or an error) and, all optional, `reasoning`,
-`tiers`, the three timeouts, `prefill` and `engine` (the engine word, `vllm`, `basalt` or `llamacpp`: the platform sets it, a customer never does, and absent means `vllm`), with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). `reasoning`
+is the bearer token the engine expects: 16 to 256 printable ASCII characters, no space. `spec` carries `task` (`chat`, the meaning of
+an absent one, or `image` for a model that creates images), `contextWindow` and `maxOutput` (for a chat model at least 1, the window at
+most `carmona.model.max-context-window` and the output at most the window; for an image model both 0, which means none), 1 to 16 `replicas` (`url`, `slots`, `queue`, `kvTokens` and `pin`, the sha256 of the engine's certificate as 64 lower-case hex characters, which is allowed for an `https` url only and is never shown in a log or an error) and, all optional, `reasoning`,
+`tiers`, the three timeouts, `prefill` and `engine` (the engine word, `vllm`, `basalt`, `llamacpp` or `omni`: the platform sets it, a customer never does, and absent means `vllm`), with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). `reasoning`
 holds `efforts`, `defaultEffort`, `templateKwarg` and `enableThinking`, the last a boolean that says the model has a thinking switch
 ([Reasoning level](inference.md#reasoning-level)); it stands without `efforts`. `readsImages`, optional too, is `true` when the
 engine was started to read pictures ([Pictures](../api/reference.md#pictures)); absent, the model takes text only. A
-registered model has no roles and no control-token patterns: it runs on the global ones.
+registered model has no roles and no control-token patterns: it runs on the global ones. A `task` of `chat` is stored and answered as
+absent, so the entry of a chat model reads as it always did. An inference-service older than `task` refuses an image entry alone, for
+its missing window, and goes on with the others.
 
 A replica that names no `slots` or `queue` is stored with 1 and 0, and the answer shows it. These are placeholders so that an
 unmeasured model can be tried, never measurements; inference-service refuses an entry that arrives without them and invents none. A
@@ -105,7 +108,7 @@ docker compose exec -T tools curl -s -H @/run/secrets/internal_token -H 'Content
 
 ## Retire, and register again
 
-Retiring is `DELETE /models/{id}`: the row keeps its name, owner, sizes and history, and loses its settings and its key (the addresses
+Retiring is `DELETE /models/{id}`: the row keeps its name, owner, task, sizes and history, and loses its settings and its key (the addresses
 of a rented machine and its credential are the personal and secret part). The next read of inference-service removes the model from
 its roster; requests already running on it finish ([what stays in memory](inference-registered-models.md#retire)).
 
@@ -175,11 +178,11 @@ a 404, a timeout or an open circuit retires nothing, as in the batch sweep ([Org
 ### Endpoints, tables and calls
 
 All five endpoints need the internal token and none is routed by the gateway; the table of calls above is the whole
-list. Schema `models`, one migration, `V2026.11.12.001`:
+list. Schema `models`, two migrations, `V2026.11.12.001` and `V2026.12.31.001` (the task column):
 
 | Table | Holds | Index |
 |---|---|---|
-| `model` | the entry: model id, owner organization, status, sizes and settings, the sealed key | `model_owner_active`, on the owner, for active owned entries only |
+| `model` | the entry: model id, owner organization, status, task, sizes (0 for an image model) and settings, the sealed key | `model_owner_active`, on the owner, for active owned entries only |
 | `model_clock` | one row, the registry version | |
 
 model-service calls organization-service (`tenant`, for the sweep) with a 1 s connect and 3 s read timeout. It publishes no
