@@ -13,7 +13,7 @@ compose stack is running. "CI" is the step of the [`ci` workflow](ci.md#the-ci-w
 |---|---|---|---|
 | `init-secrets.sh` | bash | Makes `secrets/internal_token`, `secrets/model_key`, `secrets/engine_key_seed` and `secrets/agent_key` when missing, each on its own. Never overwrites a file that exists. Run once before the first `up`. | step 10 |
 | `check-init-secrets.sh` | bash | Runs `init-secrets.sh` in a scratch folder and fails if a file is not made on its own, or if a second run changes one. | no |
-| `check-copies.sh` | bash, the modules | Fails, naming the file, when the copies of the internal-secret guard or a name that two or more services spell alike have drifted. Reads source only. | step 3 |
+| `check-copies.sh` | bash, the modules | Fails, naming the file, when the copies of the internal-secret guard or a name that two or more services spell alike have drifted, or when the `FROM` of `engine-images/vllm/Dockerfile` is not the vLLM image of deployment-service. Reads source only. | step 3 |
 | `check-copies-guards.sh` | bash, the modules | Breaks one thing at a time in a scratch copy of `api/*/src` and shows that each check of `check-copies.sh` fails. | step 3 |
 | `check-mcp.sh [root]` | bash, the modules | Fails when a tool of mcp-service calls a route or method that the gateway does not open to a personal token, or one above the scope of its file, when an entry of the gateway is neither called nor listed, once and with a reason, as unused, or when a route literal is split after its verb, so that it cannot be read. Reads source only. | step 3 |
 | `check-mcp-guards.sh` | bash | Breaks one thing at a time in a fixture of its own and shows that each check of `check-mcp.sh` fails. | step 3 |

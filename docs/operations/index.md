@@ -171,7 +171,7 @@ GPU overlay, models and the daily GPU window.
 |---|---|---|
 | `mvn -B verify` | JDK 25, Docker | every module builds, and the unit tests and Testcontainers integration tests pass |
 | `bash smoke.sh` | the stack, with `compose.minio.yaml` | every assertion of the script holds, including the canary sweep; it ends with `smoke passed` |
-| `bash docker/check-copies.sh` | the modules | the copies of the internal-secret guard are equal apart from their callee imports and `CALLEES` set, and each name that two or more services spell alike is still in exactly the files that hold it |
+| `bash docker/check-copies.sh` | the modules | the copies of the internal-secret guard are equal apart from their callee imports and `CALLEES` set, each name that two or more services spell alike is still in exactly the files that hold it, and the image with the add-on is built `FROM` the vLLM image that deployment-service launches |
 | `bash docker/check-prometheus.sh` | Docker | the Prometheus config and rules are valid and `rules.test.yml` passes |
 | `bash docker/check-dashboards.sh` | Docker, `jq`, the modules | the dashboards are valid and every metric they name exists in the Java source |
 | `bash docker/check-sim-disconnect.sh` | Docker | the patched simulator stops for a client that hangs up and reports usage |
