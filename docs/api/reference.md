@@ -216,9 +216,10 @@ leaves before the engine has reported it (a request that is not streamed, a stre
 cancelled stream on a llama.cpp or basalt engine), this estimate is billed as its input instead, pictures included. An error of ours is
 [not billed](../requests/ending.md).
 
-A text that holds a string a prompt marks a picture with (`<image>` and `[IMG]` are two) is sent to the engine with a zero-width space
-after its first character, so that no typed string takes a picture's place; where the guard's `hard-mode` is `reject` it is 400
-`control_token_in_content` ([the guard](../operations/configuration-inference.md)).
+A text that holds a string a prompt marks a picture with (`<image>` and `[IMG]` are two), or any `<｜name｜>` written with full-width bars
+(U+FF5C), is sent to the engine with a zero-width space after its first character, so that no typed string takes a picture's place; where
+the guard's `hard-mode` is `reject` it is 400 `control_token_in_content`, and inside `response_format` such a string is that 400 in both
+modes ([the guard](../operations/configuration-inference.md)).
 
 A [batch](reference-batch.md) takes text only.
 

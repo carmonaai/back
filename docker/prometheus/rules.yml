@@ -565,7 +565,8 @@ groups:
           summary: "client text for {{ $labels.model }} held a hard control-token string in the last hour"
           description: >-
             A message, tool definition or response_format schema held a string that looks like the chat template's role markers (the
-            hard class: an angle bracket and a pipe, a short name, a pipe and an angle bracket). By default the guard neutralizes it
+            hard class: an angle bracket and a pipe, a short name, a pipe and an angle bracket). For a model that reads pictures the
+            hard class also holds the strings that mark a picture in its prompt. By default the guard neutralizes it
             (a zero-width character goes after the first character, the visible text is unchanged, the request is served), so
             this is a signal and not a failure: a document that quotes a template, or an injection attempt. One in a
             response_format schema is refused with a 400 instead, in either mode. No organization is on the metric on purpose; ask
