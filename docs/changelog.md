@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-31, a loaded line says its file, and a wait with no answer ends
+
+Each line of [`loadedModels`](api/reference-usage.md#deployments) now has `file`, the GGUF that ran, so that two files of one repository are told apart; lines written before are null. A [change of model](services/deployment.md#the-change-of-model) that gets no answer about the open batches for 10 minutes now ends `failed` with `batches_unreachable` and the old model goes on, where it waited with no limit; a count that is known is still waited for as long as it takes.
+
 ## 2026-12-31, a model's files are read from resolve/
 
 A [lookup, a check and a launch](services/catalog.md#reading-a-file-of-a-repository) read `config.json` and the tensor index from the hub's `resolve/` instead of `raw/`, which the hub limits as it does its web pages and can refuse for many minutes while `resolve/` answers. One redirect is followed, and the customer's token goes along only while it stays on the hub. A lookup of a safetensors model is now up to three hub requests.

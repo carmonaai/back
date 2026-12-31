@@ -233,6 +233,8 @@ with no organization in it, and a newer measurement takes its place. The figure 
 
 `V2026.12.24.002__first_miss_at.sql` adds the nullable `first_miss_at` to `loaded_model`: when the watch first missed the engine's health since its last good read. The meter bills nothing past it, a good read clears it, and a line that ends while it is set ends there ([Money](money.md)).
 
+`V2026.12.31.001__loaded_model_file.sql` adds the nullable `file` to `loaded_model`: the one file of the repository that the line's engine ran, where it ran one (a GGUF), so that two lines of one repository and revision are told apart. Lines written before it stay null. The same file rewrites the comment of `model_swap.progress_at`, which also holds the last answer of batch-service while a change waits for the open batches.
+
 `V2026.12.27.001__answer_speed.sql` adds the nullable `answer_speed` to `deployment`, how fast its engine answered when the platform [last measured it](../services/deployment.md#a-launch), as JSON: `tokensPerSecond`, `firstTokenMs` and `measuredAt`; the `run`, `repository`, `revision` and `file` they are of; and the engine, image, card, context, slots and KV type it ran with. No address and no id of a machine or a provider. An answer shows the figures only while run and model are still the row's.
 
 `V2026.12.30.001__rental_provider.sql` adds `provider` to `rental_run`, the provider the run's machine is rented from: `lium` for every row written before it.
