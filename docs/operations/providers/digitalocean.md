@@ -18,7 +18,7 @@ The platform rents virtual machines from [DigitalOcean](https://www.digitalocean
 
 ## What is offered
 
-- A size with one GPU that DigitalOcean says is available in `tor1`, of an NVIDIA card that `catalog/gpus.json` names, inside the platform's [price cap and floors](../rented-machines.md#what-can-be-offered). A size with no price that can be read, or one over US$100 an hour, is not offered.
+- A size with one GPU that DigitalOcean says is available in `tor1`, of an NVIDIA card that `catalog/gpus.json` names with 16 GB or more, inside the platform's [price cap and floors](../rented-machines.md#what-can-be-offered). A size with no price that can be read, or one over US$100 an hour, is not offered.
 - The price the platform counts is DigitalOcean's price of an hour of the size, read again before each rent. The disk and the public address come with the droplet. Traffic beyond what the size includes is billed on top, and the platform does not count it.
 - Docker gets the droplet's disk less 20 GiB: of a 500 GiB disk that is 480 GiB, so a model of up to 440 GiB of weights fits ([the rule](../rented-machines.md#the-disk-a-model-has-to-fit-in)).
 
