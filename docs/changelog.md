@@ -7,6 +7,9 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 ## 2026-12-31, a vLLM image with the bitsandbytes add-on
 
 A new workflow, [`engine-image-vllm`](operations/ci.md#the-engine-image-vllm-workflow), publishes `ghcr.io/carmonaai/engine-vllm`: the official vLLM 0.35.0 image plus `vllm-bnb-plugin` 0.0.3 and `bitsandbytes` 0.51.0, pinned by sha256, two wheels of about 50 MB. The official image cannot load a pre-quantised bitsandbytes copy. No launch uses the new image yet, and such a copy is still `model_not_runnable`.
+## 2026-12-31, a per-layer table is not counted on the card
+
+The [fit](services/catalog.md#gguf-repositories) of a GGUF no longer counts a per-layer table that comes as the last part of a split file, which llama.cpp leaves off the card, so Qwen4-35B-A3B in a four-bit file now fits a 24 GB card by the rule, and a launch with no file named may pick a bigger file than before. The download and the disk still count the whole file. The check before a [change of model](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) to a GGUF repository now counts the whole file in `bytesToDownload`, since what the machine holds of that repository may be another file.
 
 ## 2026-12-31, virtual machines can be rented from five providers
 
