@@ -2,7 +2,7 @@
 
 This page is for the person who runs the stack and wants it to rent virtual machines. [Rented machines](rented-machines.md) says what a rental does, what limits the money, the time limits, the release and the sweep; this page says what differs for a virtual machine.
 
-The platform rents from [UpCloud](providers/upcloud.md). The other providers of virtual machines have no client yet, so nothing is offered or rented from them; their pages say how to prepare a key: [Verda](providers/verda.md), [DigitalOcean](providers/digitalocean.md), [Hyperstack](providers/hyperstack.md) and [Runcrate](providers/runcratevm.md).
+How to make a key is on the pages of [UpCloud](providers/upcloud.md), [Verda](providers/verda.md), [DigitalOcean](providers/digitalocean.md), [Hyperstack](providers/hyperstack.md) and [Runcrate](providers/runcratevm.md). A page says so where no client is built yet: nothing is offered or rented from that provider.
 
 ## Settings
 
