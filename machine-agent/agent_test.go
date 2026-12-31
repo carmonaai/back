@@ -113,7 +113,7 @@ func TestGoldenKindsAreAcceptedAndRefused(t *testing.T) {
 	for i, want := range []struct {
 		kind, key         string
 		recipes, refusals int
-	}{{"basalt", "VLLM_API_KEY", 2, 9}, {"llamacpp", "LLAMA_API_KEY", 2, 12}} {
+	}{{"basalt", "VLLM_API_KEY", 2, 9}, {"llamacpp", "LLAMA_API_KEY", 3, 12}} {
 		if i >= len(g.Kinds) || g.Kinds[i].Kind != want.kind || g.Kinds[i].KeyEnv != want.key || len(g.Kinds[i].Recipes) != want.recipes || len(g.Kinds[i].Refusals) < want.refusals {
 			t.Fatalf("the golden file must hold the kind %s with key %s, %d recipes and %d refusals, it holds %+v", want.kind, want.key, want.recipes, want.refusals, g.Kinds)
 		}

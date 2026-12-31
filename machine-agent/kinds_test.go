@@ -96,8 +96,8 @@ func TestLoadConfigRefusesABadKindAndTwiceTheSameRef(t *testing.T) {
 // R6, the guard: a request for vllm reaches Docker with the arguments it sent, whatever else the allow list holds.
 func TestVllmRecipesKeepTheSameSpecArgs(t *testing.T) {
 	g := loadGolden(t)
-	if len(g.Recipes) != 6 {
-		t.Fatalf("the golden file holds six vllm recipes, it holds %d", len(g.Recipes))
+	if len(g.Recipes) != 7 {
+		t.Fatalf("the golden file holds seven vllm recipes, it holds %d", len(g.Recipes))
 	}
 	for _, r := range g.Recipes {
 		f := newFake()
@@ -380,7 +380,7 @@ func TestLlamaFlagTable(t *testing.T) {
 		{"-m", append(llamaGood(), "-m", "/etc/x"), "-m"},
 		{"a vllm flag", append(llamaGood(), "--max-model-len", "4096"), "--max-model-len"},
 		{"a basalt flag", append(llamaGood(), "--slots", "2"), "--slots"},
-		{"mmproj", append(llamaGood(), "--mmproj", "x.gguf"), "--mmproj"},
+		{"a projector that is no gguf", append(llamaGood(), "--mmproj", "x.bin"), "--mmproj"},
 		{"threads low", append(llamaGood(), "-t", "1"), ""},
 		{"threads high", append(llamaGood(), "-t", "256"), ""},
 		{"threads zero", append(llamaGood(), "-t", "0"), "-t"},
