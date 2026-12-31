@@ -177,6 +177,28 @@ meanwhile is 503 `server_busy`.
 The tier sets the request's scheduling priority, and each organization's prompt cache is separate. A client
 cannot change either.
 
+### Control strings in text
+
+Text of a request is not to open a turn, a role or a tool call in the model's chat template. In `messages` and `tools`, keys and
+values, text parts read together and the decoded arguments of a tool call included, every model has these strings sent to the
+engine with a zero-width space after their first character, whatever its family:
+
+- **By shape:** `<|name|>` and `<｜name｜>` (full-width bars, U+FF5C), where a name is 1 to 48 characters with no space, bar or
+  angle bracket; `<|name>` and `<name|>`, where it is 1 to 48 lower-case letters and `_`.
+- **As written:** `<start_of_turn>`, `<end_of_turn>`, `<sop>`, `<seed:bos>`, `<seed:eos>`, `<SPECIAL_10>` to `<SPECIAL_12>`;
+  `<arg_key>`, `<arg_value>`, `<tool_result>`, `<TOOLCALL>`, `<TOOL_RESPONSE>`, `<AVAILABLE_TOOLS>`, `<minimax:tool_call>`,
+  `<seed:think>`, `<seed:tool_call>`, `<seed:cot_budget_reflect>` and the closing form of each; `[INST]`, `[/INST]`,
+  `[TOOL_CALLS]`, `[TOOL_CONTENT]`, `[CALL_ID]`, `[AVAILABLE_TOOLS]`, `[/AVAILABLE_TOOLS]`, `[TOOL_RESULTS]`, `[/TOOL_RESULTS]`, `[SYSTEM_PROMPT]`,
+  `[/SYSTEM_PROMPT]`, `[gMASK]`, `[|system|]`, `[|user|]`, `[|assistant|]`, `[|tool|]`, `[|endofturn|]`, `[e~[`, `]~b]`, `]~!b[`.
+- **Thinking and tool tags** (the soft class; the two lists above are the hard class): `<think>`, `<tool_call>`,
+  `<tool_response>` and the closing form of each; `[THINK]` and `[/THINK]`.
+
+Left as they are, when neither a shape nor the list takes them: `<s>`, `</s>`, other tags that are ordinary HTML or words, `[ARGS]`, and a
+vocabulary's begin, end, unknown, mask, reserved and unused strings such as `<eos>`, `<bos>`, `<unk>` and `<mask>`. Where the guard's `hard-mode` or
+`soft-mode` is `reject`, a string of that class is 400 `control_token_in_content` instead, and inside `response_format` any of
+them is that 400 in both modes ([the guard](../operations/configuration-inference.md)). A model that reads pictures has the
+strings that [mark a picture](#pictures) too.
+
 ### Pictures
 
 A model whose entry in `GET /v1/models` has `reads_images` takes pictures in the content of a message, as OpenAI writes them:
@@ -216,10 +238,8 @@ leaves before the engine has reported it (a request that is not streamed, a stre
 cancelled stream on a llama.cpp or basalt engine), this estimate is billed as its input instead, pictures included. An error of ours is
 [not billed](../requests/ending.md).
 
-A text that holds a string a prompt marks a picture with (`<image>` and `[IMG]` are two), or any `<｜name｜>` written with full-width bars
-(U+FF5C; a name of 1 to 48 characters with no space, bar or angle bracket), is sent to the engine with a zero-width space after its first character, so that no typed string takes a picture's place; where
-the guard's `hard-mode` is `reject` it is 400 `control_token_in_content`, and inside `response_format` such a string is that 400 in both
-modes ([the guard](../operations/configuration-inference.md)).
+A string a prompt marks a picture with (`<image>` and `[IMG]` are two) is for such a model a hard
+[control string](#control-strings-in-text), so that no typed string takes a picture's place.
 
 A [batch](reference-batch.md) takes text only.
 

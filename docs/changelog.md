@@ -7,6 +7,9 @@ Dates are the dates of the commits on `main`. The reasons behind the large choic
 ## 2026-12-31, a loaded line says its file, and a wait with no answer ends
 
 Each line of [`loadedModels`](api/reference-usage.md#deployments) now has `file`, the GGUF that ran, so that two files of one repository are told apart; lines written before are null. A [change of model](services/deployment.md#the-change-of-model) that gets no answer about the open batches for 10 minutes now ends `failed` with `batches_unreachable` and the old model goes on, where it waited with no limit; a count that is known is still waited for as long as it takes.
+## 2026-12-31, marks of newer model families
+
+The turn, role and tool marks of [newer model families](api/reference.md#control-strings-in-text), typed in a text, are neutralised as a control token is, for every model: the open and closing bar forms, any name between full-width bars and the written marks of families such as Gemma, Mistral, GLM and Nemotron.
 
 ## 2026-12-31, a model's files are read from resolve/
 
