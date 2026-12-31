@@ -44,7 +44,7 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 | [`MeterFailing`](#meterfailing) | `pipeline-health` | the passes of the machine meter keep failing with one reason | 5m | warning |
 | [`MeterLagHigh`](#meterlaghigh) | `pipeline-health` | `carmona_deployment_meter_unbilled_seconds` is over 900 | 10m | warning |
 | [`RentalStrayDeleted`](#rentalstraydeleted) | `pipeline-health` | the sweep deleted a rented machine, or a disk that bills, that no deployment owned, in the last 10 minutes | - | warning |
-| [`RentalSweepFailing`](#rentalsweepfailing) | `pipeline-health` | the sweep of the provider account keeps failing: a delete, a read, or no provider key while a run is open | 10m | critical |
+| [`RentalSweepFailing`](#rentalsweepfailing) | `pipeline-health` | the sweep of the providers' accounts keeps failing: a delete, a read, or no provider key while a run is open | 10m | critical |
 | [`ReplicaUnhealthy`](#replicaunhealthy) | `engine-replicas` | the health gate has an engine replica out of rotation | 1m | warning |
 | [`ReplicaWentUnhealthy`](#replicawentunhealthy) | `engine-replicas` | a replica was taken out of rotation at least once in the last 10 minutes | - | warning |
 | [`ReplicaDrainOverdue`](#replicadrainoverdue) | `engine-replicas` | a drained replica is past its grace with requests still running | 2m | warning |
@@ -189,16 +189,16 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### RentalStrayDeleted
 
-**Means:** the [sweep](rented-machines.md#the-sweep) of deployment-service, which every minute holds the pods of the provider account against its rows, found a pod or a disk that bills that no deployment owned, or a second pod of a run, and deleted it (`carmona_rental_sweep_total`, `result="pod_deleted"`). It ran at the provider's price with nothing to bill it to. One is enough; a template costs nothing and does not fire it. At Verda an accepted delete of an instance that is still listed right after counts `delete_failed`, not `pod_deleted`, so that stray instance may never fire this alert. As with `DeploymentFailed`, a delete right after a restart counts, and one in a stretch of over 10 minutes without a scrape is missed.
+**Means:** the [sweep](rented-machines.md#the-sweep) of deployment-service, which every minute holds the pods of each provider's account against its rows, found a pod or a disk that bills that no deployment owned, or a second pod of a run, and deleted it (`carmona_rental_sweep_total`, `result="pod_deleted"`). It ran at the provider's price with nothing to bill it to. One is enough; a template costs nothing and does not fire it. At Verda an accepted delete of an instance that is still listed right after, and at Runcrate a delete answered `202` (not ended yet), count `delete_failed`, not `pod_deleted`, so such a stray may never fire this alert. As with `DeploymentFailed`, a delete right after a restart counts, and one in a stretch of over 10 minutes without a scrape is missed.
 **First look:** the `deployment` container's log line that starts with `rental sweep: deleted the pod` (or `the disk`). It names the deployment and the run.
-**Usual cause:** a delete of the run's machine that was lost, a rent whose answer was lost, a disk that its server left behind, or a second installation on the same provider key.
-**Fix:** find why the run did not delete its own machine. One provider key serves one installation.
+**Usual cause:** a delete of the run's machine that was lost, a rent whose answer was lost, a disk that its server left behind, or a second installation on the same key or account of a provider.
+**Fix:** find why the run did not delete its own machine. At each provider, one key or account serves one installation ([row 83](../reference/gaps-ceilings.md)).
 
 ### RentalSweepFailing
 
 **Means:** the sweep has failed pass after pass for 10 minutes (`result` of `carmona_rental_sweep_total`: `delete_failed`, `unreadable` or `no_key`, in any mix), so a rented machine that nothing else ends can go on costing money. One bad pass, or two in a row, does not fire it.
 **First look:** the provider's own page, then the lines of the `deployment` container's log that start with `rental sweep:`.
-**Usual cause:** by the result. `unreadable`: the provider's lists or the database cannot be read. `delete_failed`: the provider refuses a delete or does not answer it; a template counts too, which costs nothing, and the log line says which it is. UpCloud deletes a stopped server only, so the pass that stops one counts once. At Verda an accepted delete counts too while the instance is still listed right after it, and that stray instance may never fire [`RentalStrayDeleted`](#rentalstraydeleted). `no_key`: a run is open and its provider has no readable key: Lium's is the one read at the start, that of a provider of virtual machines is read at each pass.
+**Usual cause:** by the result. `unreadable`: the provider's lists or the database cannot be read. `delete_failed`: the provider refuses a delete or does not answer it; a template counts too, which costs nothing, and the log line says which it is. UpCloud deletes a stopped server only, so the pass that stops one counts once. At Verda an accepted delete counts too while the instance is still listed right after it, as does a Runcrate delete answered `202`, and such a stray may never fire [`RentalStrayDeleted`](#rentalstraydeleted). `no_key`: a run is open and its provider has no readable key: Lium's is the one read at the start, that of a provider of virtual machines is read at each pass.
 **Fix:** end there by hand every machine that no deployment should have. Then check the key file, and for Lium restart deployment-service (its key is read at the start), or wait for the provider. The window of 3 minutes is typed for a pass a minute.
 
 ## Is the lease cache there

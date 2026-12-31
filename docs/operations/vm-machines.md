@@ -2,7 +2,17 @@
 
 This page is for the person who runs the stack and wants it to rent virtual machines. [Rented machines](rented-machines.md) says what a rental does, what limits the money, the time limits, the release and the sweep; this page says what differs for a virtual machine.
 
-How to make a key is on the pages of [UpCloud](providers/upcloud.md), [Verda](providers/verda.md), [DigitalOcean](providers/digitalocean.md), [Hyperstack](providers/hyperstack.md) and [Runcrate](providers/runcratevm.md).
+## The providers
+
+| Provider | Where | How time is billed | Can an end be asked of it | What ends the bill while the platform is down |
+|---|---|---|---|---|
+| [UpCloud](providers/upcloud.md) | Helsinki | by the started hour | no | the prepaid balance of the account, once used up |
+| [Verda](providers/verda.md) | Finland, three locations | the platform counts started steps of ten minutes | no | the prepaid balance of the project, once used up: Verda then discontinues the instances and deletes their volumes |
+| [DigitalOcean](providers/digitalocean.md) | Toronto | by the second, a minute at least | no | nothing: the card is charged afterwards |
+| [Hyperstack](providers/hyperstack.md) | `CANADA-1` | by the started minute | no | nothing: billing goes on below a balance of zero |
+| [Runcrate](providers/runcratevm.md) | Des Moines, Kansas City or Montreal | by the second, a minute at least | yes, a longest run | the end of that run, or the monthly budget of the environment where one is set |
+
+Each name leads to what is that provider's own, and how to make its key.
 
 ## Settings
 
@@ -31,7 +41,7 @@ No download speed is kept for a type, since each offer is a new machine. A deplo
 A client gives a new machine `rental/vm-boot.sh` of the deployment service as its user data (at Runcrate, its launch script), filled with the key and the images of the run, on Ubuntu 22.04 or 24.04. The script:
 
 1. sets the machine to power itself off 25 hours after its first boot, before anything that can fail, and does it again at every boot;
-2. closes the firewall to all but the agent (7870) and the engine (7871), and port 22 where the provider needs it, with keys only; a container can ask the metadata address, where the user data and so the key is, for nothing but DNS;
+2. closes the firewall to all but the agent (7870) and the engine (7871), and port 22 where the provider needs it, with keys only; a container on a network of Docker's, as the engine's is, can ask the metadata address, where the user data and so the key is, for nothing but DNS (the agent's container is on the host's network, which that rule does not reach; it holds the key already);
 3. installs driver 595 where none or an older one is there, and restarts once;
 4. installs Docker and the NVIDIA container toolkit where they are missing, and keeps Docker's data on the large disk where the machine has one mounted at `/ephemeral`;
 5. starts the machine agent over TLS, as [a machine of your own](own-machine.md) runs it in TLS mode.

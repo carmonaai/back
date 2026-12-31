@@ -24,3 +24,7 @@ The platform rents virtual machines from [UpCloud](https://upcloud.com): a serve
 - UpCloud's API names no end time, so the platform is the only timer. While it is down nothing deletes a server, which goes on costing until the balance of the account is used up (the boot script powers it off after 25 hours, which is no delete).
 - UpCloud deletes a stopped server only: a release stops it, and a later try deletes it with its disks and backups. In the [sweep](../alerts.md#rentalsweepfailing) such a stop counts once as a failed delete.
 - A disk left alone while its run is not over is kept until it is, and the platform's total does not count it: about US$0.10 an hour, under US$3 for the longest run. The sweep deletes it after that.
+
+## Not proven
+
+No call to UpCloud has been made: what is read from its API pages or guessed is settled by a first rental, among it the unit and the names of the price list, the shape of the answer about free cards, the id of the template, and whether the power-off after 25 hours ends what the card costs.
