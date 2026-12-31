@@ -101,7 +101,8 @@ These are checked before the key is looked at, so they apply to every caller.
   32 MB at the gateway. Each model then has its own bound, 16 bytes per token of its context window, and a
   larger request is 413 `context_length_exceeded`. For a model that reads [pictures](reference.md#pictures) the
   bound is 16 MiB at least, and what is not picture still has to fit the window. A request over what
-  inference-service reads for any model is 413 `request_too_large`.
+  inference-service reads for any model is 413 `request_too_large`, and so is a chat body of more than 1,000,000 values,
+  names and brackets of JSON.
 - **Time.** A body that stops arriving for 10 seconds, or is not complete in 60 seconds, is cut: 408
   `request_timeout`, or a closed connection when the 60 seconds run out.
 - **Methods.** GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS reach the gateway; any other is 405
@@ -189,7 +190,7 @@ engine is called; nothing was generated.
 | 400 | `control_token_in_content`, `invalid_role`, `nesting_too_deep` | The request guard refused the content, a message role, or the nesting |
 | 404 | `model_not_found` | The model does not exist, or belongs to another organization (the same answer) |
 | 413 | `context_length_exceeded` | The body is larger than the model's context window allows ([pictures](reference.md#pictures) apart) |
-| 413 | `request_too_large` | The body is over what the service reads; where pictures can be sent the message names the sizes |
+| 413 | `request_too_large` | The body is over what the service reads (where pictures can be sent the message names the sizes), or holds more than 1,000,000 values, names and brackets of JSON |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | See the limits below |
 | 400 | `context_length_exceeded` | The engine counted the prompt, and it does not fit the context window (a basalt engine counts the answer asked for with it). The message names the window and the input tokens, each when the engine told it. A vLLM engine takes `max_tokens` only as an upper bound: a prompt that leaves room for at least one token is answered, and the answer is cut at the room left, with `finish_reason` `length`. A prompt that leaves no room for one token gets this code |
 | 502 | `engine_error` | The engine failed, sent no answer, or sent one [past what is read of it](../requests/relay.md). An engine that died while the agent in front of it is up is this too, on a machine of your own and on a rented one: the agent's door answers 502 for it |

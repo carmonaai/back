@@ -195,6 +195,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 503 | `server_busy` | the bodies the service holds at once would pass the [body budget](inference-request-limits.md), or those of the caller's organization its share of it; answered before the body is read |
 | 401 | `invalid_api_key` | the identity headers are missing, or `tier` is not `trial`, `standard` or `enterprise` |
 | 400 | `invalid_batch_line` | a `batch-line` header that is not `{batchId} {line} {batchCreatedAt}` (only batch-service sends one) |
+| 413 | `request_too_large` | the body holds more than [1,000,000 values, names and brackets](inference-request-limits.md#the-size-limit) of JSON |
 | 400 | `invalid_json` | the body is not JSON, or not a JSON object |
 | 503 | `server_busy` | the [registry](inference-registered-models.md) is on, its list has not been read since the start, and `model` is not a configured one: it cannot be said not to exist |
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |

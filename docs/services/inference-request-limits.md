@@ -11,8 +11,9 @@ The request-size limit follows the settings of the models; it is not a constant.
 request is the biggest `context-window` of its models times 16 bytes (`BodyLimit`, from `maxBodyBytes`; with the registry on, the larger of that and `carmona.inference.registry.max-context-window` times 16 bytes, read at start; with
 [no public model](inference-configuration.md#no-public-model), that second figure alone), and 16 MiB at least where a request may bring
 [pictures](../api/reference.md#pictures): where a configured model reads them, or the registry is on, for a registered model may. The
-codecs that read bodies, a non-streamed answer of an engine among them, are given that figure too, never less than
-Spring's own 256 KiB, which is what the engines' `/metrics` page and usage-service are read with. A model with a
+codecs that read a request are given that figure, never less than Spring's own 256 KiB. Those that read an answer, a
+non-streamed one of an engine among them, are given it without the 16 MiB, since a picture travels only in a request; the
+engines' `/metrics` page and usage-service are read with that one too. A model with a
 window of 1,048,576 tokens takes bodies of up to 1,048,576 × 16 = 16,777,216 bytes (16 MiB), and a smaller model
 in the same service is still held to its own bound. A model that reads pictures takes 16 MiB at least, their base64
 not counted against its window. The declared `Content-Length` is checked against the largest
@@ -20,9 +21,13 @@ bound first, on the head of the request and before the model is known (`BodyDrai
 `request_too_large` (where pictures can be sent the message names the sizes), ahead of `context_length_exceeded`, which needs the model and so comes after the parse. A
 body with no declared length is cut by the codecs as it is read, with the same `request_too_large`, and the rest of it is not read first (no caller
 sends one, the gateway requires a length: [gaps](../reference/gaps.md)). A non-streamed
-answer of an engine that is longer than the limit is the engine's failure (a 502), no longer a 413. A whole answer of an
+answer of an engine that is longer than what is read of an answer is the engine's failure (a 502), no longer a 413. A whole answer of an
 engine is also held to a number of pieces taken from this limit; one event of a stream is held to a fixed 1 MiB, in at
 most 4,096 lines and pieces ([the relay](../requests/relay.md)).
+
+The bytes do not say what the parsed tree costs, which goes by the pieces of JSON: each value, name and bracket. A body of
+more than 1,000,000 of them is 413 `request_too_large`. They are counted before any tree is built and before the model is
+looked up, and only for a body of more than 1,000,000 characters, since a piece is at least one.
 
 ## The answer waits for the body
 

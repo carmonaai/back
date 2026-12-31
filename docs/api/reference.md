@@ -170,6 +170,8 @@ cases of `response_format` and `chat_template_kwargs` above. A JSON `null` count
 this service does not list: the engine never sees them. The `model`, `n`, `max_tokens` and `stream` the engine
 receives are the service's own, not the client's.
 
+A body that holds more than 1,000,000 values, names and brackets of JSON is 413 `request_too_large`, whatever model it names.
+
 The tier sets the request's scheduling priority, and each organization's prompt cache is separate. A client
 cannot change either.
 
@@ -207,7 +209,9 @@ in bytes when that is more. Above that it is a 413 whose message names both size
 what the service reads for any model, `context_length_exceeded` when it is over this model's only.
 
 In the input estimate (see `max_tokens` above) a picture counts one token for each 28 × 28 pixels, at least 256 and at most
-4,096 on a llama.cpp engine or 16,384 on any other. What is billed and counted against the limits is what the engine reports.
+4,096 on a llama.cpp engine or 16,384 on any other. What is billed and counted against the limits is what the engine reports. Where a request
+ends before the engine has reported it (a stream cancelled before its first chunk, or any cut stream on a llama.cpp or basalt
+engine), this estimate is billed as its input instead, pictures included.
 
 A [batch](reference-batch.md) takes text only.
 
