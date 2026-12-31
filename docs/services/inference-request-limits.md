@@ -26,8 +26,11 @@ engine is also held to a number of pieces taken from this limit; one event of a 
 most 4,096 lines and pieces ([the relay](../requests/relay.md)).
 
 The bytes do not say what the parsed tree costs, which goes by the pieces of JSON: each value, name and bracket. A body of
-more than 1,000,000 of them is 413 `request_too_large`. They are counted before any tree is built and before the model is
-looked up, and only for a body of more than 1,000,000 characters, since a piece is at least one.
+more than 1,000,000 of them is 413 `request_too_large`; a tree of that many was measured at up to 77 MB. Of the bodies of more
+than 100,000, an instance takes one at a time: its place is taken before the tree is built and given back when the request
+ends, however it ends, and another that arrives meanwhile is `503 server_busy`, counted with the budget's refusals. The pieces
+are counted before any tree is built and before the model is looked up, and only for a body of more than 100,000 characters,
+since a piece is at least one.
 
 ## The answer waits for the body
 

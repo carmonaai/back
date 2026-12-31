@@ -4,7 +4,7 @@
 
 This page is the third section of [Known gaps](gaps.md). The ranking and the other sections are there. A row keeps its number when it closes, so a link to a row stays true.
 
-## Rows 22 to 28, 30, 32 to 38, 40 to 43, 45, 46, 49 to 56, 58 to 67, 76 to 79, 81 to 89, 95 to 97 and 99 to 158
+## Rows 22 to 28, 30, 32 to 38, 40 to 43, 45, 46, 49 to 56, 58 to 67, 76 to 79, 81 to 89, 95 to 97 and 99 to 161
 
 | # | The gap | Kind | The concrete fix |
 |---|---|---|---|
@@ -123,3 +123,6 @@ This page is the third section of [Known gaps](gaps.md). The ranking and the oth
 | 156 | **While the platform is down nothing deletes a machine at UpCloud, Verda, DigitalOcean or Hyperstack**, which take no end time; Lium and Runcrate are told one. A prepaid balance bounds it at UpCloud and Verda; DigitalOcean charges a card afterwards and Hyperstack bills below zero ([virtual machines](../operations/vm-machines.md#the-providers)) | accepted risk | Watch the platform from outside and delete the machines by hand while it is down |
 | 157 | **A GGUF repository whose hub summary names the architecture of its draft head (`dflash`, `dspark`) is in no list** and is looked up by its pasted name only. One case is known, whose smallest version is 46 GB ([GGUF repositories](../services/catalog.md#gguf-repositories)) | known limit | A case of its own, when a second such repository shows |
 | 158 | **Refusing `bitsandbytes` weights, and weights with `bits` and no `quant_method`, rests on the engine's source and the hub's config**: no start of an engine showed it | accepted risk | Start one on a card, and take the refusal back if it loads |
+| 159 | **Where pictures can be sent a request body is read up to 16 MiB** (an answer of an engine is not): an unset budget needs a heap of 160 MiB, and one organization holds few such bodies (503). The budget counts bytes, not the up to 1,000,000 JSON pieces of each; an instance takes one body of more than 100,000 pieces at a time ([the size limit](../services/inference-request-limits.md#the-size-limit)) | known limit | A budget by pieces, when such requests are refused for it |
+| 160 | **A picture's input tokens are estimated by its pixels, not counted by the engine** ([Pictures](../api/reference.md#pictures)) | known limit | Each engine's own count, when the estimate's error matters to a bill |
+| 161 | **The picture marks neutralised for a model that reads pictures are the ones in the source of vLLM 0.35.0**, not seen on an engine; a later release may have a model with a mark of its own. llama.cpp marks the place with a string new for each request | accepted risk | Read the marks again with each change of the vLLM version |

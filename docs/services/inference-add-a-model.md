@@ -143,7 +143,7 @@ and stores them as null. gateway-service has no order to keep: its caps are sett
 
 **Keeping the simulator with a large window.** The engine of the default stack is a simulator (`llm-d-inference-sim`, [ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)), and it takes request bodies
 of up to 4 MB unless told otherwise: `--max-request-body-size-mb`, its own default, in MB of 1,048,576 bytes, which it accepts from 1 to 512 and refuses to
-start outside. The service takes `context-window` × 16 bytes of body, so any window over 262,144 tokens (262,144 × 16 = 4,194,304) lets through a body that the
+start outside. The service takes `context-window` × 16 bytes of body for a text model (16 MiB at least for one that reads pictures), so any window over 262,144 tokens (262,144 × 16 = 4,194,304), and any model that reads pictures, lets through a body that the
 simulator closes the connection on before it answers; the service retries once, and the caller gets 503 `engine_unavailable`. A run against the simulator saw this with a body of 5 MiB on an
 entry of 1,048,576 tokens, whether or not the simulator's own window and KV cache were raised to the entry's, and saw the same body answered 200 in 2.07 s with
 the cap at 64. `docker/compose.yaml` therefore takes the cap from a variable: set `ENGINE_MAX_REQUEST_BODY_MB`, in `docker/.env` or in the shell, to at least the
