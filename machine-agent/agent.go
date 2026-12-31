@@ -84,17 +84,17 @@ func memory(v string) bool {
 }
 
 var flags = map[string]rule{
-	"--revision":                     {matches(revRe)},
-	"--served-model-name":            {matches(nameRe)},
-	"--host":                         {exactly("0.0.0.0")},
-	"--port":                         {exactly("8000")},
-	"--max-model-len":                {between(256, 1048576)},
-	"--max-num-seqs":                 {between(1, 64)},
-	"--max-num-queued-reqs":          {between(1, 64)},
-	"--shutdown-timeout":             {exactly("600")},
-	"--kv-cache-dtype":               {oneOf("auto", "fp8")},
-	"--gpu-memory-utilization":       {memory},
-	"--scheduling-policy":            {exactly("priority")},
+	"--revision":               {matches(revRe)},
+	"--served-model-name":      {matches(nameRe)},
+	"--host":                   {exactly("0.0.0.0")},
+	"--port":                   {exactly("8000")},
+	"--max-model-len":          {between(256, 1048576)},
+	"--max-num-seqs":           {between(1, 64)},
+	"--max-num-queued-reqs":    {between(1, 64)},
+	"--shutdown-timeout":       {exactly("600")},
+	"--kv-cache-dtype":         {oneOf("auto", "fp8")},
+	"--gpu-memory-utilization": {memory},
+	"--scheduling-policy":      {exactly("priority")},
 	// A new parser is a new word here and in the recipe (EngineRecipe): a tool parser by the words of the model's chat template, a reasoning parser by
 	// its model type, only for a model whose template thinks.
 	"--tool-call-parser":             {oneOf("hermes", "qwen3_xml", "glm47", "gemma4")},

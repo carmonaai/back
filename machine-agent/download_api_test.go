@@ -954,7 +954,7 @@ func TestADownloadWithAnImageIsDoneOnlyWhenTheImageIsPulled(t *testing.T) {
 	code, got := d.put("e1-s1", body)
 	wantCall(t, "put", code, got, 202, `{"id":"e1-s1","phase":"CHECKING"}`)
 	eventually(t, "the pull of the download", func() bool { return d.f.count(&d.f.ensured) == 2 }) // the engine's was the first
-	d.waitFigures("e1-s1", "CHECKING", size, 0) // before the first figure
+	d.waitFigures("e1-s1", "CHECKING", size, 0)                                                    // before the first figure
 	code, got = d.put("e1-s1", body)
 	wantCall(t, "the same PUT while the image is pulled", code, got, 200, `{"id":"e1-s1","phase":"CHECKING"}`)
 	said(t, figs, pullFigures{done: 100, layers: 2, left: 2})
@@ -985,7 +985,7 @@ func TestOnlyThePullOfItsOwnImageCountsForADownload(t *testing.T) {
 		image, phase string
 		bytes        int64 // of the image, in the end
 	}{
-		"the pull at start brings it":    {testImage, "DOWNLOADING", 4000},
+		"the pull at start brings it":     {testImage, "DOWNLOADING", 4000},
 		"the pull at start is of another": {otherImage, "CHECKING", 0},
 	} {
 		t.Run(name, func(t *testing.T) {

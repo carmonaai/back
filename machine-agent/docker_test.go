@@ -61,9 +61,9 @@ type fakeDaemon struct {
 	execBody, startBody map[string]any // the bodies of the last create-exec and start calls
 	execOut             []byte         // the framed output of the exec
 	execExit            int
-	execRunning         bool          // the exec json says Running
-	startStatus         int           // when set, the start call answers with this status
-	hangStart           bool          // the start call never answers
+	execRunning         bool // the exec json says Running
+	startStatus         int  // when set, the start call answers with this status
+	hangStart           bool // the start call never answers
 
 	first []func(http.ResponseWriter) // what the first pulls answer, one each; a later one gets pull or feed
 
@@ -1087,7 +1087,9 @@ func TestExecOverNoSocketIsADialFailure(t *testing.T) {
 func TestTheGpuReadOverTheRealClient(t *testing.T) {
 	d := newDaemon(t)
 	a := runEngine(t, d)
-	d.with(func() { d.execOut = bytes.Join([][]byte{frame(1, "0, 5123, 8192, 37, 61, 142.31, 580.65.06, 300.00, 350.00, 4, 16\n"), frame(1, "1, [N/A], 8192, 0, 40, 25.5"+notAsked+"\n")}, nil) })
+	d.with(func() {
+		d.execOut = bytes.Join([][]byte{frame(1, "0, 5123, 8192, 37, 61, 142.31, 580.65.06, 300.00, 350.00, 4, 16\n"), frame(1, "1, [N/A], 8192, 0, 40, 25.5"+notAsked+"\n")}, nil)
+	})
 	code, body := callAgent(a, "GET", "/v1/engine/e1/gpu", "", agentKey)
 	wantCall(t, "two cards", code, body, 200, `{"gpus":[`+
 		`{"index":0,"memoryUsedMib":5123,"memoryTotalMib":8192,"utilizationPercent":37,"temperatureC":61,"powerWatts":142.31,`+

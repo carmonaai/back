@@ -514,7 +514,7 @@ type fakeDocker struct {
 	onCreate                                func()
 	stopGate                                chan struct{} // Stop waits for it to close (nil: no wait)
 	logs                                    []string
-	has                                     bool             // what HasImage answers
+	has                                     bool // what HasImage answers
 	hasErr                                  error
 	figs                                    chan pullFigures // EnsureImage reports what the test sends here while it waits for the gate
 

@@ -23,8 +23,8 @@ import (
 )
 
 type config struct {
-	listen, key, bind, volume, socket, cacheDir, engineTLS string // bind: the address Docker publishes the engine's port on
-	door                                                   string // plain mode: where the agent serves the engine's port itself, or empty
+	listen, key, bind, volume, socket, cacheDir, engineTLS string   // bind: the address Docker publishes the engine's port on
+	door                                                   string   // plain mode: where the agent serves the engine's port itself, or empty
 	entries                                                []string // of AGENT_ALLOWED_IMAGES, then of AGENT_MORE_IMAGES
 	tls, pullAtStart                                       bool
 }

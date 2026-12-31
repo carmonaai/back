@@ -568,8 +568,8 @@ func TestLoadConfigReadsMoreImages(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
-		testImage,                                      // a ref of the allowed list
-		"llamacpp=" + testImage,                        // the same under another kind
+		testImage,               // a ref of the allowed list
+		"llamacpp=" + testImage, // the same under another kind
 		"basalt=" + testBasalt + ",vllm=" + testBasalt, // twice in this list
 		"CANARY=" + testBasalt,                         // a kind that does not exist
 		"llamacpp=CANARY/x:v1",                         // not pinned
