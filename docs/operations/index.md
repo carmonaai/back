@@ -234,7 +234,7 @@ surface to the gateway, at the cost of having to be on the machine to look at a 
 - [Scripts, compose files and ports](scripts.md) — every script, file, profile, variable name and port.
 - [Troubleshooting](troubleshooting.md) — symptom, cause and fix.
 - [Run the stack on an own machine](own-machine.md): the agent, the keys, the offer, a stuck hold and the network of the engine.
-- [Rented machines](rented-machines.md): what limits the money, the gates of a launch, what a rental does, how its agent is found and proven, and the provider's key.
+- [Rented machines](rented-machines.md): what limits the money, the gates of a launch, what a rental does, how its agent is found and proven, and Lium's key.
 - [Virtual machines](vm-machines.md): the offers of a provider of virtual machines and what a new machine does at its first boot.
 - [Observability](observability.md) — the SLIs, the dashboards and the gaps.
 - [Metrics reference](metrics.md) — every metric, its kind, tags and meaning.
