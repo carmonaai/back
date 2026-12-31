@@ -49,6 +49,8 @@ The agent has no timer that stops the engine when the backend goes quiet. Such a
 
 > **Update, 2026-12-25.** The vLLM table has the switch `--no-enable-extensible-kv-cache` ([the speed settings](../operations/own-machine.md#the-speed-settings)), and the platform sends it with every new vLLM engine of its own image (`engine.image`). When an agent refuses it, the engine is started once more without it.
 
+> **Update, 2026-12-31.** The platform has two vLLM images of its own, and both are sent the switch: `engine.image`, and `engine.bitsandbytes-image`, the same vLLM with the add-on that loads bitsandbytes weights.
+
 > **Update, 2026-12-25.** `--tool-call-parser` takes `hermes`, `qwen3_xml`, `glm47` or `gemma4`, and `--reasoning-parser` takes `qwen3`, `gemma4` or `glm45` ([what a launch runs](../services/catalog.md#what-a-launch-runs)). A word that an agent refuses is left out alone, and so is the switch.
 
 ## More information

@@ -135,5 +135,10 @@ spelled only '"mcp-scope"' $GW/IdentityHeadersFilter.java api/mcp-service/$J/mcp
 loose=$(grep -rnE '^[^#]*\buses:' .github | grep -vE 'uses: +(\./|[^ @]+@[0-9a-f]{40}([[:space:]]|$))' || true)
 [[ -z $loose ]] || fail "a uses: without a full commit:"$'\n'"$loose"
 
+# 12. One image, pinned twice: the image with the add-on is built FROM the platform's vLLM image, so both lines are moved together.
+from=$(sed -nE 's/^FROM +([^[:space:]]+).*/\1/p' engine-images/vllm/Dockerfile)
+pin=$(sed -nE 's/^      image: +([^[:space:]]+).*/\1/p' api/deployment-service/src/main/resources/application.yaml)
+[[ -n $from && $from == "$pin" ]] || fail "two lines differ: FROM in engine-images/vllm/Dockerfile is '$from' and carmona.deployment.engine.image in api/deployment-service/src/main/resources/application.yaml is '$pin'"
+
 (( bad == 0 )) || exit 1
-echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned and no-cgroups set, and the certificate pin's book and trust manager are the same in the two services that use them, and the personal token's headers are the gateway's and mcp-service's, and every action of another repository is named by its full commit"
+echo "  SUCCESS: the copies of the internal-secret guard agree, and the key, header, Valkey and model id spellings are where they should be, and the machine agent's golden files equal their Java copies, and the rental image runs by hand only with every package pinned and no-cgroups set, and the certificate pin's book and trust manager are the same in the two services that use them, and the personal token's headers are the gateway's and mcp-service's, and every action of another repository is named by its full commit, and the image with the add-on is built on the vLLM image that deployment-service launches"
