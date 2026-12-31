@@ -416,6 +416,27 @@ func TestLlamaFlagTable(t *testing.T) {
 	}
 }
 
+// The projector llama-server loads is a .gguf of the downloaded snapshot under the rule of --gguf-file, and reaches it as a path the agent builds.
+func TestLlamaProjector(t *testing.T) {
+	with := func(value string) []string { return append(llamaGood(), "--mmproj", value) }
+	for _, value := range []string{"../mmproj.gguf", "a/../mmproj.gguf", "/etc/mmproj.gguf", "mmproj.safetensors", "a b.gguf"} {
+		if got := validateLlama(with(value), llamaEnv()); got == nil || got.flag != "--mmproj" {
+			t.Errorf("%q: got %+v, want a refusal of --mmproj", value, got)
+		}
+	}
+	const snapshot = "/root/.cache/huggingface/hub/models--Qwen--Qwen3-4B-GGUF/snapshots/" + llamaRev + "/"
+	before := append(append([]string{}, llamaGood()[:1]...), append([]string{"--mmproj", "mmproj-F16.gguf"}, llamaGood()[1:]...)...)
+	for _, args := range [][]string{with("mmproj-F16.gguf"), before} {
+		got := engineCmd("llamacpp", args)
+		if at := slices.Index(got, "--mmproj"); at < 0 || got[at+1] != snapshot+"mmproj-F16.gguf" || slices.Contains(got, "mmproj-F16.gguf") {
+			t.Errorf("the container got %q", got)
+		}
+		if got[0] != "-m" {
+			t.Errorf("the model comes first: %q", got)
+		}
+	}
+}
+
 func TestLlamaCmd(t *testing.T) {
 	rest := []string{"--alias", "carmona/qwen3-4b-gguf", "--host", "0.0.0.0", "--port", "8000", "-np", "2", "-c", "16384", "--kv-unified",
 		"--kv-unified-per-slot", "8192", "-ngl", "all", "--fit", "off", "-fa", "on", "-ctk", "f16", "-ctv", "f16", "--jinja", "--metrics", "--no-webui"}

@@ -285,6 +285,25 @@ func TestValidateEveryFlagRule(t *testing.T) {
 }
 
 // --language-model-only is a switch like --enable-auto-tool-choice: no value after it, or the value is a stray one.
+// The three flags of a run with pictures take the one text the recipe sends and no other.
+func TestPictureFlagsTakeOnlyTheirOwnValue(t *testing.T) {
+	const limit = `{"image":4,"video":0,"audio":0}`
+	if got := goodValidate(goodWith("--limit-mm-per-prompt", limit, "--mm-processor-cache-gb", "0", "--allowed-media-domains", "none.invalid")); got != nil {
+		t.Errorf("refused: %+v", *got)
+	}
+	for flag, values := range map[string][]string{
+		"--limit-mm-per-prompt":   {`{"image":5,"video":0,"audio":0}`, `{"image":4}`, "4"},
+		"--mm-processor-cache-gb": {"1", "4"},
+		"--allowed-media-domains": {"example.com", "none.invalid.example.com", "*"},
+	} {
+		for _, value := range values {
+			if got := goodValidate(goodWith(flag, value)); got == nil || got.flag != flag {
+				t.Errorf("%s %q: got %+v, want a refusal of the flag", flag, value, got)
+			}
+		}
+	}
+}
+
 func TestLanguageModelOnlyIsAllowedWithoutAValue(t *testing.T) {
 	if got := goodValidate(goodWith("--language-model-only")); got != nil {
 		t.Errorf("refused: %+v", *got)

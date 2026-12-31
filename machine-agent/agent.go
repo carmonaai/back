@@ -103,7 +103,13 @@ var flags = map[string]rule{
 	"--enable-prompt-tokens-details": {},
 	"--enable-per-request-metrics":   {},
 	"--enable-auto-tool-choice":      {},
-	"--language-model-only":          {}, // a model that also reads images is served as a text chat: no image tower is built
+	"--language-model-only":          {}, // a model that reads images, run without pictures: no image tower is built
+
+	// vLLM serving pictures (the recipe's three, each one fixed text): at most four a request and no video or audio, no processor cache, and a name that
+	// resolves nowhere as the only web domain a picture is taken from.
+	"--limit-mm-per-prompt":   {exactly(`{"image":4,"video":0,"audio":0}`)},
+	"--mm-processor-cache-gb": {exactly("0")},
+	"--allowed-media-domains": {exactly("none.invalid")},
 
 	// vLLM's switch back to sizing the KV cache from its estimate (vllm/engine/arg_utils.py of 0.35.0). 0.30.0 does not know it and does not start
 	// with it, so it comes from the request and the agent never adds it.
