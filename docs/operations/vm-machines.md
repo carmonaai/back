@@ -27,7 +27,7 @@ No download speed is kept for a type, since each offer is a new machine. A deplo
 
 ## The first boot
 
-A client gives a new machine `rental/vm-boot.sh` of the deployment service as its user data, filled with the key and the images of the run, on Ubuntu 22.04 or 24.04. The script:
+A client gives a new machine `rental/vm-boot.sh` of the deployment service as its user data (at Runcrate, its launch script), filled with the key and the images of the run, on Ubuntu 22.04 or 24.04. The script:
 
 1. sets the machine to power itself off 25 hours after its first boot, before anything that can fail, and does it again at every boot;
 2. closes the firewall to all but the agent (7870) and the engine (7871), and port 22 where the provider needs it, with keys only; a container can ask the metadata address, where the user data and so the key is, for nothing but DNS;
