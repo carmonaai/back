@@ -99,7 +99,10 @@ These are checked before the key is looked at, so they apply to every caller.
   HTTP/1.0 are 400 `unsupported_framing`. OpenAI SDKs and curl send a length for a JSON body.
 - **Size.** A body over 4 MB is 413 `request_too_large`, except `POST /v1/chat/completions`, which may carry
   32 MB at the gateway. Each model then has its own bound, 16 bytes per token of its context window, and a
-  larger request is 413 `context_length_exceeded`.
+  larger request is 413 `context_length_exceeded`. For a model that reads [pictures](reference.md#pictures) the
+  bound is 16 MiB at least, and what is not picture still has to fit the window. A request over what
+  inference-service reads for any model is 413 `request_too_large`, and so is a chat body of more than 1,000,000 values,
+  names and brackets of JSON.
 - **Time.** A body that stops arriving for 10 seconds, or is not complete in 60 seconds, is cut: 408
   `request_timeout`, or a closed connection when the 60 seconds run out.
 - **Methods.** GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS reach the gateway; any other is 405
@@ -178,7 +181,7 @@ engine is called; nothing was generated.
 |---|---|---|
 | 400 | `invalid_json` | The body is not a JSON object |
 | 400 | `invalid_messages` | `messages` is missing, not an array, or empty |
-| 400 | `unsupported_content` | A message part that is not text (an image, audio or file) |
+| 400 | `unsupported_content` | A message part the model does not take: anything but text, or, for a model that reads pictures, a part that is neither text nor a picture, or a picture outside [its limits](reference.md#pictures) |
 | 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
 | 400 | `unsupported_parameter` | A bad `response_format`, or JSON output on a model that does not offer it; `logprobs`, `top_logprobs`, `logit_bias`, or a bad `chat_template_kwargs` or thinking switch (see [the request fields](reference.md#request-fields)) |
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
@@ -186,8 +189,8 @@ engine is called; nothing was generated.
 | 400 | `invalid_max_tokens` | Not an integer from 1 to the model's output cap. On a model of your organization's own the cap may be the whole context window: a number above the window less the [input estimate](reference.md#request-fields) is shortened to fit, near the end of the window by the engine itself; a number of at most 256 (an eighth of a window under 2,048) is always sent as named. The engine can still answer 400 `context_length_exceeded`: to a prompt that is over the window and, on a basalt engine, to a number that does not fit beside the prompt, for example one just below the window less the input estimate. vLLM cuts such an answer at the room left instead |
 | 400 | `control_token_in_content`, `invalid_role`, `nesting_too_deep` | The request guard refused the content, a message role, or the nesting |
 | 404 | `model_not_found` | The model does not exist, or belongs to another organization (the same answer) |
-| 413 | `context_length_exceeded` | The body is larger than the model's context window allows |
-| 413 | `request_too_large` | The body is over what the service reads |
+| 413 | `context_length_exceeded` | The body is larger than the model's context window allows ([pictures](reference.md#pictures) apart) |
+| 413 | `request_too_large` | The body is over what the service reads (where pictures can be sent the message names the sizes), or holds more than 1,000,000 values, names and brackets of JSON |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | See the limits below |
 | 400 | `context_length_exceeded` | The engine counted the prompt, and it does not fit the context window (a basalt engine counts the answer asked for with it). The message names the window and the input tokens, each when the engine told it. A vLLM engine takes `max_tokens` only as an upper bound: a prompt that leaves room for at least one token is answered, and the answer is cut at the room left, with `finish_reason` `length`. A prompt that leaves no room for one token gets this code |
 | 502 | `engine_error` | The engine failed, sent no answer, or sent one [past what is read of it](../requests/relay.md). An engine that died while the agent in front of it is up is this too, on a machine of your own and on a rented one: the agent's door answers 502 for it |
@@ -228,7 +231,7 @@ token is back. If Valkey is down the brake fails open, and each gateway replica 
 | `enterprise` | 3000 | 2,000,000 | 500,000 | 16 |
 
 An operator can give one model its own limits for a tier. Input tokens are estimated as the body's bytes divided
-by four. Each running request sets aside its `max_tokens` against the output allowance, so a low `max_tokens`
+by four; a [picture](reference.md#pictures) counts by its pixels, not by its bytes. Each running request sets aside its `max_tokens` against the output allowance, so a low `max_tokens`
 leaves room for more requests. Over a limit: 429 `rate_limit_exceeded`, with the message saying whether
 requests, input tokens or output tokens ran out, and `Retry-After`, `Retry-After-Ms`. Every answer from
 `/v1/chat/completions` that got this far carries `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`,

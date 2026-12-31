@@ -10,6 +10,9 @@ A new workflow, [`engine-image-vllm`](operations/ci.md#the-engine-image-vllm-wor
 ## 2026-12-31, a per-layer table is not counted on the card
 
 The [fit](services/catalog.md#gguf-repositories) of a GGUF no longer counts a per-layer table that comes as the last part of a split file, which llama.cpp leaves off the card, so Qwen4-35B-A3B in a four-bit file now fits a 24 GB card by the rule, and a launch with no file named may pick a bigger file than before. The download and the disk still count the whole file. The check before a [change of model](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) to a GGUF repository now counts the whole file in `bytesToDownload`, since what the machine holds of that repository may be another file.
+## 2026-12-31, the API takes pictures for a model that reads them
+
+`POST /v1/chat/completions` takes [pictures](api/reference.md#pictures), PNG or JPEG sent as `data:` URLs, for a model whose entry says it reads them, and `GET /v1/models` marks such a model with `reads_images`. A picture is held to limits read from its own header, no address is fetched, and the API neither stores nor logs one; a [batch](api/reference-batch.md) takes text only. Where a request may bring pictures, inference-service [reads bodies of 16 MiB at least](services/inference-request-limits.md#the-size-limit), so a body over one model's window and under that is now 413 `context_length_exceeded`, not `request_too_large`. No model the platform launches says yet that it reads pictures.
 
 ## 2026-12-31, virtual machines can be rented from five providers
 

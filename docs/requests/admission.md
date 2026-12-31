@@ -143,7 +143,8 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    tokens per minute, and output tokens per minute. One script, one round trip, one hash slot (the keys are
    `rl:{<organization id>:<model id>}:requests`, `:input` and `:output`) — so the three
    cannot disagree about the same arrival.
-2. **Input is charged on an estimate**: the request body's UTF-8 length ÷ 4. Counting real tokens would mean
+2. **Input is charged on an estimate**: the request body's UTF-8 length ÷ 4 (for a request with [pictures](../api/reference.md#pictures), the length without their base64 ÷ 4,
+   plus a count by their pixels). Counting real tokens would mean
    a GPU round trip to `/tokenize`, and that endpoint is not covered by the engine's API key.
 3. **Output is charged at the full `max_tokens`** the request is allowed to generate (the number the service sends; when it sends none, the number named or the model's default cap, on an organization's own deployment no more than the window less the input estimate, and at least 1), and the unused part is
    given back when the request ends. OpenAI counts `max_tokens` toward its limits for the same reason: the
@@ -290,7 +291,7 @@ if Valkey cannot say, 503 `credit_check_unavailable`, for an own model too.
 - **The virtual counters are swept by a scan** on every admission and settlement, and an organization that
   comes back after ten idle minutes starts from zero. A timer-driven sweep or an LRU is the fix if a model
   ever gathers thousands of organizations.
-- **The input estimate, bytes ÷ 4, is wrong in both directions.** JSON punctuation inflates the body; a body
+- **The input estimate, bytes ÷ 4 for text, is wrong in both directions.** JSON punctuation inflates the body; a body
   of one-letter words deflates it. The correction only lands at settlement.
 - **`x-ratelimit-*` reports requests and input tokens, and has no output-token header**, even though the
   output bucket is the one most likely to refuse a request that asks for a large `max_tokens`.

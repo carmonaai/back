@@ -212,7 +212,8 @@ log, the access log and a database dump for a canary string to prove it.
 - **A flex request is recorded as mode `batch`.** It is in the lane that billing already prices on its own rows;
   a `flex` mode of its own is what a separate flex price or report would need.
 - **A cancelled stream before the engine's first chunk is estimated**: it carries no usage, so its input is the
-  body's bytes ÷ 4 (`Tracker`, marked there as a guess). vLLM sends continuous usage, so a stream that was cut
+  body's bytes ÷ 4, for a request with pictures the bytes without their base64 ÷ 4 plus the
+  [pictures' tokens](../api/reference.md#pictures) (`Tracker`, marked there as a guess). vLLM sends continuous usage, so a stream that was cut
   after its first chunks is billed with the real counts.
 - **A cancelled stream of an engine that reports usage only at the end is counted by its chunks.** llama.cpp and
   basalt send no usage before the last chunk, so a stream the client leaves has none: its input is the estimate

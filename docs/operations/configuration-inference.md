@@ -33,7 +33,7 @@ Under `carmona.inference.body.` The environment names are `CARMONA_INFERENCE_BOD
 | `offload-above` | `256KB` | A longer body is parsed on a worker, not on the event loop. `0` offloads every body. |
 | `drain-up-to` | `64MB` | A request that declares a body longer than any model takes is read to its end and thrown away, then refused with a 413 `request_too_large`. A declared length over this is answered at once and the connection is closed. `0` turns the drain off. |
 
-The most a body may be is not a setting. It is the larger of two numbers, times 16 bytes: the biggest `context-window` of the model list, and `registry.max-context-window` when `registry.url` is set (with no model in the list, the second alone). It is never under 256 KiB. The compose stack sets the registry, so there it follows the registry ceiling (131072 by default). Size `budget` and the engine's `ENGINE_MAX_REQUEST_BODY_MB` from this number, not from the model window alone.
+The most a body may be is not a setting. It is the larger of two numbers, times 16 bytes: the biggest `context-window` of the model list, and `registry.max-context-window` when `registry.url` is set (with no model in the list, the second alone). It is never under 256 KiB, and never under 16 MiB where a request may bring [pictures](../api/reference.md#pictures): a configured model has `reads-images`, or the registry is on. The compose stack sets the registry, so there it is 16 MiB while the registry ceiling is under 1,048,576 tokens (131,072 by default). Size `budget` and the engine's `ENGINE_MAX_REQUEST_BODY_MB` from this number, not from the model window alone.
 
 ### The model entry
 
@@ -52,6 +52,7 @@ The most a body may be is not a setting. It is the larger of two numbers, times 
 | `kv-tokens` | none | The replica's KV cache in tokens. The engine's own `vllm:cache_config_info` wins when it exposes one (a basalt engine: its `basalt_kv_cache_capacity_tokens` gauge). A llama.cpp engine has no such gauge and its `/metrics` is not read for the budget. The deployment service registers none for it: every slot owns its window and a waiting request holds none, so `slots` and `queue` are the limit. |
 | `pin` | none | Replica only. The sha256 of the replica engine's certificate, 64 lower-case hex characters, for an `https` url only (next to `http` the service does not start). The replica then trusts that one certificate, with no hostname or CA check, and refuses any other. Never written to a log or an error. |
 | `reasoning.efforts`, `.default`, `.template-kwarg` | none | The levels a client may ask for with `reasoning_effort`. |
+| `reads-images` | unset (false) | `true` when the model's engine was started to read pictures: a chat request may then [send them](../api/reference.md#pictures). |
 | `reasoning.enable-thinking` | unset (false) | `true` when the model has a thinking switch: a client may then turn thinking off. Needs no `efforts`. |
 | `tiers` | none | This model's own limits per tier, replacing the global ones for this model. An entry states all four limits. |
 | `ttft-timeout`, `idle-timeout`, `response-timeout` | the global ones | The model's own timeouts. `response-timeout` may not exceed the global one. |
