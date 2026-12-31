@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-31, one large JSON body at a time, and picture marks in text
+
+An instance of inference-service takes [one request body of more than 100,000 JSON values, names and brackets](services/inference-request-limits.md#the-size-limit) at a time; another that arrives meanwhile is `503 server_busy`. For a model that reads pictures, a string that marks a picture in its prompt, typed in a text, is [neutralised as a control token is](api/reference.md#pictures).
+
 ## 2026-12-31, a vLLM image with the bitsandbytes add-on
 
 A new workflow, [`engine-image-vllm`](operations/ci.md#the-engine-image-vllm-workflow), publishes `ghcr.io/carmonaai/engine-vllm`: the official vLLM 0.35.0 image plus `vllm-bnb-plugin` 0.0.3 and `bitsandbytes` 0.51.0, pinned by sha256, two wheels of about 50 MB. The official image cannot load a pre-quantised bitsandbytes copy. No launch uses the new image yet, and such a copy is still `model_not_runnable`.

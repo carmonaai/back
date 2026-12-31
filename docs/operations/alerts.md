@@ -260,7 +260,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### ControlTokensInContent
 
-**Means:** a message, tool definition or `response_format` schema held a string that looks like a chat template's role marker (the hard class). By default the guard neutralizes it and the request is served (one in a schema is refused), so this is a signal. No organization is on the metric.
+**Means:** a message, tool definition or `response_format` schema held a string that looks like a chat template's role marker (the hard class). For a model that reads pictures, [a string that marks a picture in its prompt](../api/reference.md#pictures) is the hard class too and fires it. By default the guard neutralizes it and the request is served (one in a schema is refused), so this is a signal. No organization is on the metric.
 **First look:** the access log by time, or ask the customer.
 **Usual cause:** a document that quotes a template, or an injection attempt.
 **Fix:** none needed. Whether a model should reject instead is a separate decision. The soft class never alerts.

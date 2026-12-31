@@ -71,8 +71,9 @@ same `-f` flags): it lets the streams it holds finish, its `stop_grace_period` b
 mistake in it stops the service, naming the model and the rule. [Adding a model](../services/inference-add-a-model.md) says what each
 key means and what to measure first, and [the inference settings](configuration-inference.md) list the defaults. Prometheus finds its engine jobs by DNS name, so a remote engine is not scraped there; the
 service's own `carmona_engine_*` gauges still show it. The simulator takes request bodies of up to 4 MB, while the service takes the
-window x 16 bytes: for a simulator entry with a window above 262,144 tokens, set `ENGINE_MAX_REQUEST_BODY_MB` to the largest body in MB
-(16 for 1,048,576 tokens) and recreate the engine.
+window x 16 bytes of a text model, and 16 MiB at least of one that reads pictures: for a simulator entry with a window above 262,144
+tokens, or one that reads pictures, set `ENGINE_MAX_REQUEST_BODY_MB` to the largest body in MB (16 for 1,048,576 tokens) and recreate
+the engine.
 
 `smoke.sh` checks the behaviour on the default stack: the listing shows each model's `context_window` and `max_output_tokens`, a chat
 request with a `reasoning_effort` that the model does not list is answered 200 (the level is ignored), and every row of the usage

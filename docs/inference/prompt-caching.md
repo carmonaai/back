@@ -253,7 +253,8 @@ with `--enable-prompt-tokens-details` `[INFER]`.
 
 - **Pass your prompt on as it is.** `ChatRequest` passes `messages` and `tools` through in the order sent and
   adds no text. The one change we make is `ControlTokenGuard` neutralising role markers and control tokens in
-  client text. It is a pure function of the text, so it does not disturb the cache.
+  client text and, for a model that reads pictures, [the strings its prompt marks a picture with](../api/reference.md#pictures).
+  It is a pure function of the text, so it does not disturb the cache.
 - **Keep organizations apart.** That is the purpose of `cache_salt` ([Tenancy](../data/tenancy.md)), and by
   design the salt is part of the first block's hash ([vLLM design page][vllm]), so two organizations sending
   the same prompt cannot match each other. The check is that pair of requests, with the second organization
