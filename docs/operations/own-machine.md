@@ -319,7 +319,7 @@ The image `agent-rental` is built for this mode ([the workflow](ci.md#the-agent-
 
 ## Close the network of the engine
 
-The engine container runs on Docker's default bridge network. From there it can open connections to the machine's local network and, through address translation, to the private network. The model repository is the customer's choice, and a repository cannot run code in the engine, but the network of the engine is not closed.
+The engine container runs on Docker's default bridge network. From there it can open connections to the machine's local network and, through address translation, to the private network. The model repository is the customer's choice, and the network of the engine is not closed.
 
 The agent does not close it. Two mitigations are yours to apply:
 
