@@ -73,7 +73,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		}
 		return true
 	}
-	const listRule = "must be a comma list of entries, each an image reference that ends in @sha256: and 64 hex, once in the two image lists, optionally after vllm=, basalt= or llamacpp="
+	const listRule = "must be a comma list of entries, each an image reference that ends in @sha256: and 64 hex, once in the two image lists, optionally after vllm=, basalt=, llamacpp= or omni="
 	if !add(getenv("AGENT_ALLOWED_IMAGES")) {
 		return fail("AGENT_ALLOWED_IMAGES", listRule)
 	}

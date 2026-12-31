@@ -389,7 +389,7 @@ func TestProxyAllowList(t *testing.T) {
 		b, _ := io.ReadAll(res.Body)
 		return res.StatusCode, string(b)
 	}
-	for _, c := range []struct{ method, path string }{{"GET", "/health"}, {"GET", "/metrics"}, {"GET", "/v1/models"}, {"POST", "/v1/chat/completions"}, {"GET", "/metrics?x=1"}} {
+	for _, c := range []struct{ method, path string }{{"GET", "/health"}, {"GET", "/metrics"}, {"GET", "/v1/models"}, {"POST", "/v1/chat/completions"}, {"POST", "/v1/images/generations"}, {"GET", "/metrics?x=1"}} {
 		if code, body := do(c.method, c.path); code != 200 || !strings.HasPrefix(body, "engine says /") {
 			t.Errorf("%s %s: %d %q, want the engine's answer", c.method, c.path, code, body)
 		}
@@ -398,6 +398,7 @@ func TestProxyAllowList(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/v1/completions"}, {"GET", "/props"}, {"DELETE", "/v1/models"}, {"POST", "/v1/models"}, {"POST", "/health"},
 		{"GET", "/v1/chat/completions"}, {"GET", "/v1/models/"}, {"GET", "/"}, {"GET", "/health/../props"}, {"POST", "/v1/engine/x"}, {"GET", "/v1/status"},
+		{"POST", "/v1/images/edits"}, {"POST", "/v1/run"}, {"GET", "/v1/images/generations"},
 	} {
 		if code, body := do(c.method, c.path); code != 404 || body != "" {
 			t.Errorf("%s %s: %d %q, want 404 with no body", c.method, c.path, code, body)

@@ -572,6 +572,8 @@ func TestDownloadBadMembersAre422WithFlagAndNoValue(t *testing.T) {
 		{"513 files", mk(func(q *dlRequest) { q.Files = many }), notFile},
 		{"no files", mk(func(q *dlRequest) { q.Files = nil }), notFile},
 		{"duplicate", mk(func(q *dlRequest) { q.Files = []string{"a", "b", "a"} }), notFile},
+		{"a Python file", mk(func(q *dlRequest) { q.Files = []string{"config.json", "CANARY.py"} }), notFile},
+		{"a Python file in a folder", mk(func(q *dlRequest) { q.Files = []string{"transformer/CANARY.py"} }), notFile},
 		{"token too short", mk(func(q *dlRequest) { q.HFToken = "hf_CANARY" }), bad("hfToken")},
 		{"token x", mk(func(q *dlRequest) { q.HFToken = "hf_x" }), bad("hfToken")},
 		{"token without hf_", mk(func(q *dlRequest) { q.HFToken = "xx_" + strings.Repeat("a", 30) }), bad("hfToken")},
@@ -591,6 +593,25 @@ func TestDownloadBadMembersAre422WithFlagAndNoValue(t *testing.T) {
 				t.Errorf("a refused body left a record: GET answers %d", code)
 			}
 		})
+	}
+}
+
+// A diffusers folder: the index at the root, the weights, the configs and the tokenizer in folders. Every file lands in the snapshot under its own name.
+func TestADiffusersFolderIsDownloaded(t *testing.T) {
+	weights := []string{"text_encoder/model.safetensors", "transformer/diffusion_pytorch_model.safetensors", "vae/diffusion_pytorch_model.safetensors"}
+	names := append([]string{"model_index.json", "scheduler/scheduler_config.json", "tokenizer/tokenizer.json", "transformer/config.json"}, weights...)
+	files := map[string][]byte{}
+	for i, n := range names {
+		files[n] = fill(uint64(i+1), 1_000+i)
+	}
+	d := newDL(t, files, weights...)
+	d.roomy()
+	if code, body := d.put("d1", dlBody("", names...)); code != 202 {
+		t.Fatalf("%d %s", code, body)
+	}
+	d.waitPhase("d1", "DONE")
+	for _, n := range names {
+		d.mustRead(filepath.Join(d.dir(), "snapshots", testRev, filepath.FromSlash(n)), files[n])
 	}
 }
 

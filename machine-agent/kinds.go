@@ -17,7 +17,22 @@ type kindTable struct {
 	keyEnv   string                            // the one environment name the request may carry: the engine key of this kind
 }
 
-var kinds = map[string]kindTable{"vllm": {flags, required, nil, keyEnv}, "basalt": basaltTable, "llamacpp": llamacppTable}
+var kinds = map[string]kindTable{"vllm": {flags, required, nil, keyEnv}, "basalt": basaltTable, "llamacpp": llamacppTable, "omni": omniTable}
+
+// omniTable: the arguments of the vLLM-Omni image, which makes pictures. The first argument is the repository, as for vllm; the image has no entrypoint,
+// so the agent writes "vllm serve" before it and --omni after it (engineCmd), and no request carries --omni. The size is in pixels, height times width.
+// It is required because the engine's own default is 8K (7680x4320).
+var omniTable = kindTable{
+	flags: map[string]rule{
+		"--revision":                 {matches(revRe)},
+		"--served-model-name":        {matches(nameRe)},
+		"--host":                     {exactly("0.0.0.0")},
+		"--port":                     {exactly("8000")},
+		"--max-generated-image-size": {between(262144, 4194304)},
+	},
+	required: []string{"--revision", "--served-model-name", "--host", "--port", "--max-generated-image-size"},
+	keyEnv:   keyEnv,
+}
 
 // basaltTable: the arguments of our basalt image (engine-images/basalt). The first argument is the repository, as for vllm;
 // the agent drops it, --revision and --model-file when it builds the command (engineCmd). No --host and no --port: the
@@ -111,8 +126,8 @@ func kindOf(allowed []string, image string) (string, bool) {
 	return "", false
 }
 
-// engineCmd is the command of the engine's container, built from the arguments validate has accepted. vllm gets them as sent.
-// basalt gets a path the agent builds from the repository, the revision and a file name (never a path from the request),
+// engineCmd is the command of the engine's container, built from the arguments validate has accepted. vllm gets them as sent, and omni too, between
+// "vllm serve <repository> --omni". basalt gets a path the agent builds from the repository, the revision and a file name (never a path from the request),
 // then the settings; a mock gets no path, no --kv and no --ple-io. llamacpp gets -m and that path, then the other flags as sent, and
 // for a projector --mmproj with its path, built the same way.
 func engineCmd(kind string, args []string) []string {
@@ -143,6 +158,9 @@ func engineCmd(kind string, args []string) []string {
 			cmd = append(cmd, "--mmproj", snapshotFile(args[0], rev, projector))
 		}
 		return cmd
+	}
+	if kind == "omni" {
+		return append([]string{"vllm", "serve", args[0], "--omni"}, args[1:]...)
 	}
 	if kind != "basalt" {
 		return args

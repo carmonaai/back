@@ -557,10 +557,12 @@ func TestOnlyAVllmEngineMountsTheCompiledVolume(t *testing.T) {
 		{"vllm", testImage, "[" + model + "," + compiled + "]", keyEnv, goodArgs(), map[string]string{keyEnv: testKey}},
 		{"basalt", testBasalt, "[" + model + "]", keyEnv, basaltGood(), map[string]string{keyEnv: testKey}},
 		{"llamacpp", testLlama, "[" + model + "]", llamaKey, llamaGood(), llamaEnv()},
+		{"omni", testOmni, "[" + model + "]", keyEnv, omniGood(), map[string]string{keyEnv: testKey}},
 	} {
 		t.Run(c.kind, func(t *testing.T) {
 			d := newDaemon(t)
-			a := newAgent(agentKey, threeEntries, newDocker(d.socket, "192.0.2.10", "my-cache"), log.New(io.Discard, "", 0))
+			entries := append(slices.Clone(threeEntries), "omni="+testOmni)
+			a := newAgent(agentKey, entries, newDocker(d.socket, "192.0.2.10", "my-cache"), log.New(io.Discard, "", 0))
 			runKind(t, a, c.image, c.args, c.env)
 			body := d.createdBody()
 			sameJSON(t, "Mounts", body["HostConfig"].(map[string]any)["Mounts"], c.mounts)
