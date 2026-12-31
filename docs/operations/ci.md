@@ -59,7 +59,7 @@ runs too; in the Actions log they are inside its one step. The step column is th
 |---|---|---|---|---|
 | 1 | every job | checkout | `actions/checkout` v7, with `persist-credentials: false`, clones `back` with the default token | |
 | 2 | checks, test, stack | Fetch the modules | `git submodule update --init --recursive`; only when that fails, asks the GitHub API which repository the token cannot read | [the token](#the-token-for-the-modules) cannot read a repository |
-| 3 | checks | Check the copies agree | `bash docker/check-copies.sh`, `check-copies-guards.sh`, `check-mcp.sh`, `check-mcp-guards.sh`, `pick-modules-test.sh` | a copy of the internal-secret guard or a shared spelling drifted, a `uses:` names no full commit, the tools of mcp-service and the gateway's routes disagree, a rule that picks the jobs of `check` broke, or a module or an integration test class is in no job of `ci`, or in two |
+| 3 | checks | Check the copies agree | `bash docker/check-copies.sh`, `check-copies-guards.sh`, `check-mcp.sh`, `check-mcp-guards.sh`, `pick-modules-test.sh` | a copy of the internal-secret guard or a shared spelling drifted, the two pins of the vLLM image differ, a `uses:` names no full commit, the tools of mcp-service and the gateway's routes disagree, a rule that picks the jobs of `check` broke, or a module or an integration test class is in no job of `ci`, or in two |
 | 4 | checks | Check the docs agree with the code | `bash docker/check-docs.sh`, then `bash docker/check-docs-guards.sh` | a number, a name or a link on a page no longer matches the code: [the docs check](#the-docs-check) |
 | 5 | checks | Check the rules, their tests and the dashboards | `bash docker/check-prometheus.sh`, then `bash docker/check-dashboards.sh` | an alert rule, its test or a dashboard is wrong |
 | 6 | test, stack | setup-java | `actions/setup-java` v6, Temurin 25, `cache: maven` | |
@@ -107,7 +107,8 @@ not in this repository ([Add a service](add-a-service.md#1-the-two-repositories)
 
 A library holds a contract and no behaviour, so the guard of the internal endpoints (`InternalToken`) is copied into eight
 services, and a few names are spelled in two or more services: the secret header, the API-key alphabet and prefix, the Valkey
-keys, the identity headers and the model id shape. `check-copies.sh` reads source files only, with no JDK and no Docker, and
+keys, the identity headers and the model id shape. One image is pinned twice and the check holds the two alike: the `FROM` of
+`engine-images/vllm/Dockerfile` and the default of `carmona.deployment.engine.image`. `check-copies.sh` reads source files only, with no JDK and no Docker, and
 fails naming the file when a copy differs or a spelling moved, so drift shows in seconds and not as a 401 in the smoke test.
 `check-copies-guards.sh` breaks one thing at a time in a scratch copy and shows that each check fails on it.
 

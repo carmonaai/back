@@ -7,8 +7,8 @@ work="$(mktemp -d)"
 bak="$(mktemp -d)"
 trap 'rm -rf "$work" "$bak"' EXIT
 (cd "$here/.." && find api -path '*/src/*' -type f ! -path '*/target/*' \( -name '*.java' -o -name '*.sql' -o -name '*.yaml' \) -print0 | xargs -0 cp --parents -t "$work")
-# the golden files of the machine agent and their Java copies (check-copies.sh, sections 6 and 7): one file outside api/ and one JSON inside a module each, and the rental image's two files
-(cd "$here/.." && cp --parents machine-agent/testdata/agent-contract.json api/deployment-service/src/test/resources/agent-contract.json machine-agent/testdata/agent-identity.json api/deployment-service/src/test/resources/agent-identity.json machine-agent/Dockerfile.rental .github/workflows/agent-rental-image.yaml "$work")
+# the golden files of the machine agent and their Java copies (check-copies.sh, sections 6 and 7): one file outside api/ and one JSON inside a module each, the rental image's two files, and the Dockerfile of section 12
+(cd "$here/.." && cp --parents machine-agent/testdata/agent-contract.json api/deployment-service/src/test/resources/agent-contract.json machine-agent/testdata/agent-identity.json api/deployment-service/src/test/resources/agent-identity.json machine-agent/Dockerfile.rental .github/workflows/agent-rental-image.yaml engine-images/vllm/Dockerfile "$work")
 find "$work" -type f -exec sed -i 's/\r$//' {} +   # a Windows checkout may hold CRLF; sed -i here would then change every line and fool "changed nothing"
 J=src/main/java/ai/carmona
 T=src/test/java/ai/carmona
@@ -119,6 +119,9 @@ breaks '"mcp-scope" is in' 's/"mcp-scope"/"mcp-scopes"/g' "api/mcp-service/$J/mc
 
 # 11. An action named by a tag again.
 breaks 'a uses: without a full commit' 's/actions\/checkout@[0-9a-f]\{40\}/actions\/checkout@v7/' ".github/workflows/agent-rental-image.yaml"
+
+# 12. The two pins of one image.
+breaks 'two lines differ: FROM in engine-images/vllm/Dockerfile' 's/^FROM .*/&0/' "engine-images/vllm/Dockerfile"
 
 # the one thing that may differ: the callees
 f="$work/api/account-service/$J/account/InternalToken.java"

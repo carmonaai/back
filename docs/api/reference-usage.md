@@ -223,7 +223,7 @@ A call with no `id-account` is a 401 with no body, and a caller who is not a mem
 
 ### GET /organizations/{org}/deployments/{name}/swap-check
 
-Whether another model could take the place of the one a deployment serves, on the machine it has. Any member reads it, with no body. It only answers: nothing is written, and the machine is only asked, for its status and, rented and before a change to the image in `engine.image`, for its cards; [the change itself](#post-organizationsorgdeploymentsnameswap) runs the same check again. The query takes `model`, the Hugging Face repository, and optionally `revision` and `file` as a [launch](#post-organizationsorgdeploymentslaunch) takes them.
+Whether another model could take the place of the one a deployment serves, on the machine it has. Any member reads it, with no body. It only answers: nothing is written, and the machine is only asked, for its status and, rented and before a change to one of the platform's two vLLM images, for its cards; [the change itself](#post-organizationsorgdeploymentsnameswap) runs the same check again. The query takes `model`, the Hugging Face repository, and optionally `revision` and `file` as a [launch](#post-organizationsorgdeploymentslaunch) takes them.
 
 ```bash
 curl -s "$G/organizations/$ORG/deployments/$DEP/swap-check?model=Qwen/Qwen3-8B" -H "Authorization: Bearer $TOKEN"
@@ -256,8 +256,8 @@ The reasons, in the order they are tried. The first that holds is the answer:
 | `rental_requirements` | a model that only one card can serve (a GGUF file) on a rented machine of two or more cards, as a launch refuses it. A full disk is `disk_too_small` |
 | a word of the catalog's [fit](../services/catalog.md#does-a-model-fit), such as `model_does_not_fit`, `needs_access` or `model_access_denied` | the model cannot run on this machine, or its numbers could not be had. A gated model is read with the token the deployment holds, on a machine of your own only |
 | `same_model` | the repository, the commit and, for GGUF, the file are what runs now |
-| `machine_too_old` | the machine's agent is older than version `3`, or it lists no image of the engine the model needs |
-| `rental_requirements` | rented only, where the new engine would run the image in `engine.image`: the driver of one of the cards does not start it by [the test a launch makes](../operations/rented-machines.md#what-can-be-offered) (`rental.vllm-min-driver`). The driver is read as the [GPU figures](#get-organizationsorgdeploymentsnamegpu) are, and one that cannot be read refuses nothing |
+| `machine_too_old` | the machine's agent is older than version `3`, or it lists no image of the engine the model needs, for a [bitsandbytes copy](../services/catalog.md#bitsandbytes-copies) the reference in `engine.bitsandbytes-image` itself |
+| `rental_requirements` | rented only, where the new engine would run the image in `engine.image` or `engine.bitsandbytes-image`: the driver of one of the cards does not start it by [the test a launch makes](../operations/rented-machines.md#what-can-be-offered) (`rental.vllm-min-driver`). The driver is read as the [GPU figures](#get-organizationsorgdeploymentsnamegpu) are, and one that cannot be read refuses nothing |
 | `disk_too_small` | the free bytes, with those of the cached models not in use and not the new one, are under the download, the image and 5 GiB. An agent that says no free bytes checks the room itself |
 | `too_little_time` | rented only: download and switch, in whole minutes rounded up, and 10 minutes more, are not under `minutesLeft` |
 | `model_gated` | a gated model on a machine of your own and the deployment holds no token that opens |
