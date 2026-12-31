@@ -188,12 +188,12 @@ engine with a zero-width space after their first character, whatever its family:
 - **As written:** `<start_of_turn>`, `<end_of_turn>`, `<sop>`, `<seed:bos>`, `<seed:eos>`, `<SPECIAL_10>` to `<SPECIAL_12>`;
   `<arg_key>`, `<arg_value>`, `<tool_result>`, `<TOOLCALL>`, `<TOOL_RESPONSE>`, `<AVAILABLE_TOOLS>`, `<minimax:tool_call>`,
   `<seed:think>`, `<seed:tool_call>`, `<seed:cot_budget_reflect>` and the closing form of each; `[INST]`, `[/INST]`,
-  `[TOOL_CALLS]`, `[AVAILABLE_TOOLS]`, `[/AVAILABLE_TOOLS]`, `[TOOL_RESULTS]`, `[/TOOL_RESULTS]`, `[SYSTEM_PROMPT]`,
+  `[TOOL_CALLS]`, `[TOOL_CONTENT]`, `[CALL_ID]`, `[AVAILABLE_TOOLS]`, `[/AVAILABLE_TOOLS]`, `[TOOL_RESULTS]`, `[/TOOL_RESULTS]`, `[SYSTEM_PROMPT]`,
   `[/SYSTEM_PROMPT]`, `[gMASK]`, `[|system|]`, `[|user|]`, `[|assistant|]`, `[|tool|]`, `[|endofturn|]`, `[e~[`, `]~b]`, `]~!b[`.
 - **Thinking and tool tags** (the soft class; the two lists above are the hard class): `<think>`, `<tool_call>`,
-  `<tool_response>` and the closing form of each.
+  `<tool_response>` and the closing form of each; `[THINK]` and `[/THINK]`.
 
-Left as they are, when neither a shape nor the list takes them: `<s>`, `</s>`, other tags that are ordinary HTML or words, and a
+Left as they are, when neither a shape nor the list takes them: `<s>`, `</s>`, other tags that are ordinary HTML or words, `[ARGS]`, and a
 vocabulary's begin, end, unknown, mask, reserved and unused strings such as `<eos>`, `<bos>`, `<unk>` and `<mask>`. Where the guard's `hard-mode` or
 `soft-mode` is `reject`, a string of that class is 400 `control_token_in_content` instead, and inside `response_format` any of
 them is that 400 in both modes ([the guard](../operations/configuration-inference.md)). A model that reads pictures has the
