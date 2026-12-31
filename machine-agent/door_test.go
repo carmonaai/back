@@ -108,7 +108,7 @@ func TestPlainDoorClosesTheEnginesControlRoutes(t *testing.T) {
 	})
 	door := freeAddr(t)
 	plainAgent(t, door)
-	for _, c := range []struct{ method, path string }{{"POST", "/v1/chat/completions"}, {"GET", "/v1/models"}, {"GET", "/health"}, {"GET", "/metrics"}} {
+	for _, c := range []struct{ method, path string }{{"POST", "/v1/chat/completions"}, {"POST", "/v1/images/generations"}, {"GET", "/v1/models"}, {"GET", "/health"}, {"GET", "/metrics"}} {
 		if code, body := ask(c.method, "http://"+door+c.path, ""); code != 200 || body != "engine says "+c.path {
 			t.Errorf("%s %s: %d %q, want the engine's answer", c.method, c.path, code, body)
 		}
@@ -116,6 +116,7 @@ func TestPlainDoorClosesTheEnginesControlRoutes(t *testing.T) {
 	passed := hits.Load()
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/pause"}, {"POST", "/abort_requests"}, {"POST", "/resume"}, {"POST", "/update_weights"}, {"POST", "/invocations"}, {"GET", "/no-such-route"},
+		{"POST", "/v1/images/edits"}, {"POST", "/v1/run"}, {"GET", "/v1/images/generations"},
 	} {
 		if code, body := ask(c.method, "http://"+door+c.path, ""); code != 404 || body != "" {
 			t.Errorf("%s %s: %d %q, want the agent's 404", c.method, c.path, code, body)

@@ -100,8 +100,9 @@ func newTLSServer(addr string, h http.Handler, id *identity) *http.Server {
 	}
 }
 
-// engineDoor passes four paths of the engine and nothing else (WIRE-S4 section 1): what EngineProbe and inference-service use. Both modes use it.
-var engineDoor = map[string]bool{"GET /health": true, "GET /metrics": true, "GET /v1/models": true, "POST /v1/chat/completions": true}
+// engineDoor passes five paths of the engine and nothing else (WIRE-S4 section 1): health, metrics and the model list, the chat call, and the call that
+// makes a picture. Both modes use it.
+var engineDoor = map[string]bool{"GET /health": true, "GET /metrics": true, "GET /v1/models": true, "POST /v1/chat/completions": true, "POST /v1/images/generations": true}
 
 // newEngineProxy is the engine's door, behind TLS or plain (runPlain). The Authorization header passes untouched (the engine checks its own key); no
 // X-Forwarded-* is added, so the engine never sees a client address; the stream is flushed at once; an upstream error is a 502

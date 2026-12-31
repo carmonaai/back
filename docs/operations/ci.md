@@ -31,7 +31,7 @@ change does not spend the minutes of Testcontainers to prove that no Java change
 | `test (deployment-service)`, `test (gateway-service)` | 15 minutes each | the service builds and passes its tests, with the libraries it needs (steps 6 and 7); about 5 minutes each |
 | `test (rest 1)`, `test (rest 2)` | 15 minutes each | every other module builds and passes its tests, dealt out to the two (steps 6 and 7); about 4 minutes each |
 | `stack` | 20 minutes | the jars are packaged, and the stack starts and passes `smoke.sh`: a broken migration, a Resource/Feign mismatch or a security regression in the smoke test fails it (steps 6 and 8 to 16); about 7 minutes, or about 9 when the engine has to be compiled |
-| `agent` | 15 minutes | the machine agent passes `go vet` and its Go tests (step 17); about 1 minute |
+| `agent` | 15 minutes | the machine agent is formatted with `gofmt` and passes `go vet` and its Go tests (step 17); about 1 minute |
 
 The seven test jobs are one matrix that splits `mvn -B verify` by module, because no service needs another service. Each job asks
 `docker/pick-modules.sh ci <job>` for its Maven arguments, and the script reads them from the files: the modules from the root
@@ -73,7 +73,7 @@ runs too; in the Actions log they are inside its one step. The step column is th
 | 14 | stack | Smoke test | `bash smoke.sh` in `docker/` | a check failed: read the first `FAIL` |
 | 15 | stack | Service logs | `docker compose logs --no-color`, only if a step failed after the stack was started | |
 | 16 | stack | Stop the stack | `docker compose down -v`, always, if the stack was started | |
-| 17 | agent | Test the machine agent | `docker build --target test machine-agent`: `go vet` and the Go tests of the agent with the race detector | a test of the agent failed: read the first `FAIL` of the build output |
+| 17 | agent | Test the machine agent | `docker build --target test machine-agent`: `gofmt`, `go vet` and the Go tests of the agent with the race detector | a file of the agent is not formatted (the output says `not formatted (gofmt)` and names it), or a test of the agent failed: read the first `FAIL` of the build output |
 
 [Troubleshooting](troubleshooting.md) has a symptom, a cause and a fix for each failure above.
 [Run it on your machine](../start/run-locally.md) is steps 2 to 14 for a laptop.
@@ -236,7 +236,7 @@ change before you push it, install them and run the command CI runs, `mkdocs bui
 
 - **Triggers.** A push to `main` that changes `machine-agent/**` or the workflow file, and `workflow_dispatch`, which the job refuses off `main`. Never a pull request: a fork must not publish.
 - **Permissions.** `contents: read`, `packages: write`, `id-token: write` and `attestations: write`. One run publishes at a time and none is cancelled.
-- **One job, `publish`,** with a 15-minute limit. In order: checkout without submodules; `docker build --target test machine-agent`, so no image comes from code that fails `go vet` or the race-detector tests; login to `ghcr.io` with the workflow's own `GITHUB_TOKEN` on standard input; the runtime image for `linux/amd64` with the labels `source`, `revision`, `title` and `description` (no `licenses`: the repository has no licence file); a push as `<owner>/machine-agent:<commit>` and `:main`, and never `latest`; the digest the registry holds (the job fails if there is none); build provenance for that digest, pushed to the registry; the reference and the verify command in the run's summary.
+- **One job, `publish`,** with a 15-minute limit. In order: checkout without submodules; `docker build --target test machine-agent`, so no image comes from code that is not formatted or fails `go vet` or the race-detector tests; login to `ghcr.io` with the workflow's own `GITHUB_TOKEN` on standard input; the runtime image for `linux/amd64` with the labels `source`, `revision`, `title` and `description` (no `licenses`: the repository has no licence file); a push as `<owner>/machine-agent:<commit>` and `:main`, and never `latest`; the digest the registry holds (the job fails if there is none); build provenance for that digest, pushed to the registry; the reference and the verify command in the run's summary.
 - **No third-party code.** Plain `docker` and two actions of GitHub's own, `actions/checkout` and `actions/attest-build-provenance`, each pinned by full commit SHA with its version in a comment, because the workflow can write packages.
 - **Visibility.** A package that a workflow creates with its own `GITHUB_TOKEN` [takes the visibility of the repository](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions), and `back` is public, so `machine-agent` is public from its first push, a machine pulls it with no login, and it cannot be made private again. That needs an organization that allows public packages. Where it does not, the package is born private and a pull answers `denied` until an owner of the organization allows public packages and makes this one public on its settings page.
 

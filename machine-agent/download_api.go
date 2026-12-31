@@ -60,7 +60,8 @@ func (q dlRequest) check() *refusal {
 	}
 	seen := map[string]bool{}
 	for _, f := range q.Files {
-		if !safeRel(f) || seen[f] {
+		// A .py file of a repository is code that an engine could import: none is ever downloaded.
+		if !safeRel(f) || seen[f] || strings.HasSuffix(f, ".py") {
 			return notFile
 		}
 		seen[f] = true

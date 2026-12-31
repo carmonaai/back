@@ -91,6 +91,87 @@ func TestLoadConfigRefusesABadKindAndTwiceTheSameRef(t *testing.T) {
 	if c, err = loadConfig(cfgEnv(t, map[string]string{"AGENT_ALLOWED_IMAGES": "llamacpp=" + testLlama})); err != nil || !slices.Equal(c.entries, []string{"llamacpp=" + testLlama}) {
 		t.Errorf("a llamacpp= entry is accepted and kept as written: got %v %v", c.entries, err)
 	}
+	if c, err = loadConfig(cfgEnv(t, map[string]string{"AGENT_ALLOWED_IMAGES": "omni=" + testOmni})); err != nil || !slices.Equal(c.entries, []string{"omni=" + testOmni}) {
+		t.Errorf("an omni= entry is accepted and kept as written: got %v %v", c.entries, err)
+	}
+}
+
+// ---- omni: the engine that makes pictures ----
+
+const testOmni = "ghcr.io/example-owner/engine-omni@sha256:" + "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+
+var omniEntries = []string{testImage, "omni=" + testOmni}
+
+func omniGood() []string {
+	return []string{"example-org/example-image", "--revision", strings.Repeat("a", 40), "--served-model-name", "org-1/example",
+		"--host", "0.0.0.0", "--port", "8000", "--max-generated-image-size", "1048576"}
+}
+
+func omniSwap(flag, value string) []string {
+	a := omniGood()
+	a[slices.Index(a, flag)+1] = value
+	return a
+}
+
+func TestOmniFlagTable(t *testing.T) {
+	rows := []llamaRow{
+		{"every flag", omniGood(), ""},
+		{"size low", omniSwap("--max-generated-image-size", "262144"), ""},
+		{"size high", omniSwap("--max-generated-image-size", "4194304"), ""},
+		{"size below", omniSwap("--max-generated-image-size", "262143"), "--max-generated-image-size"},
+		{"size above", omniSwap("--max-generated-image-size", "4194305"), "--max-generated-image-size"},
+		{"size as width and height", omniSwap("--max-generated-image-size", "1024x1024"), "--max-generated-image-size"},
+		{"revision a branch", omniSwap("--revision", "main"), "--revision"},
+		{"host loopback", omniSwap("--host", "127.0.0.1"), "--host"},
+		{"port 8091", omniSwap("--port", "8091"), "--port"},
+		{"--omni from the request", append(omniGood(), "--omni"), "--omni"},
+		{"a vllm flag", append(omniGood(), "--max-model-len", "4096"), "--max-model-len"},
+		{"remote code", append(omniGood(), "--trust-remote-code"), "--trust-remote-code"},
+		{"another copy of the model", append(omniGood(), "--quantization", "fp8"), "--quantization"},
+		{"a repeated flag", append(omniGood(), "--port", "8000"), "--port"},
+		{"repository that climbs", append([]string{"../x"}, omniGood()[1:]...), "repository"},
+	}
+	for _, f := range []string{"--revision", "--served-model-name", "--host", "--port", "--max-generated-image-size"} {
+		a := omniGood()
+		i := slices.Index(a, f)
+		rows = append(rows, llamaRow{"missing " + f, slices.Delete(a, i, i+2), f})
+	}
+	for _, r := range rows {
+		got := validate(omniEntries, request{Image: testOmni, Args: r.args, Env: map[string]string{keyEnv: testKey}})
+		switch {
+		case r.flag == "" && got != nil:
+			t.Errorf("%s: refused: %+v", r.name, *got)
+		case r.flag != "" && (got == nil || got.status != 422 || got.code != "argument_not_allowed" || got.flag != r.flag):
+			t.Errorf("%s: got %+v, want 422 argument_not_allowed %q", r.name, got, r.flag)
+		}
+	}
+	// the key is the one of vllm, and it is the only environment name
+	for name, env := range map[string]map[string]string{llamaKey: llamaEnv(), "HF_TOKEN": {keyEnv: testKey, "HF_TOKEN": "x"}} {
+		if got := validate(omniEntries, request{Image: testOmni, Args: omniGood(), Env: env}); got == nil || got.flag != name {
+			t.Errorf("%s: got %+v, want a refusal of %s", name, got, name)
+		}
+	}
+}
+
+// The image has no entrypoint and the agent sends only Cmd: it writes "vllm serve" before the arguments and --omni after the repository. The key, the
+// shared memory and the environment are those of a vllm engine; there is no volume of compiled code.
+func TestOmniCmd(t *testing.T) {
+	f := newFake()
+	a := newAgent(agentKey, omniEntries, f, log.New(io.Discard, "", 0))
+	b, _ := json.Marshal(request{Image: testOmni, Args: omniGood(), Env: map[string]string{keyEnv: testKey}})
+	if code, body := callAgent(a, "PUT", "/v1/engine/e1", string(b), agentKey); code != 202 {
+		t.Fatalf("%d %s", code, body)
+	}
+	waitPhase(t, a, "e1", "RUNNING")
+	want := []string{"vllm", "serve", "example-org/example-image", "--omni", "--revision", strings.Repeat("a", 40), "--served-model-name", "org-1/example",
+		"--host", "0.0.0.0", "--port", "8000", "--max-generated-image-size", "1048576"}
+	s := f.spec
+	if !slices.Equal(s.Args, want) {
+		t.Errorf("the container got %q, want %q", s.Args, want)
+	}
+	if s.Image != testOmni || !maps.Equal(s.Env, map[string]string{keyEnv: testKey}) || s.Repo != "example-org/example-image" || s.ShmExtraGiB != 0 || s.Compiles {
+		t.Errorf("the container: %+v", s)
+	}
 }
 
 // R6, the guard: a request for vllm reaches Docker with the arguments it sent, whatever else the allow list holds.
@@ -568,8 +649,8 @@ func TestLoadConfigReadsMoreImages(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
-		testImage,                                      // a ref of the allowed list
-		"llamacpp=" + testImage,                        // the same under another kind
+		testImage,               // a ref of the allowed list
+		"llamacpp=" + testImage, // the same under another kind
 		"basalt=" + testBasalt + ",vllm=" + testBasalt, // twice in this list
 		"CANARY=" + testBasalt,                         // a kind that does not exist
 		"llamacpp=CANARY/x:v1",                         // not pinned

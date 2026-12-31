@@ -23,8 +23,8 @@ import (
 )
 
 type config struct {
-	listen, key, bind, volume, socket, cacheDir, engineTLS string // bind: the address Docker publishes the engine's port on
-	door                                                   string // plain mode: where the agent serves the engine's port itself, or empty
+	listen, key, bind, volume, socket, cacheDir, engineTLS string   // bind: the address Docker publishes the engine's port on
+	door                                                   string   // plain mode: where the agent serves the engine's port itself, or empty
 	entries                                                []string // of AGENT_ALLOWED_IMAGES, then of AGENT_MORE_IMAGES
 	tls, pullAtStart                                       bool
 }
@@ -73,7 +73,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		}
 		return true
 	}
-	const listRule = "must be a comma list of entries, each an image reference that ends in @sha256: and 64 hex, once in the two image lists, optionally after vllm=, basalt= or llamacpp="
+	const listRule = "must be a comma list of entries, each an image reference that ends in @sha256: and 64 hex, once in the two image lists, optionally after vllm=, basalt=, llamacpp= or omni="
 	if !add(getenv("AGENT_ALLOWED_IMAGES")) {
 		return fail("AGENT_ALLOWED_IMAGES", listRule)
 	}
