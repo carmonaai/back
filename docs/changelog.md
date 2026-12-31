@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-31, a model's files are read from resolve/
+
+A [lookup, a check and a launch](services/catalog.md#reading-a-file-of-a-repository) read `config.json` and the tensor index from the hub's `resolve/` instead of `raw/`, which the hub limits as it does its web pages and can refuse for many minutes while `resolve/` answers. One redirect is followed, and the customer's token goes along only while it stays on the hub. A lookup of a safetensors model is now up to three hub requests.
+
 ## 2026-12-31, one large JSON body at a time, and picture marks in text
 
 An instance of inference-service takes [one request body of more than 100,000 JSON values, names and brackets](services/inference-request-limits.md#the-size-limit) at a time; another that arrives meanwhile is `503 server_busy`. For a model that reads pictures, a string that marks a picture in its prompt, typed in a text, is [neutralised as a control token is](api/reference.md#pictures).
