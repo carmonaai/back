@@ -142,8 +142,10 @@ stored.</figcaption>
    connection. For a stream the engine's stream is cancelled, the slot, the rate reservation and the bytes of the
    request body are given back, and the event is `cancelled` with what was counted. No error
    event and no `[DONE]` follow, because nothing more reaches that caller. A caller that keeps reading is not
-   touched, unless it is very slow (see below). The time runs only on a write that cannot be taken: an answer that
-   fits in the buffers on the way, as most ordinary answers do, is written in full, ends `ok` and nothing is closed.
+   touched, unless it is very slow (see below) or the answer is a [picture](../services/inference.md#a-picture-request):
+   that one is also cut when it is still being written once `carmona.inference.pictures.write-deadline` has passed since
+   it started, however it is read. The idle time runs only on a write that cannot be taken: an answer that fits in the
+   buffers on the way, as most ordinary answers do, is written in full, ends `ok` and nothing is closed.
    Where the engine's stream has ended and part of the answer still waits to be written, the event says `ok` and only
    the connection is closed. A non-streamed answer has the same end. It goes out once the engine has answered, in
    pieces of 16 KiB, so its slot is already back and its event says `ok`, billed like one that was taken: the close
