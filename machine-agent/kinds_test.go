@@ -120,7 +120,7 @@ func omniSwap(flag, value string) []string {
 
 func TestOmniFlagTable(t *testing.T) {
 	rows := []llamaRow{
-		{"every flag", omniGood(), ""},
+		{"every required flag", omniGood(), ""},
 		{"size low", omniSwap("--max-generated-image-size", "262144"), ""},
 		{"size high", omniSwap("--max-generated-image-size", "4194304"), ""},
 		{"size below", omniSwap("--max-generated-image-size", "262143"), "--max-generated-image-size"},
@@ -139,6 +139,15 @@ func TestOmniFlagTable(t *testing.T) {
 		{"one step", omniSwap("--default-sampling-params", omniSampling("1", "0.0")), ""},
 		{"fifty steps, guidance twenty", omniSwap("--default-sampling-params", omniSampling("50", "20.0")), ""},
 		{"nine steps, guidance nineteen and a half", omniSwap("--default-sampling-params", omniSampling("9", "19.5")), ""},
+		{"files stored in float16", append(omniGood(), "--dtype", "float16"), ""},
+		{"the generic loader", append(omniGood(), "--diffusion-load-format", "diffusers"), ""},
+		{"both optional flags", append(omniGood(), "--dtype", "float16", "--diffusion-load-format", "diffusers"), ""},
+		{"dtype with no value", append(omniGood(), "--dtype"), "--dtype"},
+		{"dtype twice", append(omniGood(), "--dtype", "float16", "--dtype", "float16"), "--dtype"},
+		{"load settings of its own", append(omniGood(), "--diffusers-load-kwargs", "{}"), "--diffusers-load-kwargs"},
+		{"call settings of its own", append(omniGood(), "--diffusers-call-kwargs", "{}"), "--diffusers-call-kwargs"},
+		{"settings of a custom pipeline", append(omniGood(), "--custom-pipeline-args", "{}"), "--custom-pipeline-args"},
+		{"offload to memory", append(omniGood(), "--enable-cpu-offload"), "--enable-cpu-offload"},
 	}
 	for name, v := range map[string]string{
 		"no step":               omniSampling("0", "1.0"),
@@ -157,6 +166,12 @@ func TestOmniFlagTable(t *testing.T) {
 		"a file name":           "defaults.json",
 	} {
 		rows = append(rows, llamaRow{name, omniSwap("--default-sampling-params", v), "--default-sampling-params"})
+	}
+	for _, v := range []string{"float32", "bfloat16", "auto", "fp16", "Float16"} {
+		rows = append(rows, llamaRow{"dtype " + v, append(omniGood(), "--dtype", v), "--dtype"})
+	}
+	for _, v := range []string{"default", "custom_pipeline", "dummy", "Diffusers"} {
+		rows = append(rows, llamaRow{"load format " + v, append(omniGood(), "--diffusion-load-format", v), "--diffusion-load-format"})
 	}
 	for _, f := range []string{"--revision", "--served-model-name", "--host", "--port", "--max-generated-image-size", "--default-sampling-params"} {
 		a := omniGood()
@@ -198,6 +213,10 @@ func TestOmniCmd(t *testing.T) {
 	}
 	if s.Image != testOmni || !maps.Equal(s.Env, map[string]string{keyEnv: testKey}) || s.Repo != "example-org/example-image" || s.ShmExtraGiB != 0 || s.Compiles {
 		t.Errorf("the container: %+v", s)
+	}
+	optional := []string{"--dtype", "float16", "--diffusion-load-format", "diffusers"}
+	if got := engineCmd("omni", append(omniGood(), optional...)); !slices.Equal(got[len(got)-len(optional):], optional) {
+		t.Errorf("the command does not end with %q: %q", optional, got)
 	}
 }
 
