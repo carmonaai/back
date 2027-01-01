@@ -296,7 +296,7 @@ The gateway's own 429 and 503 answers carry `Retry-After` and `Retry-After-Ms`; 
 ## POST /v1/images/generations
 
 Makes one picture with a model whose `task` is `image`. The body is OpenAI's, restricted to what the service honours,
-and at most 32 KiB.
+plus two settings of the engine, and at most 32 KiB.
 
 ```bash
 curl -s "$G/v1/images/generations" -H "Authorization: Bearer $KEY" \
@@ -313,6 +313,8 @@ curl -s "$G/v1/images/generations" -H "Authorization: Bearer $KEY" \
 | `response_format` | string | Only `b64_json` |
 | `output_format` | string | `png` (default) or `jpeg` |
 | `seed` | integer | 0 to 4294967295 |
+| `num_inference_steps` | integer | 1 to 50. Left out, the engine uses the steps it was started with |
+| `guidance_scale` | number | 0 to 20. Left out, the engine uses the guidance it was started with |
 | `user` | string | Accepted and dropped |
 
 Any other field, and any other value (`null` included, except for `user`), is 400 `unsupported_parameter`, unless the

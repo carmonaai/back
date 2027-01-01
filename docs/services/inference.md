@@ -299,6 +299,8 @@ the usage event carries no tokens.
   organization makes one picture at a time, and one instance holds `carmona.inference.pictures.places` at once
   ([Configuration](../operations/configuration-inference.md)), across all models. A place is held until the engine has
   answered and the answer has left.
+- **Steps and guidance.** `num_inference_steps` and `guidance_scale` go to the engine under the same names, each only
+  when the call has it. An OpenAI SDK sends them as extra body fields.
 - **One call.** It is never retried, and a second client reads at most 16 MiB of answer. Only one
   `data[0].b64_json` that starts as the asked kind does goes out, in an answer the service writes itself; anything else
   is 502 `engine_error`.
