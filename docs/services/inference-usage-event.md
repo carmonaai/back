@@ -34,7 +34,8 @@ Four details are decisions rather than plumbing:
 
 - **The outcome is the event's status.** How a request ends — ok, an error of ours, or cancelled by a client
   that hung up or stopped reading its stream — sets `status`, and `Tracker` follows the request without keeping its text to be able to say
-  which happened.
+  which happened. A request for vectors is also `cancelled` when, while its answer is still being read from the engine, the client takes
+  nothing of its vectors for the idle time or is still taking them at the write deadline, and it is billed the input estimate.
 - **`mode` is `sync` unless the request came from batch-service, or asked for `flex`.** Both of those run in
   the lane with its own price rows, so both are recorded as `batch`.
 - **A batch line's event id is a name-based UUID of `(batch, line)`, and its `startedAt` is the batch's

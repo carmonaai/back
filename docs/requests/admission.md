@@ -144,7 +144,7 @@ immediate (trial, flex, batch) or arrives after the 1.5-second wait (standard, e
    `rl:{<organization id>:<model id>}:requests`, `:input` and `:output`) — so the three
    cannot disagree about the same arrival.
 2. **Input is charged on an estimate**: the request body's UTF-8 length ÷ 4 (for a request with [pictures](../api/reference.md#pictures), the length without their base64 ÷ 4,
-   plus a count by their pixels). Counting real tokens would mean
+   plus a count by their pixels; for a [request for vectors](../api/reference.md#post-v1embeddings), the UTF-8 length of its texts alone ÷ 4). Counting real tokens would mean
    a GPU round trip to `/tokenize`, and that endpoint is not covered by the engine's API key. A [picture request](../api/reference.md#post-v1imagesgenerations) is charged one request and no tokens.
 3. **Output is charged at the full `max_tokens`** the request is allowed to generate (the number the service sends; when it sends none, the number named or the model's default cap, on an organization's own deployment no more than the window less the input estimate, and at least 1), and the unused part is
    given back when the request ends. OpenAI counts `max_tokens` toward its limits for the same reason: the

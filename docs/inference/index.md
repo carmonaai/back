@@ -172,7 +172,7 @@ so what can wait is two requests, and the rest of the queueing that can happen, 
 the client gets a 429 with a retry delay. What reaches the engine is already bounded, which is why TTFT p95 stayed at
 253–351 ms with three tiers running at once.
 
-**A vLLM engine gets two hints of our own on every request.** `priority` from the tier (enterprise 0,
+**A vLLM engine gets two hints of our own on every chat request.** `priority` from the tier (enterprise 0,
 standard 10, trial 20, batch and flex 30 — vLLM runs lower values first) and `cache_salt` set to the
 organization id. The second one is not a performance knob: without it, one tenant could measure how warm
 another tenant's prefix cache is by watching its own first-token latency. A basalt or llama.cpp engine serves one organization and gets neither.

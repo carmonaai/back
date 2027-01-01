@@ -147,7 +147,7 @@ whole non-streamed answer.</figcaption>
    event, then `[DONE]`. An engine that fails a generation after its 200 says so in an event of its own, an `error`
    object with no `choices`. After a part of the answer it ends the stream in the same way, whatever code it carries:
    the caller gets the `engine_error` event and not the engine's text, and nothing is billed.
-9. **A non-streamed answer gets one whole-answer deadline of 600 s**, because it has no intermediate events
+9. **A non-streamed chat or picture answer gets one whole-answer deadline of 600 s**, because it has no intermediate events
    to prove the engine is still working.
 10. **A non-streamed answer has to be an answer.** For chat, with status 200 and an empty body, a body that is not JSON, or a
     JSON object with no `choices` array, it is the engine's failure: 502 `engine_error`, the lease given back, and an

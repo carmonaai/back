@@ -123,7 +123,7 @@ Exactly these fields are copied through: `messages`, `temperature`, `top_p`, `st
 A field that is not on the list is dropped, with exceptions that are refused instead with
 400 `unsupported_parameter`: a `response_format` the model cannot be given (below), a `logprobs` that is not `false`,
 `top_logprobs`, `logit_bias`, and the refused cases of `chat_template_kwargs` (a member other than `enable_thinking`, a value that is not a boolean, or thinking switched off on a model with no switch; see [Reasoning level](#reasoning-level)). `user`, `metadata`, `top_k` and `min_p` are ignored without an error. The service
-sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in two cases, below), and, on every request to a vLLM engine, `priority` and
+sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in two cases, below), and, on every chat request to a vLLM engine, `priority` and
 `cache_salt` (an engine of another kind, basalt, gets neither). That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
 completions, cannot claim a larger output budget than the model allows, and cannot pass a vLLM extension, a
 `chat_template_kwargs` of its own or a user id through to the engine. The engine settings a client does steer are the
@@ -153,9 +153,9 @@ other engine.
 
 `max_completion_tokens`, unless it is `null`, wins over the older `max_tokens`, and a named number may be anything from 1 to the model's `max-output`. A deployment
 the platform launches registers its context window as `max-output`, so the longest answer it takes is the window; one that was already running
-keeps the number it registered, at most 8,192, until its next start. A non-streamed answer has 600 seconds, so stream a long one: a stream has no
+keeps the number it registered, at most 8,192, until its next start. A non-streamed chat answer has 600 seconds, so stream a long one: a stream has no
 total limit. It is ended when its engine is silent for 30 seconds while asked for the next event, or when its caller takes nothing for 30 seconds while
-part of it waits to be written. A non-streamed answer whose caller takes nothing of it for that long is closed too,
+part of it waits to be written. A non-streamed chat or picture answer whose caller takes nothing of it for that long is closed too,
 and stays `ok` and billed, for the engine had answered. On an organization's own deployment a named number above the window less the input estimate
 cannot fit beside the prompt, so it is shortened to the estimated room below. When that room is smaller than its margin, also when the estimate
 alone is over the window, no `max_tokens` goes upstream: the engine gives what is left of the window, or refuses a prompt that is over it, which is

@@ -270,7 +270,7 @@ Usage is in the stream only when you ask: `"stream_options": {"include_usage": t
 `choices: []` and the `usage` object, and `usage: null` on the others. A non-streamed chat answer has `usage` when the engine reports it.
 
 The engine must send its first event within 30 seconds and a next event within 30 seconds of the last, counted only
-while your client is taking the stream; a non-streamed answer has 600 seconds. A client that hangs up on a chat
+while your client is taking the stream; a non-streamed chat answer has 600 seconds. A client that hangs up on a chat
 request stops the generation, and the request is recorded as cancelled and billed the tokens generated and counted by
 then, which can be more than your client received. The same holds for a client that takes nothing for 30 seconds while part of its stream
 waits to be sent: its connection is closed, with no error event and no `[DONE]`. Where the service had read the

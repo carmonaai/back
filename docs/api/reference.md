@@ -377,8 +377,9 @@ The errors are those of a chat completion, with these differences. A text longer
 `context_length_exceeded`; `dimensions` the model does not take is 400 `invalid_request`; any other request the engine
 refuses with a 4xx and an `error` object keeps its status under `engine_rejected`. Nothing the engine wrote is passed
 on. The request is never retried. It is billed by the input tokens the engine counted, and has no output tokens; one the
-engine refused is not billed, and one cut short or left by its client is billed by an estimate, the texts' bytes divided
-by four. Rate limits and `x-ratelimit-*` headers are as for chat.
+engine refused is not billed, and neither is one cut by a failure. One whose client left, or was closed for taking the
+answer too slowly, while the service was still reading it from the engine is billed by an estimate, the texts' bytes
+divided by four. Rate limits and `x-ratelimit-*` headers are as for chat.
 
 ## Where to look
 
