@@ -196,6 +196,8 @@ func TestValidateEveryFlagRule(t *testing.T) {
 		{"kv auto", goodWith("--kv-cache-dtype", "auto"), ""},
 		{"kv fp8", goodWith("--kv-cache-dtype", "fp8"), ""},
 		{"kv other", goodWith("--kv-cache-dtype", "fp16"), "--kv-cache-dtype"},
+		{"a width of the picture engine", goodWith("--dtype", "float16"), "--dtype"},
+		{"a loader of the picture engine", goodWith("--diffusion-load-format", "diffusers"), "--diffusion-load-format"},
 		{"memory 0.1", goodWith("--gpu-memory-utilization", "0.1"), ""},
 		{"memory 0.10", goodWith("--gpu-memory-utilization", "0.10"), ""},
 		{"memory 0.98", goodWith("--gpu-memory-utilization", "0.98"), ""},
@@ -1667,7 +1669,7 @@ func TestStatusSaysTheFlagsOfEveryKind(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil || !maps.EqualFunc(got.Flags, tableFlags(), slices.Equal[[]string]) {
 		t.Errorf("want the flags of the tables %v, got %s", tableFlags(), body)
 	}
-	for kind, names := range map[string][]string{"vllm": {"--kv-offloading-size", "--max-num-batched-tokens", "--speculative-config"}, "llamacpp": {"-t"}} {
+	for kind, names := range map[string][]string{"vllm": {"--kv-offloading-size", "--max-num-batched-tokens", "--speculative-config"}, "llamacpp": {"-t"}, "omni": {"--diffusion-load-format", "--dtype"}} {
 		for _, name := range names {
 			if !slices.Contains(got.Flags[kind], name) {
 				t.Errorf("%s: the status does not say %s", kind, name)
