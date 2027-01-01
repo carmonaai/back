@@ -34,7 +34,7 @@ To an organization in `rental.organizations`, the [catalog](../services/catalog.
 - **The driver.** A row whose engine is vLLM is also asked the launch's driver test for `engine.image` ([what can be offered](#what-can-be-offered)). A row that fails it is not rentable: `rental_requirements`.
 - **Money.** `pricePerHourMicroUsd` is the price of the cards of the row together, and `maxCostMicroUsd` that price for the time limit `rental.limit` and the grace after it, rounded as [a run is](#the-platforms-own-total), what the budget test of a launch holds (`limitMinutes` is the limit without the grace). `idleMinutes` is `rental.idle`. The budget is not asked here, so a launch can still end as `rental_budget_short`.
 - **Available** says that no deployment of ours holds the machine. Whether the pod answers is not asked: it does not exist yet.
-- **Presets** list a rented offer in `offerIds` when its card and number of cards are the preset's and no deployment of ours holds the machine. The disk, the driver and the money are asked by the launch.
+- **Presets** list a rented offer in `offerIds` when its card and number of cards are the preset's (an [image preset](../services/catalog.md#image-presets): one card with its memory) and no deployment of ours holds the machine. The disk, the driver and the money are asked by the launch.
 
 ## The gates of a launch
 
@@ -43,7 +43,7 @@ A machine rented from Lium is offered as `lium:<executor id>:<cards>`, with 1, 2
 1. **Who may rent.** The organization is in `rental.organizations` and the id names a number of cards. Otherwise `offer_unknown`, and the provider is not asked.
 2. **The offer.** `offer_unknown` when the provider has none or its list cannot be read, `offer_unavailable` when a deployment of ours already holds that machine. A launch that says `maxPricePerHourMicroUsd` is also refused here, `price_changed` with the price of the offer, when the offer costs more an hour.
 3. **No token.** No Hugging Face token and no gated model, because the host of a rented machine can read what is on it: `rental_token_refused`.
-4. **The model on the machine.** More than one card takes vLLM (`basalt` and `llamacpp` take one), the disk has to hold the model's weights, and for vLLM the machine's driver has to start the engine image (`rental.vllm-min-driver`): `rental_requirements`.
+4. **The model on the machine.** More than one card takes vLLM (`basalt`, `llamacpp` and `omni` take one), the disk has to hold the model's weights, and for vLLM the machine's driver has to start the engine image (`rental.vllm-min-driver`): `rental_requirements`.
 5. **The money.** The platform's total, plus this price for the time limit and the grace, is at most the budget (exactly the budget passes): `rental_budget_short`.
 
 The first gate is asked a second time before the rent: an organization taken off the list after its launch has its deployment fail `offer_gone`, and nothing is rented.
@@ -70,7 +70,7 @@ The website does not get that far, a known limit: **Retomar** and **Alterar** ta
 
 ### The disk a model has to fit in
 
-Docker does not get all of the share of the free disk that goes with the cards: the rest of a pod's disk is its volume and its own files. A model fits the disk of an offer when Docker's part of the share, `rental.docker-disk-share` of it, is at least the model's weights and 40 GiB more, which is what the engine image takes while it unpacks. For two of the eight cards of a machine with 2,100 GiB free, the share is 525 GiB and at the default, 0.15, Docker gets 78.75 GiB of it: a model of 34 GB fits and one of 65 GB does not.
+Docker does not get all of the share of the free disk that goes with the cards: the rest of a pod's disk is its volume and its own files. A model fits the disk of an offer when Docker's part of the share, `rental.docker-disk-share` of it, is at least the model's weights and 40 GiB more, which is what the engine image takes while it unpacks. The engine of image models gets `engine.omni-image-room-gib` (85 as shipped) instead of the 40. For two of the eight cards of a machine with 2,100 GiB free, the share is 525 GiB and at the default, 0.15, Docker gets 78.75 GiB of it: a model of 34 GB fits and one of 65 GB does not.
 
 `rental.min-disk-gb` is held against the share as listed, before Docker's part of it is taken. It is only a first filter: a machine can pass it and hold no model, as every share under 267 GiB (40 GiB / 0.15) does at the default.
 

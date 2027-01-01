@@ -104,7 +104,12 @@ var omniEntries = []string{testImage, "omni=" + testOmni}
 
 func omniGood() []string {
 	return []string{"example-org/example-image", "--revision", strings.Repeat("a", 40), "--served-model-name", "org-1/example",
-		"--host", "0.0.0.0", "--port", "8000", "--max-generated-image-size", "1048576"}
+		"--host", "0.0.0.0", "--port", "8000", "--max-generated-image-size", "1048576", "--default-sampling-params", omniSampling("4", "1.0")}
+}
+
+// The one text of the sampling defaults the omni table takes: the steps and the guidance of stage 0.
+func omniSampling(steps, guidance string) string {
+	return `{"0": {"num_inference_steps": ` + steps + `, "guidance_scale": ` + guidance + `}}`
 }
 
 func omniSwap(flag, value string) []string {
@@ -130,8 +135,30 @@ func TestOmniFlagTable(t *testing.T) {
 		{"another copy of the model", append(omniGood(), "--quantization", "fp8"), "--quantization"},
 		{"a repeated flag", append(omniGood(), "--port", "8000"), "--port"},
 		{"repository that climbs", append([]string{"../x"}, omniGood()[1:]...), "repository"},
+		{"served name with a space", omniSwap("--served-model-name", "org-1/ex ample"), "--served-model-name"},
+		{"one step", omniSwap("--default-sampling-params", omniSampling("1", "0.0")), ""},
+		{"fifty steps, guidance twenty", omniSwap("--default-sampling-params", omniSampling("50", "20.0")), ""},
+		{"nine steps, guidance nineteen and a half", omniSwap("--default-sampling-params", omniSampling("9", "19.5")), ""},
 	}
-	for _, f := range []string{"--revision", "--served-model-name", "--host", "--port", "--max-generated-image-size"} {
+	for name, v := range map[string]string{
+		"no step":               omniSampling("0", "1.0"),
+		"fifty one steps":       omniSampling("51", "1.0"),
+		"steps with a zero":     omniSampling("04", "1.0"),
+		"guidance above twenty": omniSampling("4", "20.1"),
+		"guidance thirty":       omniSampling("4", "30.0"),
+		"guidance whole":        omniSampling("4", "1"),
+		"guidance two decimals": omniSampling("4", "1.25"),
+		"guidance negative":     omniSampling("4", "-1.0"),
+		"a third setting":       `{"0": {"num_inference_steps": 4, "guidance_scale": 1.0, "seed": 1}}`,
+		"a second stage":        `{"0": {"num_inference_steps": 4, "guidance_scale": 1.0}, "1": {}}`,
+		"a setting of its own":  `{"0": {"num_inference_steps": 4, "guidance_scale": 1.0, "lora_path": "/x"}}`,
+		"no spaces":             `{"0":{"num_inference_steps":4,"guidance_scale":1.0}}`,
+		"a second line":         omniSampling("4", "1.0") + "\n",
+		"a file name":           "defaults.json",
+	} {
+		rows = append(rows, llamaRow{name, omniSwap("--default-sampling-params", v), "--default-sampling-params"})
+	}
+	for _, f := range []string{"--revision", "--served-model-name", "--host", "--port", "--max-generated-image-size", "--default-sampling-params"} {
 		a := omniGood()
 		i := slices.Index(a, f)
 		rows = append(rows, llamaRow{"missing " + f, slices.Delete(a, i, i+2), f})
@@ -164,7 +191,7 @@ func TestOmniCmd(t *testing.T) {
 	}
 	waitPhase(t, a, "e1", "RUNNING")
 	want := []string{"vllm", "serve", "example-org/example-image", "--omni", "--revision", strings.Repeat("a", 40), "--served-model-name", "org-1/example",
-		"--host", "0.0.0.0", "--port", "8000", "--max-generated-image-size", "1048576"}
+		"--host", "0.0.0.0", "--port", "8000", "--max-generated-image-size", "1048576", "--default-sampling-params", omniSampling("4", "1.0")}
 	s := f.spec
 	if !slices.Equal(s.Args, want) {
 		t.Errorf("the container got %q, want %q", s.Args, want)
