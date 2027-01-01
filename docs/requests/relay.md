@@ -11,7 +11,8 @@ engine's server-sent events to the client one at a time, with a deadline on the 
 between them. It retries once, and only while the client has not yet seen a byte.
 A [picture request](../services/inference.md#a-picture-request) is relayed otherwise: one call, never retried, not
 cancelled when the caller leaves. A [request for vectors](../services/inference.md#a-request-for-vectors) is passed on
-as the engine's own bytes, in one call that is never retried.
+as the engine's own bytes, in one call that is never retried. A [request to rerank](../services/inference.md#a-request-to-rerank) goes the way of a
+non-streamed chat, its one retry included.
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -147,11 +148,12 @@ whole non-streamed answer.</figcaption>
    event, then `[DONE]`. An engine that fails a generation after its 200 says so in an event of its own, an `error`
    object with no `choices`. After a part of the answer it ends the stream in the same way, whatever code it carries:
    the caller gets the `engine_error` event and not the engine's text, and nothing is billed.
-9. **A non-streamed chat or picture answer gets one whole-answer deadline of 600 s**, because it has no intermediate events
+9. **A non-streamed chat, rerank or picture answer gets one whole-answer deadline of 600 s**, because it has no intermediate events
    to prove the engine is still working.
 10. **A non-streamed answer has to be an answer.** For chat, with status 200 and an empty body, a body that is not JSON, or a
     JSON object with no `choices` array, it is the engine's failure: 502 `engine_error`, the lease given back, and an
-    `error` event that nobody is billed for. For a picture the failure is anything but exactly one `data[0].b64_json`
+    `error` event that nobody is billed for. For a rerank it is anything without `results`, each with a whole `index` and a number `relevance_score`, or without
+    `usage.prompt_tokens`. For a picture the failure is anything but exactly one `data[0].b64_json`
     that starts like the asked kind. The check is on the parse the tracker already makes, so the answer is not
     read twice. A streamed one has to say something too: a stream that ends with no event, or with `[DONE]`
     alone, is the same 502 `engine_error`. One whose first event is an `error` object with no `choices` is answered as an HTTP answer of its

@@ -148,7 +148,7 @@ stored.</figcaption>
    same way once the model's `response-timeout` has passed since its first byte. The idle time runs only on a write that cannot be taken: an answer that fits in the
    buffers on the way, as most ordinary answers do, is written in full, ends `ok` and nothing is closed.
    Where the engine's stream has ended and part of the answer still waits to be written, the event says `ok` and only
-   the connection is closed. A non-streamed chat or picture answer has the same end. It goes out once the engine has
+   the connection is closed. A non-streamed chat, rerank or picture answer has the same end. It goes out once the engine has
    answered, in pieces of 16 KiB, so its slot is already back and its event says `ok`, billed like one that was taken:
    the close gives back the bytes of the request body. An answer of vectors is passed on while the engine still writes
    it, so it ends as a stream does: cut while it is still being read from the engine, it has held its slot until then,
@@ -198,7 +198,7 @@ request refused after its wait does not give its `max_tokens` back twice.
 counts it in `requests` and in `errors`, and excludes its tokens from the sums. The failure is visible in the
 customer's numbers without appearing on their invoice. An engine that answers 200 with no answer in it ends the same way, as a
 502 `engine_error`: for a non-streamed chat request an empty body, something that is not JSON or an object with no
-`choices` array; for a picture request anything but exactly one `data[0].b64_json` that starts like the asked kind;
+`choices` array; for a rerank anything without `results`, each with its `index` and `relevance_score`, or without `usage.prompt_tokens`; for a picture request anything but exactly one `data[0].b64_json` that starts like the asked kind;
 for a request for vectors anything but one vector for each text with its `usage` (an empty body, or one that is not
 JSON from its first piece, is that 502; a fault that shows later is found when bytes have gone out, so the status stays
 200); for a streamed one a stream with no event at all, or with `[DONE]` alone.
