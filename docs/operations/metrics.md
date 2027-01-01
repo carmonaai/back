@@ -66,7 +66,7 @@ Three of these need a sentence of their own.
   [`ErrorShareHigh`](alerts.md#errorsharehigh) leaves out. A request that fails to parse or names an unknown model has no `model` to
   be counted under and is not in these numbers; the ordinary HTTP metrics still see it.
 - **The body budget** (`carmona.inference.body.budget`, a tenth of the JVM's maximum heap unless set) is what the two `body`
-  meters read: each chat request reserves the length it declares before its body is read and gives it back when its exchange
+  meters read: each chat request and each request for vectors reserves the length it declares before its body is read and gives it back when its exchange
   ends, so the gauge is 0 when nothing is in flight. A body refused for its size (`413 request_too_large`) is read to its end
   and thrown away before the reservation, so it is in neither meter. No alert or panel reads them yet ([gaps](../reference/gaps.md)).
 - **The four `carmona_inference_models…` meters** exist only while the model registry is on (`carmona.inference.registry.url` is

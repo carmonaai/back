@@ -227,7 +227,7 @@ so when the lease store is down each replica admits on its own share of the slot
   Valkey stream and relayed afterwards. `docker/smoke.sh` stops usage-service, runs three chats to a 200,
   SIGKILLs inference-service and restarts it: all three usage events still arrive, once each. Billing before
   answering was rejected — it puts a database write in the latency of every request.
-- **Retry only where it is invisible.** A picture request is never retried. For chat, one retry before the first byte, for a connection error or an engine
+- **Retry only where it is invisible.** A picture request and a request for vectors are never retried. For chat, one retry before the first byte, for a connection error or an engine
   5xx. After that the tokens are already with the client, so a retry would duplicate them and the error
   travels inside the stream instead.
 - **The time limiter is disabled at the gateway**, because the route's own `response-timeout` is the deadline

@@ -19,7 +19,9 @@ for pieces, whatever the models are. A model with a
 window of 1,048,576 tokens takes bodies of up to 1,048,576 × 16 = 16,777,216 bytes (16 MiB), and a smaller model
 in the same service is still held to its own bound. With image models alone, which have no window, and the registry off,
 the figure is 256 KiB, so that a chat request is told 400 `model_not_chat`; [a picture request](inference.md#a-picture-request)
-has its own cap of 32 KiB. A model that reads pictures takes 16 MiB at least, their base64
+has its own cap of 32 KiB, and [a request for vectors](inference.md#a-request-for-vectors) one of 4 MiB. The latter is held
+to the largest bound as well, which is under 4 MiB where the registry is off and every configured model is small and
+reads no pictures. A model that reads pictures takes 16 MiB at least, their base64
 not counted against its window. The declared `Content-Length` is checked against the largest
 bound first, on the head of the request and before the model is known (`BodyDrain`), so a request over it answers
 `request_too_large` (where pictures can be sent the message names the sizes), ahead of `context_length_exceeded`, which needs the model and so comes after the parse. A
@@ -35,7 +37,11 @@ more than 1,000,000 of them is 413 `request_too_large`; a tree of that many was 
 than 100,000, an instance takes one at a time: its place is taken before the tree is built and given back when the request
 ends, however it ends, and another that arrives meanwhile is `503 server_busy`, counted with the budget's refusals. The pieces
 are counted before any tree is built and before the model is looked up, and only for a body of more than 100,000 characters,
-since a piece is at least one.
+since a piece is at least one. A request for vectors is held to 10,000 of them, whatever its length (400
+`invalid_request`), and takes no such place.
+
+An answer of vectors is the one answer of an engine that is never held: it is passed on as it arrives, up to 96 MiB,
+and cut over that.
 
 ## The answer waits for the body
 
@@ -54,7 +60,7 @@ count: it is one more 413 in `http_server_requests_seconds_count` ([Observabilit
 
 The bound says how big one body may be, not how many may be in flight. A body is on the heap as text, as a parsed
 tree and as the text sent to the engine, so a burst of large ones could exhaust the heap and take every running
-stream with it. Before the body of a chat request is read it reserves the length it declares (the largest bound,
+stream with it. Before the body of a chat request, or of a request for vectors, is read it reserves the length it declares (the largest bound,
 when it declares none) from a budget of `carmona.inference.body.budget`, a tenth of the JVM's maximum heap unless
 the setting says otherwise, and gives it back when its exchange ends, however it ends. One organization (the one
 the gateway names; calls that name none count together) holds at most half of the budget, and never less than one

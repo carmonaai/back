@@ -44,7 +44,8 @@ Four details are decisions rather than plumbing:
   is empty, is not JSON or is not an object with a `choices` array, or a picture answer that is anything but exactly
   one `data[0].b64_json` that starts like the asked kind, is the engine's failure: the caller gets 502 `engine_error`,
   the event is an `error` one, the slot is given back and
-  the failure is counted as any engine failure is. Nobody is billed for it, because usage-service leaves `error` events out of the window sums that
+  the failure is counted as any engine failure is. An answer of vectors that is not one vector for each text with its
+  `usage` is the same failure, found when its bytes have gone out: the event is an `error` one with the status 200. Nobody is billed for it, because usage-service leaves `error` events out of the window sums that
   billing charges and out of the customer's summary ([Metering](metering.md)). The check reads the answer the tracker already parses for its usage, so
   there is no second parse, and nothing the engine sent reaches the caller's answer, the event or a log. An object with an empty `choices` array still
   passes: the rule is the shape, and the usage says what was spent. Before it, an engine that answered 200 with nothing was passed on as an empty 200 and

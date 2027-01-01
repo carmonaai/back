@@ -144,7 +144,8 @@ stored.</figcaption>
    event and no `[DONE]` follow, because nothing more reaches that caller. A caller that keeps reading is not
    touched, unless it is very slow (see below) or the answer is a [picture](../services/inference.md#a-picture-request):
    that one is also cut when it is still being written once `carmona.inference.pictures.write-deadline` has passed since
-   it started, however it is read. The idle time runs only on a write that cannot be taken: an answer that fits in the
+   it started, however it is read. An answer of [vectors](../services/inference.md#a-request-for-vectors) is cut the
+   same way once the model's `response-timeout` has passed since its first byte. The idle time runs only on a write that cannot be taken: an answer that fits in the
    buffers on the way, as most ordinary answers do, is written in full, ends `ok` and nothing is closed.
    Where the engine's stream has ended and part of the answer still waits to be written, the event says `ok` and only
    the connection is closed. A non-streamed answer has the same end. It goes out once the engine has answered, in
@@ -196,7 +197,8 @@ counts it in `requests` and in `errors`, and excludes its tokens from the sums. 
 customer's numbers without appearing on their invoice. An engine that answers 200 with no answer in it ends the same way, as a
 502 `engine_error`: for a non-streamed chat request an empty body, something that is not JSON or an object with no
 `choices` array; for a picture request anything but exactly one `data[0].b64_json` that starts like the asked kind;
-for a streamed one a stream with no event at all, or with `[DONE]` alone.
+for a request for vectors anything but one vector for each text with its `usage`, found when the bytes have gone out,
+so its status stays 200; for a streamed one a stream with no event at all, or with `[DONE]` alone.
 
 **A cut-short batch line is not reported at all.** Every run of one line shares a single event id and a single
 `started_at`, and usage-service stores the first event it sees for that pair — so a failed run reported first

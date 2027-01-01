@@ -10,7 +10,8 @@ inference-service builds a fresh request from scratch, posts it to the model's e
 engine's server-sent events to the client one at a time, with a deadline on the first one and on the silence
 between them. It retries once, and only while the client has not yet seen a byte.
 A [picture request](../services/inference.md#a-picture-request) is relayed otherwise: one call, never retried, not
-cancelled when the caller leaves.
+cancelled when the caller leaves. A [request for vectors](../services/inference.md#a-request-for-vectors) is passed on
+as the engine's own bytes, in one call that is never retried.
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -162,7 +163,8 @@ whole non-streamed answer.</figcaption>
     [codecs' limit](../services/inference-request-limits.md#the-size-limit). Every other answer read from an engine (a
     whole answer, an error body, the `/metrics` and `/v1/models` pages) comes in at most one piece for every 256 bytes
     of that limit. What is read for a [picture request](../services/inference.md#a-picture-request), its answer or its
-    error body, is held instead to the 16 MiB of its own client, in bytes and in pieces, whatever the models are. Past
+    error body, is held instead to the 16 MiB of its own client, in bytes and in pieces, whatever the models are, and the answer to a [request for
+    vectors](../services/inference.md#a-request-for-vectors) to 96 MiB, of which none is held. Past
     a bound the reading ends and the connection is closed. To the caller it is the engine's failure:
     502 `engine_error` before the first event, the `engine_error` event and `[DONE]` after it. An answer with status 200
     is not asked for again. A `/metrics` page past the bound is not read, and its replica counts as having answered.

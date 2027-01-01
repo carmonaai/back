@@ -1,6 +1,6 @@
 # API reference: routes and the inference API
 
-Every route the gateway exposes, and the four inference routes in full. The other groups have their own pages:
+Every route the gateway exposes, and the five inference routes in full. The other groups have their own pages:
 [sessions, accounts, organizations and keys](reference-console.md), [balance, usage and deployments](reference-usage.md)
 and [files and batches](reference-batch.md). How credentials, errors and limits work is on the [overview](index.md);
 this page does not repeat it.
@@ -19,6 +19,7 @@ organization in the path; anyone else gets 404.
 | `GET /v1/models/{id}` | Key | 200 | this page |
 | `POST /v1/chat/completions` | Key | 200 | this page |
 | `POST /v1/images/generations` | Key | 200 | this page |
+| `POST /v1/embeddings` | Key | 200 | this page |
 | `POST /v1/files` | Key | 200 | [batch](reference-batch.md) |
 | `GET /v1/files/{id}` | Key | 200 | [batch](reference-batch.md) |
 | `GET /v1/files/{id}/content` | Key | 200 | [batch](reference-batch.md) |
@@ -87,7 +88,7 @@ organization in the path; anyone else gets 404.
 | `GET /usage/organizations/{org}/deployments/{name}/window` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployment-requests` | Member | 200 | [usage](reference-usage.md) |
 
-Seventy-one routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
+Seventy-two routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
 batch, which is the case in production for now. A role is the one the organization gives the account: `owner`,
 `admin` or `member`. An API key reaches no console route, and a token reaches no `/v1` route.
 
@@ -120,7 +121,7 @@ Response 200:
 | `max_output_tokens` | Only on a `chat` model. The cap on `max_tokens`, and the most a request that names none gets (less when the prompt leaves less room in the window). A model of your organization's own (an id that starts with `org-`) gives a request that names none at most 8,192, except near the end of the window, where the engine gives [what is left](#request-fields) |
 | `reasoning_efforts` | Only for a model that lists levels of reasoning: the levels `reasoning_effort` accepts, in order |
 | `reads_images` | `true`, and only for a model that takes [pictures](#pictures); no other model has the field |
-| `task` | On every model: `chat`; `image` for a model that creates images; `embedding` for one that makes embeddings; `rerank` for one that reranks documents. Only a `chat` model answers chat requests, and no route serves `embedding` or `rerank` yet |
+| `task` | On every model: `chat`; `image` for a model that creates images; `embedding` for one that makes embeddings; `rerank` for one that reranks documents. Only a `chat` model answers chat requests, an `embedding` model answers [requests for vectors](#post-v1embeddings), and no route serves `rerank` yet |
 
 Errors: the credential errors of the [overview](index.md). The ids and numbers above are the local stack's; a
 deployment lists its own.
@@ -332,13 +333,62 @@ passed on, for it may quote the prompt. A 401, a 403 or a 4xx without an `error`
 chat. An answer that is not one picture of the asked kind is 502 `engine_error`. 429 `model_busy` also means
 that no place for a picture is free. The request is never retried ([Inference](../services/inference.md#a-picture-request)). An answer still being sent 120 seconds after it started is cut, however fast it is read (`carmona.inference.pictures.write-deadline`).
 
+## POST /v1/embeddings
+
+Makes one vector for each text with a model whose `task` is `embedding`. The body is OpenAI's, restricted to what the
+service honours, plus one setting of the engine. It is at most 4 MB, and at most 10,000 JSON values, names and
+brackets.
+
+```bash
+curl -s "$G/v1/embeddings" -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"org-0000/vectors","input":["a red kite","over a hill"]}'
+```
+
+| Field | Type | Rule |
+|---|---|---|
+| `model` | string | As for chat: a missing or unknown id is 404 `model_not_found`. A model whose `task` is not `embedding` is 400 `model_not_embedding` |
+| `input` | string or array | Required. A text, or 1 to 1,024 texts, none empty. Token numbers are refused: the engine would take them and answer with the vectors of other text. In LangChain set `check_embedding_ctx_length=False`, which stops it sending them |
+| `encoding_format` | string | `float` or `base64`. Use `base64` for a large batch: the answer is a good deal smaller |
+| `dimensions` | integer | 1 or more. Only a model made for shorter vectors takes it |
+| `truncate_prompt_tokens` | integer | Cuts each text to this many tokens: -1 (to the model's window) or 1 up to `context_window` |
+| `user` | string | Accepted and dropped |
+
+A field that is `null` counts as not sent, and any other field is 400 `invalid_request`. Each text must fit the model's
+`context_window` by itself: the engine counts it.
+
+The answer is the engine's, passed on as it is (numbers shortened here):
+
+```json
+{"id": "embd-1", "object": "list", "created": 1767225600, "model": "org-0000/vectors",
+ "data": [{"index": 0, "object": "embedding", "embedding": [0.012, -0.027]},
+          {"index": 1, "object": "embedding", "embedding": [0.031, 0.004]}],
+ "usage": {"prompt_tokens": 8, "total_tokens": 8, "completion_tokens": 0}}
+```
+
+It is passed on while the engine writes it, so it has no `Content-Length`. A failure after the first byte cannot change
+the status, which is already 200: the connection is closed before the body ends. Treat an answer that did not end
+properly as failed. That happens when the engine stops, when what it sent is not a vector for each text, or over 96 MiB.
+The engine makes the whole answer before its first byte, which may take 600 seconds, and each next piece 30 seconds. A
+client that takes nothing for 30 seconds is closed, and so is one still taking the answer 600 seconds after its first
+byte. A model may set other times than these.
+
+The errors are those of a chat completion, with these differences. A text longer than the window is 400
+`context_length_exceeded`; `dimensions` the model does not take is 400 `invalid_request`; any other request the engine
+refuses with a 4xx and an `error` object keeps its status under `engine_rejected`. Nothing the engine wrote is passed
+on. The request is never retried. It is billed by the input tokens the engine counted, and has no output tokens; one the
+engine refused is not billed, and one cut short or left by its client is billed by an estimate, the texts' bytes divided
+by four. Rate limits and `x-ratelimit-*` headers are as for chat.
+
 ## Where to look
 
 - [`ChatRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java):
   which request fields are read, passed on or refused.
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java):
-  the four inference routes and the model object.
+  the five inference routes and the model object.
 - [`ImageRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ImageRequest.java):
   which fields a picture request takes.
+- [`PoolingRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/PoolingRequest.java):
+  which fields a request for vectors takes.
 - [`application.yaml` of the gateway](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/resources/application.yaml):
   the route table.
