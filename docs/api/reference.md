@@ -87,7 +87,7 @@ organization in the path; anyone else gets 404.
 | `GET /usage/organizations/{org}/deployments/{name}/window` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployment-requests` | Member | 200 | [usage](reference-usage.md) |
 
-Sixty-four routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
+Seventy-one routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
 batch, which is the case in production for now. A role is the one the organization gives the account: `owner`,
 `admin` or `member`. An API key reaches no console route, and a token reaches no `/v1` route.
 
