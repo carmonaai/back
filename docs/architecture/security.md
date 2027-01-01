@@ -83,7 +83,8 @@ engine's own memory.
 <figcaption>Every <code>/v1</code> request passes the same three gates in the same order, and each gate has exactly one
 way out: the framing checks (step 1) refuse a body whose length can be read two ways, authentication (step 2)
 refuses a key without ever touching the database for a malformed one, and the credit flag (step 3) refuses an
-organization whose prepaid balance is spent (on chat, inference-service does it, for a public model alone). What reaches inference (step 4) carries identity headers and no
+organization whose prepaid balance is spent (on the chat, picture and model paths, inference-service does it, for a
+public model alone). What reaches inference (step 4) carries identity headers and no
 <code>Authorization</code> header at all.</figcaption>
 </figure>
 
