@@ -130,6 +130,12 @@
           "input": {"repository":"example-org/example-image","revision":"0123456789abcdef0123456789abcdef01234567","servedName":"org-00000000-0000-4000-8000-000000000000/example-image","maxImagePixels":1048576,"steps":4,"guidance":1.0},
           "args": ["example-org/example-image","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-image","--host","0.0.0.0","--port","8000","--max-generated-image-size","1048576","--default-sampling-params","{\"0\": {\"num_inference_steps\": 4, \"guidance_scale\": 1.0}}"],
           "cmd": ["vllm","serve","example-org/example-image","--omni","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-image","--host","0.0.0.0","--port","8000","--max-generated-image-size","1048576","--default-sampling-params","{\"0\": {\"num_inference_steps\": 4, \"guidance_scale\": 1.0}}"]
+        },
+        {
+          "name": "golden-omni-by-name",
+          "input": {"repository":"example-org/example-folder-image","revision":"0123456789abcdef0123456789abcdef01234567","servedName":"org-00000000-0000-4000-8000-000000000000/example-folder-image","maxImagePixels":1572864,"steps":30,"guidance":5.0,"dtype":"float16","loadFormat":"diffusers"},
+          "args": ["example-org/example-folder-image","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-folder-image","--host","0.0.0.0","--port","8000","--max-generated-image-size","1572864","--default-sampling-params","{\"0\": {\"num_inference_steps\": 30, \"guidance_scale\": 5.0}}","--dtype","float16","--diffusion-load-format","diffusers"],
+          "cmd": ["vllm","serve","example-org/example-folder-image","--omni","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-folder-image","--host","0.0.0.0","--port","8000","--max-generated-image-size","1572864","--default-sampling-params","{\"0\": {\"num_inference_steps\": 30, \"guidance_scale\": 5.0}}","--dtype","float16","--diffusion-load-format","diffusers"]
         }
       ],
       "refusals": [
