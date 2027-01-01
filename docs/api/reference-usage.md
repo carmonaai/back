@@ -269,7 +269,7 @@ The reasons, in the order they are tried. The first that holds is the answer:
 | 400 | `invalid_request` | `model`, `revision` or `file` missing or malformed, a `file` the GGUF repository does not have, or a deployment the operator made |
 | 404 | `deployment_not_found` | the organization has no deployment of this name |
 | 409 | `deployment_ended` | the deployment is `ended` |
-| 409 | `image_swap_refused` | the deployment is of an image preset, or the model asked is the model of one |
+| 409 | `image_swap_refused` | the deployment is of an image preset, or the model asked is the model of one or is an image model |
 | 422 | `offer_unknown` | the machine of your own left the configuration, or a rented deployment has no machine to judge on |
 | 503 | `model_facts_unavailable`, or no body | Hugging Face or the machine gave nothing usable |
 
@@ -287,7 +287,7 @@ Owner or admin. Changes the model of a serving deployment on the machine it has:
 | 409 | `swap_running`, `not_serving`, `machine_too_old`, `same_model`, `too_little_time` | the check's reason of the same word; `swap_running` also when another change was opened meanwhile, and for the model of the open change once its cancel has been asked |
 | 409 | `organization_not_active` | the organization is not active, as for a `resume` |
 | 409 | `deployment_ended` | the deployment is `ended` |
-| 409 | `image_swap_refused` | the deployment is of an image preset, or the model asked is the model of one |
+| 409 | `image_swap_refused` | the deployment is of an image preset, or the model asked is the model of one or is an image model |
 | 422 | the other reasons of the check | `disk_too_small`, `rental_token_refused`, `rental_requirements`, `model_gated` and the words of the fit, also those of a `cannot_tell` |
 | 422 | `offer_unknown` | the machine left the configuration, or a rented one on an organization that may no longer rent |
 | 503 | `model_facts_unavailable`, or no body | Hugging Face or the machine gave nothing usable |
@@ -365,6 +365,9 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `model_not_runnable` | the model is not one the engine can run, for example a format made for another runtime or a draft model |
 | 422 | `model_architecture_unsupported` | the architecture of the model is not supported by the engine versions the platform runs |
 | 422 | `model_access_denied` | the model needs access that the token does not give |
+| 422 | `model_kind_not_supported` | the platform does not run this kind of model yet |
+| 422 | `model_file_form_not_supported` | the model comes in a file form that the platform does not load, such as an adapter, a single checkpoint file or only pickle files |
+| 422 | `model_no_chat_template` | the model has no chat template, so it cannot answer a chat |
 | 422 | `preset_unknown` | the preset does not exist |
 | 422 | `preset_not_startable` | the preset cannot be started on this machine |
 | 422 | `image_connect_refused` | an image model cannot be connected, launch it from the presets |
