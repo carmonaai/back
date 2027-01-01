@@ -105,7 +105,7 @@ part of the ranking — a one-line fix that blocks launch outranks a week of wor
   <g class="cmn-node cmn-node--danger" id="gap-embeddings" aria-labelledby="gap-embeddings-label">
     <rect x="288" y="178" width="140" height="48" rx="10"/>
     <text id="gap-embeddings-label" x="358" y="196">/v1/embeddings</text>
-    <text class="cmn-sub" x="358" y="212">chat and models only</text>
+    <text class="cmn-sub" x="358" y="212">chat, pictures, models</text>
   </g>
   <g class="cmn-node cmn-node--danger" id="gap-alerting" aria-labelledby="gap-alerting-label">
     <rect x="440" y="178" width="140" height="48" rx="10"/>
@@ -183,7 +183,7 @@ The numbers above are ids: a row that closed keeps its number and leaves the lis
 | 29 | A cancelled stream on the CPU engine is estimated | There is no CPU engine in the code; the engine is vLLM, or the simulator that stands in for it ([ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)) |
 | 31 | `BillingJobs` logged only the exception class, which hid the cause | Its warnings name the class of the root cause too |
 | 39 | A streamed request to an engine that answers 200 and sends no event was a 200 with an empty stream, billed as `ok` on the input estimate | A stream that ends with no event, or with `[DONE]` alone, is the engine's failure: 502 `engine_error`, an `error` event that nobody is billed for ([the usage event](../services/inference-usage-event.md)) |
-| 44 | An organization with no credit cannot call its own model | At zero credit the gateway lets chat and the model reads through with `credit: none`, and inference-service refuses public models only ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)) |
+| 44 | An organization with no credit cannot call its own model | At zero credit the gateway lets chat, picture requests and the model reads through with `credit: none`, and inference-service refuses public models only ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)) |
 | 47 | A request or a usage event with no tier threw a `NullPointerException`, a 500 | batch-service and inference-service answer 401 `invalid_api_key` for a request with no tier, and usage-service 400 for an event with none |
 | 48 | No alert rule read the two counters of the launch pipeline | `DeploymentFailed` and `OrphanEngineStopped` read them ([Alerts](../operations/alerts.md)) |
 | 57 | No alert rule read the meter's gauge or its failures counter | `MeterFailing` and `MeterLagHigh` read them ([Alerts](../operations/alerts.md)) |
