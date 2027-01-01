@@ -87,7 +87,8 @@ over 1 MB is 413 `request_too_large`, and a browser `Origin` that is not a conso
 | A call the scope of a personal token does not allow, at the gateway | 403 | `not_for_personal_tokens` |
 
 Credit is asked only where reais are spent. A model the organization registered for itself (`org-`) is never charged
-per token, so it is served at zero credit (a chat completion or [a picture](reference.md#post-v1imagesgenerations)), and listing and reading models is free. A public model, files and batches
+per token, so it is served at zero credit (a chat completion, [a picture](reference.md#post-v1imagesgenerations),
+[vectors](reference.md#post-v1embeddings) or a [rerank](reference.md#post-v1rerank)), and listing and reading models is free. A public model, files and batches
 need credit; under the `prod` profile files and batches are a 404 `not_found` before that. The balance check fails closed: if the gateway cannot read it, the answer is 503, not a free request. A 402 is
 not a 429 on purpose: SDKs retry a 429, and retrying cannot add credit. deployment-service writes the same word in the console's problem shape: 402 `insufficient_balance` for a launch or a resume at zero credit, and 503 `billing_unavailable` when it cannot read the balance ([the errors of the deployment calls](reference-usage.md#errors-of-the-deployment-calls)).
 

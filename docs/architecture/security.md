@@ -17,9 +17,9 @@ engine's own memory.
   <title id="sec-title">A /v1 request passing three gates, and what each one refuses</title>
   <desc id="sec-desc">A client sends a request to the gateway. Before authentication, the framing, URL and
   size checks can refuse it with a 400, 411 or 413. Then the API key is checked by format, hash and cached
-  lookup, which answers 401. Then the organization's credit flag answers 402, except on the chat, picture and model
-  paths, where inference-service answers it for a public model. A request that passes all three reaches
-  inference.</desc>
+  lookup, which answers 401. Then the organization's credit flag answers 402, except on the chat, picture, vector,
+  reranking and model paths, where inference-service answers it for a public model. A request that passes all three
+  reaches inference.</desc>
 
   <defs>
     <marker id="sec-arrow-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6"
@@ -83,8 +83,8 @@ engine's own memory.
 <figcaption>Every <code>/v1</code> request passes the same three gates in the same order, and each gate has exactly one
 way out: the framing checks (step 1) refuse a body whose length can be read two ways, authentication (step 2)
 refuses a key without ever touching the database for a malformed one, and the credit flag (step 3) refuses an
-organization whose prepaid balance is spent (on the chat, picture and model paths, inference-service does it, for a
-public model alone). What reaches inference (step 4) carries identity headers and no
+organization whose prepaid balance is spent (on the chat, picture, vector, reranking and model paths,
+inference-service does it, for a public model alone). What reaches inference (step 4) carries identity headers and no
 <code>Authorization</code> header at all.</figcaption>
 </figure>
 

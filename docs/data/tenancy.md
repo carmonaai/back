@@ -135,7 +135,7 @@ to separate tenants is an organization id, and every place that separation is en
 | `id-organization` | the API key's organization, on `/v1` routes | inference-service, batch-service |
 | `id-api-key` | the API key's id | inference-service, batch-service |
 | `tier` | the organization's tier, from the key lookup | inference-service, batch-service |
-| `credit` | `none`, on the chat, picture and model paths of an organization whose balance is used up | inference-service |
+| `credit` | `none`, on the chat, picture, vector, reranking and model paths of an organization whose balance is used up | inference-service |
 
 Plus one internal marker, `batch-line: {batchId} {line} {batchCreatedAt}`, which batch-service adds when it
 runs a line of a batch. It carries the batch's identity and its creation instant so a re-run produces the same
