@@ -674,9 +674,9 @@ tests:
           - exp_labels: {severity: critical}
             exp_annotations:
               summary: "requests are being served and usage-service stores no usage event"
-              description: >-
-                inference-service is answering /v1/chat/completions with 2xx while usage-service has stored nothing for
-                5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
+              description: &stalled-text >-
+                inference-service is answering /v1/chat/completions, /v1/embeddings or /v1/rerank with 2xx while usage-service
+                has stored nothing for 5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
                 401: the two services do not hold the same internal_token), then the usage:events stream in Valkey. After a 401, a
                 5xx or no answer the events wait there and are sent again, so they are not lost yet (a full stream or a dead relay is
                 what to look for). A 400 is the exception: an event refused again on its own is dropped and logged by
@@ -732,12 +732,44 @@ tests:
             exp_annotations:
               summary: "requests are being served and usage-service stores no usage event"
               description: >-
-                inference-service is answering /v1/chat/completions with 2xx while usage-service has stored nothing for
-                5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
+                inference-service is answering /v1/chat/completions, /v1/embeddings or /v1/rerank with 2xx while usage-service
+                has stored nothing for 5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
                 401: the two services do not hold the same internal_token), then the usage:events stream in Valkey. After a 401, a
                 5xx or no answer the events wait there and are sent again, so they are not lost yet (a full stream or a dead relay is
                 what to look for). A 400 is the exception: an event refused again on its own is dropped and logged by
                 inference-service ("usage events not delivered"), to be replayed by hand.
+
+  # Embeddings and rerank bill tokens as chat does: answers of /v1/embeddings alone, with every report refused, raise the alert too.
+  - name: UsageIngestionStalled fires while only /v1/embeddings is served and every usage report is refused
+    interval: 15s
+    input_series:
+      - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/embeddings", status="200"}', values: '0+10x100'}
+      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="401"}', values: '0+10x100'}
+    alert_rule_test:
+      - {eval_time: 5m, alertname: UsageIngestionStalled, exp_alerts: []}
+      - eval_time: 5m15s
+        alertname: UsageIngestionStalled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "requests are being served and usage-service stores no usage event"
+              description: *stalled-text
+
+  # Embeddings and rerank bill tokens as chat does: answers of /v1/rerank alone, with every report refused, raise the alert too.
+  - name: UsageIngestionStalled fires while only /v1/rerank is served and every usage report is refused
+    interval: 15s
+    input_series:
+      - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/rerank", status="200"}', values: '0+10x100'}
+      - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="401"}', values: '0+10x100'}
+    alert_rule_test:
+      - {eval_time: 5m, alertname: UsageIngestionStalled, exp_alerts: []}
+      - eval_time: 5m15s
+        alertname: UsageIngestionStalled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "requests are being served and usage-service stores no usage event"
+              description: *stalled-text
 
   # 6% of the requests fail (6 of 100 per scrape) for the first 10 minutes, then none. Pending from the first scrape that
   # has a rate (15 s), so it fires at 5m15s and not at 5m; the 5 m window forgets the failures by 12m.

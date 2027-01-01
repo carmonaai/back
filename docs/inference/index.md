@@ -172,7 +172,7 @@ so what can wait is two requests, and the rest of the queueing that can happen, 
 the client gets a 429 with a retry delay. What reaches the engine is already bounded, which is why TTFT p95 stayed at
 253–351 ms with three tiers running at once.
 
-**A vLLM engine gets two hints of our own on every request.** `priority` from the tier (enterprise 0,
+**A vLLM engine gets two hints of our own on every chat request.** `priority` from the tier (enterprise 0,
 standard 10, trial 20, batch and flex 30 — vLLM runs lower values first) and `cache_salt` set to the
 organization id. The second one is not a performance knob: without it, one tenant could measure how warm
 another tenant's prefix cache is by watching its own first-token latency. A basalt or llama.cpp engine serves one organization and gets neither.
@@ -226,8 +226,8 @@ adds waiting.
 ## Where to look
 
 - [`InferenceApplication.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/InferenceApplication.java)
-  — the OpenAI surface: four routes (`GET /v1/models`, `GET /v1/models/{*id}`, `POST /v1/chat/completions`, `POST /v1/images/generations`). With the
-  registry on, as `docker/compose.yaml` sets it, the same port has a fifth that the gateway does not route,
+  — the OpenAI surface: six routes (`GET /v1/models`, `GET /v1/models/{*id}`, `POST /v1/chat/completions`, `POST /v1/images/generations`,
+  `POST /v1/embeddings`, `POST /v1/rerank`). With the registry on, as `docker/compose.yaml` sets it, the same port has a seventh that the gateway does not route,
   [`GET /internal/in-flight`](../services/inference.md#the-routes).
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java)
   — where a request becomes a stream and a stream becomes an event.
