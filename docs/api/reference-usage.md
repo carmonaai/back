@@ -365,7 +365,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `model_architecture_unsupported` | the architecture of the model is not supported by the engine versions the platform runs |
 | 422 | `model_access_denied` | the model needs access that the token does not give |
 | 422 | `preset_unknown` | the preset does not exist |
-| 422 | `preset_not_startable` | the preset cannot be started: on this machine, or at all (a `soon` preset, or one whose engine has no image) |
+| 422 | `preset_not_startable` | the preset cannot be started on this machine |
 | 422 | `image_connect_refused` | an image model cannot be connected, launch it from the presets |
 | 409 | `image_swap_refused` | the model of a deployment cannot be changed from or to an image model |
 | 422 | `rental_token_refused` | a rented machine takes no Hugging Face token |
