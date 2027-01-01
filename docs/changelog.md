@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2027-01-01, the chat preset can be launched as the platform ships
+
+The configuration now names the basalt engine image by digest ([`engine.images.basalt`](operations/configuration.md#deployment-service)), so a launch of the basalt [preset](services/catalog.md#presets) no longer ends in a bare 500. With the setting emptied the preset is answered as not startable (`soon`) and its launch is 422 `preset_not_startable`. A machine of your own still has to [allow that image](operations/own-machine.md#install-the-agent-on-the-machine).
+
 ## 2027-01-01, a preset lists only machines its launch takes
 
 A [preset](services/catalog.md#presets) no longer names a rented machine that a launch of it would refuse with `rental_requirements`, such as one whose disk does not hold the model and the engine's image: `offerIds` and `startable` ask the [launch's tests of the machine](operations/rented-machines.md#the-gates-of-a-launch).
