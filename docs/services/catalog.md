@@ -245,7 +245,7 @@ The numbers of `qwen4-35b-a3b-rtx5090` were measured on 2026-12-24 through the p
 | `per_user_one_request` | 1, which writes a story | 424 |
 | `throughput_16_requests` | 16 | 1630 in all |
 
-It is one run on one machine: the speed also depends on the text asked for. No other preset was run.
+It is one run on one machine: the speed also depends on the text asked for. No other chat preset was run.
 
 ## Freshness and limits
 
