@@ -112,7 +112,7 @@ or a log, and the JDBC-only services add `currentSchema` and a 5 s `statement_ti
 | `account-service` | `accounts` | 7 | the person: password, email, export, erasure | [Account](account.md) |
 | `organization-service` | `organizations` | 1 | the tenant: status, tier, memberships | [Organization](organization.md) |
 | `model-service` | `models` | 2 | the models registered while the stack runs: entries and their sealed engine keys | [Model](model.md) |
-| `deployment-service` | `deployments` | 14 | an organization's serving units: name, state, machines, what was loaded | [Deployment](deployment.md), [Catalog](catalog.md) |
+| `deployment-service` | `deployments` | 15 | an organization's serving units: name, state, machines, what was loaded | [Deployment](deployment.md), [Catalog](catalog.md) |
 | `inference-service` | none | — | the OpenAI-compatible surface and the engines | [Inference](inference.md) |
 | `usage-service` | `usage` | 6 | what was consumed: events and the request record, refusal records, partitions, sealed windows, and a deployment's numbers | [Metering](metering.md) |
 | `billing-service` | `billing` | 4 | what it costs: prices, ledger, balance, credit flags | [Billing](billing.md) |

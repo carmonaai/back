@@ -5,6 +5,7 @@ package main
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -19,9 +20,13 @@ type kindTable struct {
 
 var kinds = map[string]kindTable{"vllm": {flags, required, nil, keyEnv}, "basalt": basaltTable, "llamacpp": llamacppTable, "omni": omniTable}
 
+// samplingRe: the sampling defaults of an image engine, one text with no other member: S steps from 1 to 50 and a guidance G with one decimal from 0.0 to
+// 20.0. Anything else in it is refused, so no JSON parser reads it.
+var samplingRe = regexp.MustCompile(`^\{"0": \{"num_inference_steps": ([1-9]|[1-4][0-9]|50), "guidance_scale": (1?[0-9]\.[0-9]|20\.0)\}\}$`)
+
 // omniTable: the arguments of the vLLM-Omni image, which makes pictures. The first argument is the repository, as for vllm; the image has no entrypoint,
 // so the agent writes "vllm serve" before it and --omni after it (engineCmd), and no request carries --omni. The size is in pixels, height times width.
-// It is required because the engine's own default is 8K (7680x4320).
+// It is required because the engine's own default is 8K (7680x4320), and the sampling defaults because its 50 steps are wrong for the models offered.
 var omniTable = kindTable{
 	flags: map[string]rule{
 		"--revision":                 {matches(revRe)},
@@ -29,8 +34,9 @@ var omniTable = kindTable{
 		"--host":                     {exactly("0.0.0.0")},
 		"--port":                     {exactly("8000")},
 		"--max-generated-image-size": {between(262144, 4194304)},
+		"--default-sampling-params":  {matches(samplingRe)},
 	},
-	required: []string{"--revision", "--served-model-name", "--host", "--port", "--max-generated-image-size"},
+	required: []string{"--revision", "--served-model-name", "--host", "--port", "--max-generated-image-size", "--default-sampling-params"},
 	keyEnv:   keyEnv,
 }
 
