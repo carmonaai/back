@@ -164,11 +164,11 @@ The refusal words, in the order the API answer is read: `model_not_found` (unkno
 
 The platform sends no `--dtype`, so vLLM picks the width. By its source at v0.35.0 (`vllm/config/model.py`) it loads a model in 16 bits, which takes half the memory, when `config.json` says `float32`, when the configuration says no width and the weight files are `F32`, and when it says `bfloat16` and the files are `F32`. Whether the answers differ between the two widths was not measured.
 
-A lookup and a check answer `storedBits` 32 and `runBits` 16 for such a model: a safetensors one with no `quantization_config` whose `F32` values are more than half of the values the hub counts (`safetensors.parameters`) or, where the hub gives no count, whose `config.json` says `float32` (`dtype` or `torch_dtype`, at the top or in the language model's part). Else both are null: for a quantized model, for a GGUF file, which llama.cpp runs as it is stored, and on every list row.
+A lookup, a check and the [check before a change of model](../api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) answer `storedBits` 32 and `runBits` 16 for such a model: a safetensors one with no `quantization_config` whose `F32` values are more than half of the values the hub counts (`safetensors.parameters`) or, where the hub gives no count, whose `config.json` says `float32` (`dtype` or `torch_dtype`, at the top or in the language model's part). Else both are null: for a quantized model, for a GGUF file, which llama.cpp runs as it is stored, and on every list row.
 
 The [fit rule](#does-a-model-fit) counts every `F32` value the hub counts in a safetensors model with no `quantization_config` at 2 bytes instead of 4, and never less than half of the bytes of the files. With no count from the hub it counts the files as they are. The download, the disk, the times and the sizes shown are always those of the files.
 
-vLLM does not run Gemma 2, Gemma 3 or GLM-4 (`model_type` `gemma2`, `gemma3`, `gemma3_text`, `glm4` and `shieldgemma2`) in `float16`. A card older than Ampere has no `bfloat16`, so there these stay in 32 bits, whatever the lookup says. The fit counts them at the size of their files on every card.
+vLLM does not run Gemma 2, Gemma 3 or GLM-4 (`model_type` `gemma2`, `gemma3`, `gemma3_text`, `glm4` and `shieldgemma2`) in `float16`. A card older than Ampere has no `bfloat16`, so there these stay in 32 bits, whatever `runBits` says. The fit counts them at the size of their files on every card.
 
 ### Reading a file of a repository
 

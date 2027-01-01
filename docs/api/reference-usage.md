@@ -245,6 +245,7 @@ curl -s "$G/organizations/$ORG/deployments/$DEP/swap-check?model=Qwen/Qwen3-8B" 
 | `downloadSeconds` | the weights, and 40 GiB of engine image when the engine changes, at the speed last measured on this rented machine; `null` with no measurement |
 | `switchSeconds` | an estimate of the time with no answers, by the new engine: `basalt` 20, `llamacpp` 60, `vllm` 200 plus 5 for each 10^9 bytes of the new model's weights (all of them, also those the machine holds), rounded up to a whole second, and 60 more when the new engine [drafts](../services/catalog.md#what-a-launch-runs) |
 | `minutesLeft` | the whole minutes a rented run has left; `null` on a machine of your own |
+| `storedBits`, `runBits` | 32 and 16 when the new model is stored in 32 bits and run in 16, whatever the `verdict`, as the [lookup says them](../services/catalog.md#models-stored-in-32-bits); else `null`, also when the model could not be read |
 
 The reasons, in the order they are tried. The first that holds is the answer:
 
