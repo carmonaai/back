@@ -384,7 +384,7 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 503 | `billing_unavailable` | the balance could not be read |
 | 503 | `provider_unavailable` | the provider did not confirm the new end, try again later |
 
-`machine_too_old` is also the answer for a machine that allows a vLLM image but does not list the reference in `engine.bitsandbytes-image`, when the new model is a [bitsandbytes copy](../services/catalog.md#bitsandbytes-copies). The body of `price_changed` also has `pricePerHourMicroUsd`, what the machine costs now. `model_not_runnable` is also the answer for a task that is not chat, for a model marked image-and-text that has no chat template and for a listed `file` of a GGUF repository whose header says it is no model (a file the lookup passed over is not listed and is 400 `invalid_request`).
+`machine_too_old` is also the answer for a machine that allows a vLLM image but does not list the reference in `engine.bitsandbytes-image`, when the new model is a [bitsandbytes copy](../services/catalog.md#bitsandbytes-copies). The body of `price_changed` also has `pricePerHourMicroUsd`, what the machine costs now. `model_not_runnable` is also the answer for a model tagged `text-to-image` that is not read as an image model and for a listed `file` of a GGUF repository whose header says it is no model (a file the lookup passed over is not listed and is 400 `invalid_request`).
 
 ### Reasons
 
