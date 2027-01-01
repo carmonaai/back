@@ -1,6 +1,6 @@
 # API reference: routes and the inference API
 
-Every route the gateway exposes, and the three inference routes in full. The other groups have their own pages:
+Every route the gateway exposes, and the four inference routes in full. The other groups have their own pages:
 [sessions, accounts, organizations and keys](reference-console.md), [balance, usage and deployments](reference-usage.md)
 and [files and batches](reference-batch.md). How credentials, errors and limits work is on the [overview](index.md);
 this page does not repeat it.
@@ -18,6 +18,7 @@ organization in the path; anyone else gets 404.
 | `GET /v1/models` | Key | 200 | this page |
 | `GET /v1/models/{id}` | Key | 200 | this page |
 | `POST /v1/chat/completions` | Key | 200 | this page |
+| `POST /v1/images/generations` | Key | 200 | this page |
 | `POST /v1/files` | Key | 200 | [batch](reference-batch.md) |
 | `GET /v1/files/{id}` | Key | 200 | [batch](reference-batch.md) |
 | `GET /v1/files/{id}/content` | Key | 200 | [batch](reference-batch.md) |
@@ -86,7 +87,7 @@ organization in the path; anyone else gets 404.
 | `GET /usage/organizations/{org}/deployments/{name}/window` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployment-requests` | Member | 200 | [usage](reference-usage.md) |
 
-Sixty-three routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
+Seventy-one routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
 batch, which is the case in production for now. A role is the one the organization gives the account: `owner`,
 `admin` or `member`. An API key reaches no console route, and a token reaches no `/v1` route.
 
@@ -292,11 +293,50 @@ which has `"choices": []` and the usage.
 The gateway's own 429 and 503 answers carry `Retry-After` and `Retry-After-Ms`; a 503 from inference-service carries `Retry-After: 5`, and `Retry-After-Ms` too when no engine replica may take work; only `model_switching` differs, whose `Retry-After` is half of the seconds left of the change, from 5 to 60. The full lists of codes are in the
 [overview](index.md#codes-the-gateway-writes) and [here](index.md#codes-inference-service-writes).
 
+## POST /v1/images/generations
+
+Makes one picture with a model whose `task` is `image`. The body is OpenAI's, restricted to what the service honours,
+and at most 32 KiB.
+
+```bash
+curl -s "$G/v1/images/generations" -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"org-0000/pictures","prompt":"a red kite over a hill","size":"1024x1024"}'
+```
+
+| Field | Type | Rule |
+|---|---|---|
+| `model` | string | As for chat: a missing or unknown id is 404 `model_not_found`. A chat model is 400 `model_not_image` |
+| `prompt` | string | Required, 1 to 4,000 characters |
+| `n` | integer | Only 1 (400 `unsupported_n`) |
+| `size` | string | `1024x1024`, `1024x1536`, `1536x1024`, `768x1024`, `1024x768` or `512x512`. `auto` and no size are `1024x1024` |
+| `response_format` | string | Only `b64_json` |
+| `output_format` | string | `png` (default) or `jpeg` |
+| `seed` | integer | 0 to 4294967295 |
+| `user` | string | Accepted and dropped |
+
+Any other field, and any other value (`null` included, except for `user`), is 400 `unsupported_parameter`, unless the
+row above names another code.
+
+The answer is not streamed:
+
+```json
+{"created": 1767225600, "data": [{"b64_json": "iVBORw0KGgo..."}], "output_format": "png", "size": "1024x1024"}
+```
+
+The errors are those of a chat completion, with these differences. A request that the engine refuses with a 4xx and an
+`error` object keeps the engine's status under `engine_rejected`, with a fixed message: nothing the engine wrote is
+passed on, for it may quote the prompt. A 401, a 403 or a 4xx without an `error` object is 502 `engine_error`, as for
+chat. An answer that is not one picture of the asked kind is 502 `engine_error`. 429 `model_busy` also means
+that no place for a picture is free. The request is never retried ([Inference](../services/inference.md#a-picture-request)).
+
 ## Where to look
 
 - [`ChatRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java):
   which request fields are read, passed on or refused.
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java):
-  the three inference routes and the model object.
+  the four inference routes and the model object.
+- [`ImageRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ImageRequest.java):
+  which fields a picture request takes.
 - [`application.yaml` of the gateway](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/resources/application.yaml):
   the route table.

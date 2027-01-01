@@ -142,7 +142,8 @@ slots, queue) is kept where the new model allows it, and the service chooses the
 
 `chat_test` makes an API key named `mcp-test` that lasts 10 minutes, sends one request of at most 64 tokens with it and
 revokes it. The secret is in no result and no log. The request needs no credit: the deployment's model is the
-organization's own, which is never charged per token.
+organization's own, which is never charged per token. A model that creates images answers no chat, so `chat_test`
+passes on the refusal: pictures are made by the website or the API.
 
 A confirmation acts once, and a new `action_preview` gives a new one. The service remembers the used ones in memory, one
 instance at a time. `deployment_launch` is the exception: within its window the same confirmation reaches the API again,

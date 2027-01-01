@@ -9,6 +9,8 @@ then a stream of server-sent events on its way back to a client that is still wa
 inference-service builds a fresh request from scratch, posts it to the model's engine, and forwards the
 engine's server-sent events to the client one at a time, with a deadline on the first one and on the silence
 between them. It retries once, and only while the client has not yet seen a byte.
+A [picture request](../services/inference.md#a-picture-request) is relayed otherwise: one call, never retried, not
+cancelled when the caller leaves.
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">
@@ -146,9 +148,10 @@ whole non-streamed answer.</figcaption>
    the caller gets the `engine_error` event and not the engine's text, and nothing is billed.
 9. **A non-streamed answer gets one whole-answer deadline of 600 s**, because it has no intermediate events
    to prove the engine is still working.
-10. **A non-streamed answer has to be an answer.** With status 200 and an empty body, a body that is not JSON, or a
+10. **A non-streamed answer has to be an answer.** For chat, with status 200 and an empty body, a body that is not JSON, or a
     JSON object with no `choices` array, it is the engine's failure: 502 `engine_error`, the lease given back, and an
-    `error` event that nobody is billed for. The check is on the parse the tracker already makes, so the answer is not
+    `error` event that nobody is billed for. For a picture the failure is anything but exactly one `data[0].b64_json`
+    that starts like the asked kind. The check is on the parse the tracker already makes, so the answer is not
     read twice. A streamed one has to say something too: a stream that ends with no event, or with `[DONE]`
     alone, is the same 502 `engine_error`. One whose first event is an `error` object with no `choices` is answered as an HTTP answer of its
     code would be (vLLM refuses a schema so): a 4xx is the engine's refusal, with its body, and anything else the same
@@ -158,7 +161,9 @@ whole non-streamed answer.</figcaption>
     lines and pieces together, and never more characters than the
     [codecs' limit](../services/inference-request-limits.md#the-size-limit). Every other answer read from an engine (a
     whole answer, an error body, the `/metrics` and `/v1/models` pages) comes in at most one piece for every 256 bytes
-    of that limit. Past a bound the reading ends and the connection is closed. To the caller it is the engine's failure:
+    of that limit. What is read for a [picture request](../services/inference.md#a-picture-request), its answer or its
+    error body, is held instead to the 16 MiB of its own client, in bytes and in pieces, whatever the models are. Past
+    a bound the reading ends and the connection is closed. To the caller it is the engine's failure:
     502 `engine_error` before the first event, the `engine_error` event and `[DONE]` after it. An answer with status 200
     is not asked for again. A `/metrics` page past the bound is not read, and its replica counts as having answered.
 

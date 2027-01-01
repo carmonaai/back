@@ -186,7 +186,7 @@ Valkey holds nine kinds of key, each with one writer (the full list, with every 
 - `apikey:{sha256}` is the resolved API key, cached 60 s — misses cached too, so garbage keys cannot hammer
   auth-service, and revocation deletes the entry so it is immediate rather than TTL-bound.
 - `no_credit:{org}` is set by billing when `balance + credit_limit ≤ 0` and read by the gateway, which answers
-  **402** while it exists (on the chat and model paths it tells inference-service instead, which refuses a public
+  **402** while it exists (on the chat, picture and model paths it tells inference-service instead, which refuses a public
   model alone), and by inference-service for a batch line; no TTL, because it is state, re-synced every 10 minutes.
 - `rl:gw:…` and `rl:{org:model}:…` are the token buckets the gateway and inference-service take from, so
   replicas share a rate. They expire on their own: at least 120 s for the gateway's, and about a minute at most

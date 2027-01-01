@@ -81,13 +81,14 @@ This page is the overview. The rest of the service has pages of its own:
 
 ## The routes
 
-`InferenceApplication` declares three routes:
+`InferenceApplication` declares four routes:
 
 ```java
 RouterFunctions.route()
     .GET("/v1/models", chat::models)
     .GET("/v1/models/{*id}", chat::model)
     .POST("/v1/chat/completions", chat::chat)
+    .POST("/v1/images/generations", chat::image)
 ```
 
 `GET /v1/models` and `GET /v1/models/{id}` are built from `carmona.inference.models` in configuration and from the
@@ -98,7 +99,7 @@ organization's keys only. Each model object has OpenAI's `id`, `object`, `create
 `context_window` and `max_output_tokens`, the model's own sizes, which a client needs to fit its requests to it (an image
 model has none, so it shows neither), `reasoning_efforts`, only for a model that lists levels of reasoning,
 `reads_images` (`true`), only for a model that reads pictures, and last `task`, `chat` or `image`, on every model.
-`POST /v1/chat/completions` is the one that matters. There is no `GET /v1/embeddings`: it does not exist, and an OpenAI SDK that calls it gets a 404 from the
+`POST /v1/chat/completions` is the one that matters; `POST /v1/images/generations` is [a picture request](#a-picture-request). There is no `GET /v1/embeddings`: it does not exist, and an OpenAI SDK that calls it gets a 404 from the
 gateway.
 
 The service has a second port, 8081, which is never published and never routed. It serves `health`, `prometheus`,
@@ -201,6 +202,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 503 | `server_busy` | the [registry](inference-registered-models.md) is on, its list has not been read since the start, and `model` is not a configured one: it cannot be said not to exist |
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
 | 400 | `model_not_chat` | the model's `task` is `image`: it creates images and answers no chat request, so no engine is called |
+| 400 | `model_not_image` | a [picture request](#a-picture-request) for a model whose `task` is `chat` |
 | 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes, or, for a model that reads pictures, than that or 16 MiB, whichever is more |
 | 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
 | 400 | `unsupported_parameter` | a `response_format` that is not `text`, `json_object` or a `json_schema` with a name and a schema, or JSON output on an engine other than vLLM; `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a `chat_template_kwargs` that is not an object, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |
@@ -219,7 +221,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 503 | `engine_timeout` | the engine did not answer within the first-event, idle or response timeout |
 | 502 | `engine_error` | the engine answered 5xx, or a 4xx that is not a JSON error, or 401 or 403, or answered 200 with no usable body, or with one [past what is read of it](../requests/relay.md) |
 | 400 | `context_length_exceeded` | the engine refused the prompt, or the prompt with the answer, as over its context window; the message is ours |
-| 4xx | `engine_rejected` | the engine refused the request with any other 4xx and a JSON error body (also as the first event of a stream), passed on as it was |
+| 4xx | `engine_rejected` | the engine refused the request with any other 4xx and a JSON error body (also as the first event of a stream), passed on as it was (for a picture request, with a fixed message instead of the engine's body) |
 | 500 | `internal_error` | anything else |
 
 The **`Retry-After`** values are these. A 429 from admission carries `retry-after` in whole seconds, at least 1, and
@@ -286,6 +288,26 @@ writes them; the default and the keyword stay the operator's. Reasoning tokens a
 are inside `completion_tokens`, so they are billed at the output price and nothing prices them separately (see
 [the usage event](inference-usage-event.md)).
 
+## A picture request
+
+`POST /v1/images/generations` is read by `ImageRequest`, whose fields are in the
+[API reference](../api/reference.md#post-v1imagesgenerations). The body is at most 32 KiB (413 `request_too_large`), a
+cap of its own, and a model that is not an image model is 400 `model_not_image`. Admission is the same as for chat, and
+the usage event carries no tokens.
+
+- **Places.** After admission the request takes a place, or it is 429 `model_busy` and gives its slot back. One
+  organization makes one picture at a time, and one instance holds `carmona.inference.pictures.places` at once
+  ([Configuration](../operations/configuration-inference.md)), across all models. A place is held until the engine has
+  answered and the answer has left.
+- **One call.** It is never retried, and a second client reads at most 16 MiB of answer. Only one
+  `data[0].b64_json` that starts as the asked kind does goes out, in an answer the service writes itself; anything else
+  is 502 `engine_error`.
+- **A caller that leaves** does not cancel the engine's call: slot and place stay taken until the engine answers, and
+  the event is `cancelled`.
+- **A slow reader** is disconnected once `carmona.inference.pictures.write-deadline` has passed since the answer
+  started.
+- **Nothing the engine wrote** about a refused request is passed on, logged or kept: it may quote the prompt.
+
 ## `flex`
 
 `service_tier: "flex"` is OpenAI's spare-capacity lane, and it is honest about what it buys: batch prices at
@@ -346,7 +368,7 @@ that is over rather than one in flight.
 
 ## Where to look
 
-- [InferenceApplication.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/InferenceApplication.java) — the three routes, in full.
+- [InferenceApplication.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/InferenceApplication.java) — the four routes, in full.
 - [ChatRequest.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java) — the allowlist, the refusals and the flex lane.
 - [ApiError.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ApiError.java) and [ApiErrorHandler.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ApiErrorHandler.java) — every code and status above, and the `Retry-After` of a 503.
 - [Caller.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Caller.java) — the identity headers and the batch line.
