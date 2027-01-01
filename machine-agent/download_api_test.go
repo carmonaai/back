@@ -925,6 +925,35 @@ func TestRestartResumesBesideTheEngine(t *testing.T) {
 
 // ---- the image ----
 
+// The vLLM-Omni image takes 71 GB unpacked, so the room kept for it is larger than the one kept for every other image. It is
+// told by the name of its repository.
+func TestTheRoomKeptForAnImageIsByItsRepository(t *testing.T) {
+	digest := "@sha256:" + strings.Repeat("d", 64)
+	omni := "vllm/vllm-omni:v0.36.0" + digest
+	for image, want := range map[string]int64{
+		omni: 85 << 30,
+		"registry.example:5000/mirror/vllm-omni" + digest: 85 << 30,
+		"registry.example/vllm/vllm-omni-other" + digest:  40 << 30,
+		"registry.example/vllm-omni/engine" + digest:      40 << 30,
+		testImage: 40 << 30,
+		testOmni:  40 << 30,
+	} {
+		if got := imageRoomOf(image); got != want {
+			t.Errorf("%s: %d GiB, want %d", image, got>>30, want>>30)
+		}
+	}
+
+	// and a download asks the disk for that room: 60 GiB hold the other images, not this one
+	d := newDL(t, threeFiles())
+	d.a.entries = []string{testImage, "omni=" + omni}
+	d.a.free = func(string) (uint64, error) { return 60 << 30, nil }
+	d.put("d1", imageBody(omni, "config.json"))
+	s := d.waitPhase("d1", "FAILED")
+	if need := int64(6 + 85<<30 + 1<<30); s.Error == nil || *s.Error != "disk_short" || s.NeedBytes != need {
+		t.Errorf("%+v, want disk_short with needBytes %d", s, need)
+	}
+}
+
 var otherImage = "registry.example/engine@sha256:" + strings.Repeat("0", 64)
 
 // imageBody is dlBody with the member image.

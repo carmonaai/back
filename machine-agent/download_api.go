@@ -17,6 +17,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -223,8 +224,19 @@ func (a *Agent) transfer(ctx context.Context, rec *dlRecord, q dlRequest) {
 }
 
 // imageRoom is kept free, on top of the files, for an image that has to be pulled.
-// ponytail: one figure (vLLM is 30.7 GB); per kind once measured.
+// ponytail: one figure (vLLM is 30.7 GB) for every image but vLLM-Omni's; per kind once measured.
 const imageRoom = 40 << 30
+
+// imageRoomOf is the room for the image of this ref, told by the name of its repository: vLLM-Omni's takes 71 GB unpacked,
+// 72 GB at the peak of the pull.
+func imageRoomOf(ref string) int64 {
+	name, _, _ := strings.Cut(ref, "@")
+	name, _, _ = strings.Cut(path.Base(name), ":")
+	if name == "vllm-omni" {
+		return 85 << 30
+	}
+	return imageRoom
+}
 
 // bring fetches the files and then the image q names, when the machine does not have it. The room for both is asked before
 // the first byte.
@@ -242,7 +254,7 @@ func (a *Agent) bring(ctx context.Context, rec *dlRecord, q dlRequest, say func(
 			return noImage(err)
 		}
 		if !has {
-			extra = imageRoom
+			extra = imageRoomOf(q.Image)
 			a.mu.Lock()
 			rec.image = q.Image
 			a.mu.Unlock()
