@@ -27,6 +27,8 @@ var samplingRe = regexp.MustCompile(`^\{"0": \{"num_inference_steps": ([1-9]|[1-
 // omniTable: the arguments of the vLLM-Omni image, which makes pictures. The first argument is the repository, as for vllm; the image has no entrypoint,
 // so the agent writes "vllm serve" before it and --omni after it (engineCmd), and no request carries --omni. The size is in pixels, height times width.
 // It is required because the engine's own default is 8K (7680x4320), and the sampling defaults because its 50 steps are wrong for the models offered.
+// Two flags are optional and take one value each, no other width and no other format: --dtype float16 keeps files stored in float16 as they are, and
+// --diffusion-load-format diffusers is the engine's generic loader, for a model class it has no code of its own for.
 var omniTable = kindTable{
 	flags: map[string]rule{
 		"--revision":                 {matches(revRe)},
@@ -35,6 +37,8 @@ var omniTable = kindTable{
 		"--port":                     {exactly("8000")},
 		"--max-generated-image-size": {between(262144, 4194304)},
 		"--default-sampling-params":  {matches(samplingRe)},
+		"--dtype":                    {exactly("float16")},
+		"--diffusion-load-format":    {exactly("diffusers")},
 	},
 	required: []string{"--revision", "--served-model-name", "--host", "--port", "--max-generated-image-size", "--default-sampling-params"},
 	keyEnv:   keyEnv,
