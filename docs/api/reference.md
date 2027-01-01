@@ -324,9 +324,10 @@ The answer is not streamed:
 {"created": 1767225600, "data": [{"b64_json": "iVBORw0KGgo..."}], "output_format": "png", "size": "1024x1024"}
 ```
 
-The errors are those of a chat completion, with these differences. A request that the engine refuses with a 4xx keeps
-the engine's status under `engine_rejected`, with a fixed message: nothing the engine wrote is passed on, for it may
-quote the prompt. An answer that is not one picture of the asked kind is 502 `engine_error`. 429 `model_busy` also means
+The errors are those of a chat completion, with these differences. A request that the engine refuses with a 4xx and an
+`error` object keeps the engine's status under `engine_rejected`, with a fixed message: nothing the engine wrote is
+passed on, for it may quote the prompt. A 401, a 403 or a 4xx without an `error` object is 502 `engine_error`, as for
+chat. An answer that is not one picture of the asked kind is 502 `engine_error`. 429 `model_busy` also means
 that no place for a picture is free. The request is never retried ([Inference](../services/inference.md#a-picture-request)).
 
 ## Where to look

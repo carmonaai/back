@@ -365,7 +365,8 @@ service behind it speaks WebSocket.
   ever matters.
 - **`RateLimitFilter` has no shared memory of a Valkey outage.** Its fallback buckets are per-replica and
   reset wholesale past 100,000 keys, so they bound one instance's flood, not a fleet's.
-- **The `/v1` body cap is 4 MB** for everything but a chat completion, so it is also what caps a Batch file upload
+- **The `/v1` body cap is 4 MB** for everything but a chat completion and a picture request (a fixed 32 KiB), so it is
+  also what caps a Batch file upload
   (batch-service's own multipart limit is 4MB too, and the two are raised together); OpenAI allows 200 MB. A chat
   completion has its own cap, 32 MB, one number for the whole deployment because the gateway cannot read the model list.
 - **No cap on open connections.** The idle timeout bounds how long a silent connection lasts, not how many a caller

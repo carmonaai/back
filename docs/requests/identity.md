@@ -20,7 +20,7 @@ cache does not have the answer.
   looks the hash up in Valkey. On a hit the answer is used at once; on a miss auth-service is asked by hash
   and its answer is cached for sixty seconds, refusals included. The resolved organization's status and
   credit flag are checked next, and only then are the identity headers set for the services downstream. A
-  Valkey failure at any point is a 503, and a used-up balance is a 402, except on the chat and model paths, where
+  Valkey failure at any point is a 503, and a used-up balance is a 402, except on the chat, picture and model paths, where
   inference-service decides by the model.</desc>
 
   <defs>

@@ -140,7 +140,7 @@ is minted on the way in, the log line is written on the way out.</figcaption>
 3. **The URL must not carry a credential.** A query string matching `cmn_`, `key` or `token` (case
    insensitive) is refused with 400 `credentials_in_url`.
 4. **A POST must state its size.** No `Content-Length` is 411 `length_required`; more than the cap is 413
-   `request_too_large`: 4 MB (`carmona.gateway.request-body.max-size`) for every `/v1` request except a chat POST, 32 MB
+   `request_too_large`: 4 MB (`carmona.gateway.request-body.max-size`) for every `/v1` request except a chat POST and the picture path, 32 MB
    (`chat-max-size`) for `POST /v1/chat/completions`, and a fixed 32 KiB for `/v1/images/generations`. The values are in the [configuration reference](../operations/configuration.md#gateway-service). The same filter that would have streamed a chunked
    body cannot be trusted to stop one, which is why the length is required rather than measured.
 5. **It passes, and the key is resolved** by the API-key security chain — [step 2](identity.md) — and the
@@ -167,10 +167,11 @@ no query string. A URL is also the one part of a request that is almost always l
 control.
 
 **The size is required rather than measured** because measuring means reading the body, and reading the body
-is the thing being defended against. There are two ceilings because one number does not fit both kinds of
-request: 4 MB for everything on `/v1` (a file upload, a batch, the model list), and 32 MB for a chat completion,
-because the prompt for a window of a million tokens is megabytes (1,048,576 tokens × 16 bytes = 16,777,216
-bytes, the bound `inference-service` holds that model to). The gateway cannot read the model list, so the chat
+is the thing being defended against. Two ceilings are settings, because one number does not fit both kinds of request:
+4 MB for `/v1` at large (a file upload, a batch, the model list), and 32 MB for a chat completion, because
+the prompt for a window of a million tokens is megabytes (1,048,576 tokens × 16 bytes = 16,777,216
+bytes, the bound `inference-service` holds that model to). The picture path has a third cap, fixed at 32 KiB: a
+picture request is a prompt and a few fields. The gateway cannot read the model list, so the chat
 cap is one number set by hand, a flood guard; each model's own bound and the memory budget for the bodies in
 flight are `inference-service`'s, which no longer has a codec setting that has to agree with the gateway's. One
 setting of `inference-service` does have to stay at or above the gateway's cap: when it refuses a body for its size it

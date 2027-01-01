@@ -17,7 +17,7 @@ engine's own memory.
   <title id="sec-title">A /v1 request passing three gates, and what each one refuses</title>
   <desc id="sec-desc">A client sends a request to the gateway. Before authentication, the framing, URL and
   size checks can refuse it with a 400, 411 or 413. Then the API key is checked by format, hash and cached
-  lookup, which answers 401. Then the organization's credit flag answers 402, except on the chat and model
+  lookup, which answers 401. Then the organization's credit flag answers 402, except on the chat, picture and model
   paths, where inference-service answers it for a public model. A request that passes all three reaches
   inference.</desc>
 
@@ -96,7 +96,7 @@ organization whose prepaid balance is spent (on chat, inference-service does it,
 1. **The client sends `Bearer cmn_…`.** Before any authentication runs, `V1RequestFilter` refuses a
    `Transfer-Encoding` header or HTTP/1.0 (`400 unsupported_framing`), a query string containing `cmn_`,
    `key` or `token` in any letter case (`400 credentials_in_url`), a POST with no `Content-Length` (`411 length_required`) and
-   a body over its cap (4 MB, or 32 MB for a chat completion; `413 request_too_large`).
+   a body over its cap (4 MB, 32 MB for a chat completion, a fixed 32 KiB for `/v1/images/generations`; `413 request_too_large`).
 2. **The key is checked in three steps, cheapest first.** `ApiKeyFormat` wants one of the prefixes in
    `carmona.gateway.key-prefixes` (`cmn_test_` and `cmn_live_` in development, only `cmn_live_` in
    production), then 43 base62 characters, then 6 more that are the CRC32 of those 43 — no I/O. A malformed

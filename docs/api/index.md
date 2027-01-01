@@ -202,7 +202,7 @@ engine is called; nothing was generated.
 | 503 | `server_busy` | The service is holding too many request bodies, from all callers or from your organization alone (whose share is half of the room and never smaller than one request of the largest size; a request still gets this code while others hold all of the room), or your body holds more than 100,000 JSON values, names and brackets and the instance [already holds one such body](../services/inference-request-limits.md#the-size-limit), or, with the registry on, it has not read the list of registered models since it started, so it cannot say that a model it does not know does not exist; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 
-When the engine itself refuses a chat request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and
+When the engine itself refuses a chat request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. For a chat request, `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. A [picture request](reference.md#post-v1imagesgenerations) differs: nothing the engine wrote is passed on, so a 4xx with an `error` object keeps its status and is answered with the code `engine_rejected` and a fixed message. A 401 or 403, or a 4xx without an `error` object, is a 502 `engine_error` there too. The routes of the console services and
 the Files and Batch API list their own codes in the reference.
 
 ## Rate limits
@@ -267,15 +267,19 @@ Usage is in the stream only when you ask: `"stream_options": {"include_usage": t
 `choices: []` and the `usage` object, and `usage: null` on the others. A non-streamed answer has `usage` when the engine reports it.
 
 The engine must send its first event within 30 seconds and a next event within 30 seconds of the last, counted only
-while your client is taking the stream; a non-streamed answer has 600 seconds. A client that hangs up stops the
-generation, and the request is recorded as cancelled and billed the tokens generated and counted by then, which can be
-more than your client received. The same holds for a client that takes nothing for 30 seconds while part of its stream
+while your client is taking the stream; a non-streamed answer has 600 seconds. A client that hangs up on a chat
+request stops the generation, and the request is recorded as cancelled and billed the tokens generated and counted by
+then, which can be more than your client received. The same holds for a client that takes nothing for 30 seconds while part of its stream
 waits to be sent: its connection is closed, with no error event and no `[DONE]`. Where the service had read the
 engine's stream to its end, the request is recorded `ok`. The time runs only then: an answer
 that fits in the network buffers on the way, as most ordinary answers do, is sent in full, ends normally and nothing is
 closed. A non-streamed answer your client does not take is closed the same way, but the request ends normally and is
 billed in full, because the engine had answered it. Read an answer as it arrives; a model may set another time than 30
 seconds.
+
+A [picture request](reference.md#post-v1imagesgenerations) is not stopped by a client that hangs up: the engine goes
+on, the request keeps its slot and your organization's place for a picture until the engine has answered or the time
+limit has ended, and no tokens are billed. It is recorded as `cancelled`, or as `error` if the engine failed.
 
 ## Where to look
 

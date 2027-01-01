@@ -40,8 +40,10 @@ Four details are decisions rather than plumbing:
 - **A batch line's event id is a name-based UUID of `(batch, line)`, and its `startedAt` is the batch's
   creation time.** So however many times a line is retried or a worker is killed, the event's identity is the
   same and it is stored, and billed, once.
-- **An engine's answer that is no answer is an error of ours.** A non-streamed answer with status 200 whose body is empty, is not JSON or is not an
-  object with a `choices` array is the engine's failure: the caller gets 502 `engine_error`, the event is an `error` one, the slot is given back and
+- **An engine's answer that is no answer is an error of ours.** A non-streamed chat answer with status 200 whose body
+  is empty, is not JSON or is not an object with a `choices` array, or a picture answer that is anything but exactly
+  one `data[0].b64_json` that starts like the asked kind, is the engine's failure: the caller gets 502 `engine_error`,
+  the event is an `error` one, the slot is given back and
   the failure is counted as any engine failure is. Nobody is billed for it, because usage-service leaves `error` events out of the window sums that
   billing charges and out of the customer's summary ([Metering](metering.md)). The check reads the answer the tracker already parses for its usage, so
   there is no second parse, and nothing the engine sent reaches the caller's answer, the event or a log. An object with an empty `choices` array still

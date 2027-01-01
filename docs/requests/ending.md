@@ -128,7 +128,10 @@ stored.</figcaption>
 
 1. **The permit is released, whichever way it went.** `Flux.usingWhen` holds it for the whole exchange and
    releases it on completion, on error and on cancellation — including the case where the client is gone
-   before the response body was ever subscribed.
+   before the response body was ever subscribed. A [picture request](../services/inference.md#a-picture-request)
+   differs where the caller leaves: its engine call runs apart from the caller and is not cancelled. The slot and the
+   place are held until the engine has answered or the time limit has ended, and the event then says `cancelled`
+   (`error` if the engine failed), with no tokens.
 2. **`doFinally` supplies the outcome.** It sees the `SignalType`: `ON_COMPLETE` is `ok`, `ON_ERROR` is
    `error`, `CANCEL` is `cancelled`.
 3. **A failure after the first byte is not a signal.** By then the status is already sent, so the relay
@@ -189,8 +192,9 @@ request refused after its wait does not give its `max_tokens` back twice.
 **An error of ours is not billed, but it is recorded.** The event is written with `status = error`; the window
 counts it in `requests` and in `errors`, and excludes its tokens from the sums. The failure is visible in the
 customer's numbers without appearing on their invoice. An engine that answers 200 with no answer in it ends the same way, as a
-502 `engine_error`: for a non-streamed request an empty body, something that is not JSON or an object with no `choices` array; for
-a streamed one a stream with no event at all, or with `[DONE]` alone.
+502 `engine_error`: for a non-streamed chat request an empty body, something that is not JSON or an object with no
+`choices` array; for a picture request anything but exactly one `data[0].b64_json` that starts like the asked kind;
+for a streamed one a stream with no event at all, or with `[DONE]` alone.
 
 **A cut-short batch line is not reported at all.** Every run of one line shares a single event id and a single
 `started_at`, and usage-service stores the first event it sees for that pair — so a failed run reported first
