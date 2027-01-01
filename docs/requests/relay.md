@@ -166,8 +166,9 @@ whole non-streamed answer.</figcaption>
     error body, is held instead to the 16 MiB of its own client, in bytes and in pieces, whatever the models are, and the answer to a [request for
     vectors](../services/inference.md#a-request-for-vectors) to 96 MiB, of which none is held. Past
     a bound the reading ends and the connection is closed. To the caller it is the engine's failure:
-    502 `engine_error` before the first event, the `engine_error` event and `[DONE]` after it. An answer with status 200
-    is not asked for again. A `/metrics` page past the bound is not read, and its replica counts as having answered.
+    502 `engine_error` before the first event, the `engine_error` event and `[DONE]` after it. A vector answer past its
+    bound after its first byte gets neither: the caller's connection is closed before the body ends. An answer with
+    status 200 is not asked for again. A `/metrics` page past the bound is not read, and its replica counts as having answered.
 
 ## Why it is like this
 

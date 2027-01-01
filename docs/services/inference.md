@@ -326,9 +326,10 @@ the organization's cache salt on a vLLM model, and no `priority`.
 - **Passed on as it arrives.** Vectors are megabytes, so the answer is never held. `VectorTap` reads each piece as it
   goes by and keeps counts only: the vectors, the prompt tokens of `usage`, and whether the object closed. It reads at
   most 96 MiB of an answer.
-- **Judged at the end.** The engine writes `usage` after the vectors, so a missing vector, no `usage` or broken JSON
-  is found when the bytes have gone out. The connection is then closed before the body ends, and the event is an
-  `error` one with the status 200.
+- **Judged at the end.** The engine writes `usage` after the vectors, so a missing vector, no `usage` or JSON that
+  breaks on the way is found when bytes have gone out. The connection is then closed before the body ends, and the event
+  is an `error` one with the status 200. An empty body, or one that is not JSON from its first piece, fails before
+  anything is sent: 502 `engine_error`, which is the event's status too.
 - **One call.** It is never retried: no byte can go out twice, and a client retries a 5xx itself. The first byte has the
   model's whole-answer time, each next piece its idle time.
 - **A slow reader** is disconnected when it takes nothing for the idle time, or is still taking the answer a whole-answer
@@ -371,8 +372,9 @@ bill, and a client that could set `priority` would be scheduling itself ahead of
 **The tokens come back on their own hop.** A streaming answer is not a reply that exists at the end, so the
 diagram separates it: the client may be reading the first token while the last one has not been decided. That
 is also why the timeouts are what they are — a first token within 30 s, silence between tokens never longer
-than 30 s while the caller reads, and a whole non-streamed answer within 600 s (the shipped defaults; each model may
-set its own). A caller that takes nothing for the same 30 s while part of its answer, streamed or not, waits to be
+than 30 s while the caller reads, and a whole non-streamed answer within 600 s (for [vectors](#a-request-for-vectors)
+the 600 s are for the first byte, each next piece has 30 s, and the caller has until 600 s after that byte to take it
+all; these are the shipped defaults, and each model may set its own). A caller that takes nothing for the same 30 s while part of its answer, streamed or not, waits to be
 written is disconnected. The time runs only on a write that cannot be taken: an answer that fits in the buffers on the way ends
 `ok` and nothing is closed ([The end, however it ends](../requests/ending.md)).
 

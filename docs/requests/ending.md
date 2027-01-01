@@ -148,9 +148,11 @@ stored.</figcaption>
    same way once the model's `response-timeout` has passed since its first byte. The idle time runs only on a write that cannot be taken: an answer that fits in the
    buffers on the way, as most ordinary answers do, is written in full, ends `ok` and nothing is closed.
    Where the engine's stream has ended and part of the answer still waits to be written, the event says `ok` and only
-   the connection is closed. A non-streamed answer has the same end. It goes out once the engine has answered, in
-   pieces of 16 KiB, so its slot is already back and its event says `ok`, billed like one that was taken: the close
-   gives back the bytes of the request body.
+   the connection is closed. A non-streamed chat or picture answer has the same end. It goes out once the engine has
+   answered, in pieces of 16 KiB, so its slot is already back and its event says `ok`, billed like one that was taken:
+   the close gives back the bytes of the request body. An answer of vectors is passed on while the engine still writes
+   it, so it ends as a stream does: cut while it is still being read from the engine, it has held its slot until then,
+   and its event says `cancelled`.
 4. **The usage event is built from what the tracker saw**: the last usage the engine reported, the time to
    the first token, the time between two pieces of a stream, and the outcome. It keeps no text.
 5. **The buckets are settled first**, with the real counts: the input estimate's error, and the output
@@ -180,7 +182,7 @@ broke, and a stream the client abandoned all stop producing frames. Only how eac
 |---|---|---|
 | `ok` | real usage | input (cached included) + output |
 | `error` — our failure | real or partial usage | nothing: the event is stored with `status = error` and left out of the window's sums |
-| `cancelled` — the client hung up, or took nothing of its stream for the idle time | real usage if the engine has sent it, nothing otherwise | a stream: input + output generated (with no usage from the engine: the estimated input and one token for each chunk of text relayed); a non-streamed request: the estimated input only |
+| `cancelled` — the client hung up, took nothing of its stream or its vectors for the idle time, or was still taking its vectors at the write deadline | real usage if the engine has sent it, nothing otherwise | a stream: input + output generated (with no usage from the engine: the estimated input and one token for each chunk of text relayed); a non-streamed request: the estimated input only |
 
 **The settlement goes before the event because the settlement is what the next request reads.** A usage
 event that cannot be written retries with exponential backoff for tens of seconds; if it went first, the
@@ -197,8 +199,9 @@ counts it in `requests` and in `errors`, and excludes its tokens from the sums. 
 customer's numbers without appearing on their invoice. An engine that answers 200 with no answer in it ends the same way, as a
 502 `engine_error`: for a non-streamed chat request an empty body, something that is not JSON or an object with no
 `choices` array; for a picture request anything but exactly one `data[0].b64_json` that starts like the asked kind;
-for a request for vectors anything but one vector for each text with its `usage`, found when the bytes have gone out,
-so its status stays 200; for a streamed one a stream with no event at all, or with `[DONE]` alone.
+for a request for vectors anything but one vector for each text with its `usage` (an empty body, or one that is not
+JSON from its first piece, is that 502; a fault that shows later is found when bytes have gone out, so the status stays
+200); for a streamed one a stream with no event at all, or with `[DONE]` alone.
 
 **A cut-short batch line is not reported at all.** Every run of one line shares a single event id and a single
 `started_at`, and usage-service stores the first event it sees for that pair — so a failed run reported first

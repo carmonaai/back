@@ -114,8 +114,9 @@ a retry would replay tokens the client has — the stream carries the error and 
    cannot be taken the caller's connection is closed and the request ends `cancelled` (`ok` where the engine's stream had
    been read to its end and all of it handed on to the connection), not as an error
    ([Ending](../requests/ending.md)). The time runs only on such a write: an answer that fits in the buffers on the way
-   is written in full, ends `ok` and nothing is closed. A non-streamed answer its caller does not take is closed the same
-   way and stays `ok`, for the engine had answered. A `TimeoutException` is not retried: an engine that is
+   is written in full, ends `ok` and nothing is closed. A non-streamed chat or picture answer its caller does not take is
+   closed the same way and stays `ok`, for the engine had answered; an answer of vectors still being read from the engine
+   ends `cancelled`, as a stream does. A `TimeoutException` is not retried: an engine that is
    not answering is busy, so it maps to `503 engine_timeout`.
 4. **The engine dies after the first token.** The response is committed, so no status code can be rewritten.
    `ChatHandler` ends the stream with an OpenAI-shaped error event followed by `data: [DONE]`, and the usage
@@ -135,7 +136,7 @@ a retry would replay tokens the client has — the stream carries the error and 
 | mcp-service → gateway (a tool's calls) | 2000 ms | 30 s; no redirect, no retry; an answer cut at 8 MiB | `Gateway` |
 | inference → model-service (registered models) | 1000 ms | 5 s a page, 30 s a whole read, 2 s for the first read | `ModelRosterSync` |
 | inference → engine, first event | 1000 ms | 30 s (`ttft-timeout`, global; per model if the entry sets one; an optional prefill allowance can raise it for a long prompt) | `Engine`, `InferenceProperties` |
-| inference → engine, whole non-streamed answer | — | 600 s (`response-timeout`, global; a model's own is at most this) | same |
+| inference → engine, whole non-streamed answer | — | 600 s (`response-timeout`, global; a model's own is at most this). An answer of vectors is passed on as it arrives: the 600 s are the time to its first byte, each next piece has 30 s (`idle-timeout`), and the write to the caller is cut 600 s after that byte | same |
 | inference → usage-service (usage relay) | 1000 ms | 5 s | `UsageReporter` |
 | deployment → Hugging Face (a model's facts) | 3 s | 6 s for the whole exchange of each request; no retry; a [file of the repository](../services/catalog.md#reading-a-file-of-a-repository) is read behind at most one redirect, the API's answer behind none; four checks at once, the fifth is `503 model_facts_unavailable`; bodies cut at 2 MiB and 4 MiB (`config.json`), and a body over a cap is `model_not_servable`, never a 503 (the tensor index a launch may read for [drafting](../services/catalog.md#what-a-launch-runs) is cut at 4 MiB too, and whatever goes wrong with it only means no drafting); a [GGUF header](../services/catalog.md#gguf-repositories) is read in windows of at most 16 MiB, and an answer longer than its window is `model_facts_unavailable`, a 503 | `ModelFacts` |
 | deployment → Hugging Face (the catalog's list and lookup) | 3 s | 6 s for the whole exchange of each request; no retry, no redirect followed but the one of a [file's read](../services/catalog.md#reading-a-file-of-a-repository); two at a time (a third waits up to 5 s for a place, at most eight wait, then a bare `503`), the operations 1 s apart; an API answer cut at 2 MiB and `config.json` at 4 MiB; a lookup body over a cap is `model_not_servable`, never a 503, and a list page over its cap keeps its whole rows | `HuggingFaceReads`, `ModelFacts` |

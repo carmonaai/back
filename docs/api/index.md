@@ -276,12 +276,14 @@ then, which can be more than your client received. The same holds for a client t
 waits to be sent: its connection is closed, with no error event and no `[DONE]`. Where the service had read the
 engine's stream to its end, the request is recorded `ok`. The time runs only then: an answer
 that fits in the network buffers on the way, as most ordinary answers do, is sent in full, ends normally and nothing is
-closed. A non-streamed answer your client does not take is closed the same way, but the request ends normally and is
+closed. A non-streamed chat answer your client does not take is closed the same way, but the request ends normally and is
 billed in full, because the engine had answered it. Read an answer as it arrives; a model may set another time than 30
 seconds.
 
 An answer of [vectors](reference.md#post-v1embeddings) is not a stream of events but one JSON body, passed on as the engine
-writes it: a failure after its first byte closes the connection before the body ends.
+writes it: a failure after its first byte closes the connection before the body ends. A client that does not take it is
+disconnected too, and while the service is still reading it from the engine the request is recorded as cancelled and
+billed the estimated input.
 
 A [picture request](reference.md#post-v1imagesgenerations) is not stopped by a client that hangs up: the engine goes
 on, the request keeps its slot and your organization's place for a picture until the engine has answered or the time
