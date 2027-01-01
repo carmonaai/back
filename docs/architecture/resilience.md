@@ -129,7 +129,7 @@ a retry would replay tokens the client has — the stream carries the error and 
 
 | Hop | Connect | Read | Set in |
 |---|---|---|---|
-| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions` and `/v1/models` 660 s, files and batches 60 s, `/mcp` 60 s, a deployment launch, the verbs on a deployment and the change of its model 25 s, the catalog reads, the fit of a deployment and the swap check 20 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
+| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions`, `/v1/images/generations` and `/v1/models` 660 s, files and batches 60 s, `/mcp` 60 s, a deployment launch, the verbs on a deployment and the change of its model 25 s, the catalog reads, the fit of a deployment and the swap check 20 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
 | Feign clients (account, auth, usage, billing, batch, model, organization, deployment services) | 1000 ms | 3 s; 5 s for deployment → model, deployment → billing and deployment → batch | `spring.cloud.openfeign.client.config.<name>` |
 | gateway → auth (key lookup, JWKS) | 1000 ms | 2 s | `GatewayApplication` |
 | mcp-service → gateway (a tool's calls) | 2000 ms | 30 s; no redirect, no retry; an answer cut at 8 MiB | `Gateway` |
@@ -159,7 +159,7 @@ At the gateway, the two routes that can absorb a flood have both, and the route 
 
 | Route | Breaker | Bulkhead (`metadata.max-concurrent`) | Fallback code |
 |---|---|---|---|
-| `inference` (`/v1/chat/completions`, `/v1/models`, `/v1/models/**`) | `inference` | 96, at most 64 for one organization | `inference_unavailable` |
+| `inference` (`/v1/chat/completions`, `/v1/images/generations`, `/v1/models`, `/v1/models/**`) | `inference` | 96, at most 64 for one organization | `inference_unavailable` |
 | `batch` (`/v1/files**`, `/v1/batches**`) | `batch` | 16 | `batch_unavailable` |
 | `mcp` (`/mcp`) | none | 64 | — |
 | console routes | none | none | — |
@@ -226,7 +226,7 @@ so when the lease store is down each replica admits on its own share of the slot
   Valkey stream and relayed afterwards. `docker/smoke.sh` stops usage-service, runs three chats to a 200,
   SIGKILLs inference-service and restarts it: all three usage events still arrive, once each. Billing before
   answering was rejected — it puts a database write in the latency of every request.
-- **Retry only where it is invisible.** One retry before the first byte, for a connection error or an engine
+- **Retry only where it is invisible.** A picture request is never retried. For chat, one retry before the first byte, for a connection error or an engine
   5xx. After that the tokens are already with the client, so a retry would duplicate them and the error
   travels inside the stream instead.
 - **The time limiter is disabled at the gateway**, because the route's own `response-timeout` is the deadline

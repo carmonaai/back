@@ -65,6 +65,8 @@ Under `carmona.inference.`. Each block is written out in the yaml as comments, w
 
 | Property | Default | What it does |
 |---|---|---|
+| `pictures.places` | `4` | Picture requests one instance works on at once, at least 1. One organization holds at most one. The environment name is `CARMONA_INFERENCE_PICTURES_PLACES`. |
+| `pictures.write-deadline` | `120s` | A picture answer still being written after this long is cut. At least `1s`. `CARMONA_INFERENCE_PICTURES_WRITEDEADLINE`. |
 | `contract.enabled` | `true` | The engine contract check: a gauge and a log line, never a refusal. |
 | `contract.startup-grace`, `contract.recheck-every` | `120s`, `10m` | How long an engine that does not answer is asked again before one warning; the pause between two full readings. |
 | `contract.fail-fast` | `false` | `true` exits the service when the first complete reading fails a check. |

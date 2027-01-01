@@ -9,6 +9,8 @@ then a stream of server-sent events on its way back to a client that is still wa
 inference-service builds a fresh request from scratch, posts it to the model's engine, and forwards the
 engine's server-sent events to the client one at a time, with a deadline on the first one and on the silence
 between them. It retries once, and only while the client has not yet seen a byte.
+A [picture request](../services/inference.md#a-picture-request) is relayed otherwise: one call, never retried, not
+cancelled when the caller leaves.
 
 <figure class="cmn-figure">
 <div class="cmn-flow" markdown="0">

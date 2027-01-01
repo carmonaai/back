@@ -15,7 +15,9 @@ codecs that read a request are given that figure, never less than Spring's own 2
 non-streamed one of an engine among them, are given it without the 16 MiB, since a picture travels only in a request; the
 engines' `/metrics` page and usage-service are read with that one too. A model with a
 window of 1,048,576 tokens takes bodies of up to 1,048,576 × 16 = 16,777,216 bytes (16 MiB), and a smaller model
-in the same service is still held to its own bound. A model that reads pictures takes 16 MiB at least, their base64
+in the same service is still held to its own bound. With image models alone, which have no window, and the registry off,
+the figure is 256 KiB, so that a chat request is told 400 `model_not_chat`; [a picture request](inference.md#a-picture-request)
+has its own cap of 32 KiB. A model that reads pictures takes 16 MiB at least, their base64
 not counted against its window. The declared `Content-Length` is checked against the largest
 bound first, on the head of the request and before the model is known (`BodyDrain`), so a request over it answers
 `request_too_large` (where pictures can be sent the message names the sizes), ahead of `context_length_exceeded`, which needs the model and so comes after the parse. A

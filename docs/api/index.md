@@ -11,7 +11,7 @@ three surfaces.
 
 | Surface | Paths | Who calls it | Credential |
 |---|---|---|---|
-| Inference API | `/v1/models`, `/v1/chat/completions`, and the Files and Batch API under `/v1/files` and `/v1/batches` | your application, with an OpenAI SDK or plain HTTP | an API key |
+| Inference API | `/v1/models`, `/v1/chat/completions`, `/v1/images/generations`, and the Files and Batch API under `/v1/files` and `/v1/batches` | your application, with an OpenAI SDK or plain HTTP | an API key |
 | Console API | `/auth/*`, `/accounts/*`, `/organizations/*`, `/billing/*`, `/usage/*` | the console, or a script that manages an organization | an access token (JWT) |
 | MCP | `/mcp` | an AI client | a personal token |
 
@@ -87,7 +87,7 @@ over 1 MB is 413 `request_too_large`, and a browser `Origin` that is not a conso
 | A call the scope of a personal token does not allow, at the gateway | 403 | `not_for_personal_tokens` |
 
 Credit is asked only where reais are spent. A model the organization registered for itself (`org-`) is never charged
-per token, so it is served at zero credit, and listing and reading models is free. A public model, files and batches
+per token, so it is served at zero credit (a chat completion or [a picture](reference.md#post-v1imagesgenerations)), and listing and reading models is free. A public model, files and batches
 need credit; under the `prod` profile files and batches are a 404 `not_found` before that. The balance check fails closed: if the gateway cannot read it, the answer is 503, not a free request. A 402 is
 not a 429 on purpose: SDKs retry a 429, and retrying cannot add credit. deployment-service writes the same word in the console's problem shape: 402 `insufficient_balance` for a launch or a resume at zero credit, and 503 `billing_unavailable` when it cannot read the balance ([the errors of the deployment calls](reference-usage.md#errors-of-the-deployment-calls)).
 
@@ -161,7 +161,7 @@ not exist, on purpose.
 | 406, 415 | `not_acceptable`, `unsupported_media_type` | Content negotiation |
 | 408 | `request_timeout` | The body did not arrive in time; the connection is closed |
 | 411 | `length_required` | POST on `/v1` with no Content-Length |
-| 413 | `request_too_large` | Body over the cap (on `/v1` 4 MB, or 32 MB for a chat completion; 1 MB on every other route) |
+| 413 | `request_too_large` | Body over the cap (on `/v1` 4 MB, 32 MB for a chat completion, 32 KiB for a picture request; 1 MB on every other route) |
 | 414, 431 | `uri_too_long`, `request_header_fields_too_large` | Oversized URL or headers |
 | 429 | `rate_limit_exceeded` | The flood brake (below), type `rate_limit_exceeded` |
 | 429 | `gateway_busy` | The route is full for this gateway replica, or your organization holds its share of it (64 of the inference route's 96 calls, or its uploads in flight); `Retry-After: 1` |
@@ -181,6 +181,7 @@ engine is called; nothing was generated.
 |---|---|---|
 | 400 | `invalid_json` | The body is not a JSON object |
 | 400 | `model_not_chat` | The model creates images (`task` `image` in [the model list](reference.md#get-v1models)) and answers no chat request |
+| 400 | `model_not_image` | `POST /v1/images/generations` for a model that does not create images (`task` `chat` in [the model list](reference.md#get-v1models)) |
 | 400 | `invalid_messages` | `messages` is missing, not an array, or empty |
 | 400 | `unsupported_content` | A message part the model does not take: anything but text, or, for a model that reads pictures, a part that is neither text nor a picture, or a picture outside [its limits](reference.md#pictures) |
 | 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
@@ -201,7 +202,7 @@ engine is called; nothing was generated.
 | 503 | `server_busy` | The service is holding too many request bodies, from all callers or from your organization alone (whose share is half of the room and never smaller than one request of the largest size; a request still gets this code while others hold all of the room), or your body holds more than 100,000 JSON values, names and brackets and the instance [already holds one such body](../services/inference-request-limits.md#the-size-limit), or, with the registry on, it has not read the list of registered models since it started, so it cannot say that a model it does not know does not exist; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 
-When the engine itself refuses a request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and
+When the engine itself refuses a chat request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. The routes of the console services and
 the Files and Batch API list their own codes in the reference.
 
 ## Rate limits
@@ -248,7 +249,7 @@ the key or the model, counted at the gateway before the buckets of item 2. On a 
 limits for your tier: every slot and no cap on requests in flight, and your organization's 64 calls at once on the
 inference route (per gateway replica, 429 `gateway_busy`) still apply. A standard
 or enterprise request that finds no slot waits up to 1.5 seconds before it is refused; a trial request is refused at once.
-429 `model_busy` means the model is at capacity; 429 `rate_limit_exceeded` with the message "Too many requests
+429 `model_busy` means the model is at capacity, or, for [a picture](reference.md#post-v1imagesgenerations), that no place for its answer is free; 429 `rate_limit_exceeded` with the message "Too many requests
 in flight for this organization" means the organization's own cap; 429 `resource_unavailable` is the same for a
 `service_tier: flex` request; 429 `gateway_busy` means the organization holds its 64 calls, the route is full or too many of
 the organization's request bodies are still arriving. All four carry `Retry-After: 1` and `Retry-After-Ms: 1000`.

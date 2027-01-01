@@ -111,7 +111,8 @@ inference-service. It refuses, in this order: a `Transfer-Encoding` header or an
 counted as it is read, so a client that declares less than it sends is cut too.
 
 The cap is a setting under `carmona.gateway.request-body`, and there are two. `max-size` is 4MB (4,194,304 bytes)
-for every `/v1` request: files, batches, the model list, and every method but `POST` on the chat path.
+for every `/v1` request: files, batches, the model list, and every method but `POST` on the chat path. The picture path,
+`/v1/images/generations`, has a fixed cap of its own, 32 KiB (32,768 bytes), whatever the method.
 `chat-max-size` is 32MB (33,554,432 bytes) for `POST /v1/chat/completions` only, the one request whose size
 follows a model. The filter runs before the router, so it knows no route and no model, and the gateway cannot read
 the model list: `chat-max-size` is one number set by hand for the deployment. 32MB equals the bound
@@ -206,7 +207,7 @@ mailed links, changing an e-mail address, creating a personal token, the model c
 After the key resolves, the manager reads `no_credit:{organization}`, the flag billing-service writes when
 `balance + credit_limit ≤ 0`. Credit is asked only where reais are spent, so what the flag does depends on the path:
 
-- On `/v1/chat/completions`, `/v1/models` and `/v1/models/**`, the paths of the inference route, the gateway lets the
+- On `/v1/chat/completions`, `/v1/images/generations`, `/v1/models` and `/v1/models/**`, the paths of the inference route, the gateway lets the
   request through and adds the internal header `credit: none`. Only inference-service knows the model: it refuses a
   public model with 402 and serves a model the organization registered for itself, which is never charged per token
   ([Admission](../requests/admission.md)). Listing and reading models is free.
@@ -288,7 +289,7 @@ forgot to declare one.
 | `catalog-smaller` | `GET` | `/organizations/{organization}/catalog/models/smaller` | `deployment:8080` | 20 s | — |
 | `catalog-presets` | `GET` | `/organizations/{organization}/catalog/presets` | `deployment:8080` | 20 s | — |
 | `usage-deployment-requests` | `GET` | `/usage/organizations/{organization}/deployment-requests` | `usage:8080` | 30 s | — |
-| `inference` | any | `/v1/chat/completions`, `/v1/models`, `/v1/models/**` | `inference:8080` | 660 s | `max-concurrent` 96, `organization-share` 64, `upload-share` 8, breaker `inference` |
+| `inference` | any | `/v1/chat/completions`, `/v1/images/generations`, `/v1/models`, `/v1/models/**` | `inference:8080` | 660 s | `max-concurrent` 96, `organization-share` 64, `upload-share` 8, breaker `inference` |
 | `batch` | `GET`, `POST`, `DELETE` | `/v1/files`, `/v1/files/{id}`, `/v1/files/{id}/content`, `/v1/batches`, `/v1/batches/{id}`, `/v1/batches/{id}/cancel` | `batch:8080` | 60 s | `max-concurrent` 16, `upload-share` 4, breaker `batch` |
 | `mcp` | any | `/mcp` | `mcp:8080` | 60 s | a personal token, `max-concurrent` 64 |
 
