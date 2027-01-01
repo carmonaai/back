@@ -98,7 +98,7 @@ These are checked before the key is looked at, so they apply to every caller.
 - **Send a Content-Length.** A POST without one is 411 `length_required`. `Transfer-Encoding` (chunked) and
   HTTP/1.0 are 400 `unsupported_framing`. OpenAI SDKs and curl send a length for a JSON body.
 - **Size.** A body over 4 MB is 413 `request_too_large`, except `POST /v1/chat/completions`, which may carry
-  32 MB at the gateway. Each model then has its own bound, 16 bytes per token of its context window, and a
+  32 MB at the gateway, while `/v1/images/generations` is held to 32 KiB. Each model then has its own bound, 16 bytes per token of its context window, and a
   larger request is 413 `context_length_exceeded`. For a model that reads [pictures](reference.md#pictures) the
   bound is 16 MiB at least, and what is not picture still has to fit the window. A request over what
   inference-service reads for any model is 413 `request_too_large`, and so is a chat body of more than 1,000,000 values,

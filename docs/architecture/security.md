@@ -107,7 +107,7 @@ organization whose prepaid balance is spent (on chat, inference-service does it,
    Valkey or auth-service is down, the answer is a 503, not a pass.
 4. **Credit is the last gate.** billing-service sets `no_credit:{org}` when `balance + credit_limit ≤ 0`, and
    the gateway turns the flag into `402 insufficient_balance` before the request is forwarded. The exception is
-   `/v1/chat/completions` and the `/v1/models` paths: there the request is forwarded with `credit: none`, and
+   `/v1/chat/completions`, `/v1/images/generations` and the `/v1/models` paths: there the request is forwarded with `credit: none`, and
    inference-service refuses a public model and serves the organization's own, which is never charged per token.
 5. **What is forwarded carries identity, not credentials.** `IdentityHeadersFilter` strips the client's
    copy of twenty-two named headers: `id-account`, `id-organization`, `id-api-key`, `tier`, `credit`, `batch-line`,

@@ -151,7 +151,7 @@ end the request.</figcaption>
    `DisabledException` → **403** `organization_not_active`. A key past its `expires_at` is a **401**
    `invalid_api_key`, deliberately the same answer as an unknown key.
 7. **The credit flag is a second lookup: `no_credit:{org}`.** Present means the prepaid balance is used up
-   → **402** `insufficient_quota` / `insufficient_balance`. On `/v1/chat/completions` and the `/v1/models` paths
+   → **402** `insufficient_quota` / `insufficient_balance`. On `/v1/chat/completions`, `/v1/images/generations` and the `/v1/models` paths
    the gateway does not refuse: it passes the request on with `credit: none`, and inference-service answers that 402
    for a public model alone ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)).
 8. **The identity headers are set**: `id-organization`, `id-api-key` and `tier` from the key.
