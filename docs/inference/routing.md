@@ -127,14 +127,14 @@ happens inside the engine at every token; a second batcher in front of it would 
 improve throughput. [Batching](batching.md) argues that case in full, including the one situation where a
 Java batcher would be needed.
 
-**What a disconnect does.** When a client hangs up, the response stream is cancelled, which cancels the
+**What a disconnect does.** When the client of a chat request hangs up, the response stream is cancelled, which cancels the
 upstream request, which tells the engine to abort that sequence. The other rows in the same batch are
 untouched — they are separate queues and separate tasks — and the aborted request still produces a usage event
 with status `cancelled`, billed for what it generated. A client that stops reading while part of the answer still
 waits to be written is disconnected by the service after the model's idle time and ends the same way. Where the
 service had read the engine's stream to its end, the request ends `ok`, as does a non-streamed one, which the engine had
 finished. The time runs only on a write that cannot be taken: an answer that fits in the buffers on the way is
-written in full, ends `ok` and nothing is closed ([The end, however it ends](../requests/ending.md)).
+written in full, ends `ok` and nothing is closed ([The end, however it ends](../requests/ending.md)). A [picture request](../services/inference.md#a-picture-request) is not stopped this way: a caller that leaves does not cancel the engine's call.
 
 ## What would change it
 

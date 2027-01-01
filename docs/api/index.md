@@ -98,7 +98,7 @@ These are checked before the key is looked at, so they apply to every caller.
 - **Send a Content-Length.** A POST without one is 411 `length_required`. `Transfer-Encoding` (chunked) and
   HTTP/1.0 are 400 `unsupported_framing`. OpenAI SDKs and curl send a length for a JSON body.
 - **Size.** A body over 4 MB is 413 `request_too_large`, except `POST /v1/chat/completions`, which may carry
-  32 MB at the gateway, while `/v1/images/generations` is held to 32 KiB. Each model then has its own bound, 16 bytes per token of its context window, and a
+  32 MB at the gateway, while `/v1/images/generations` is held to 32 KiB. Each chat model then has its own bound, 16 bytes per token of its context window, and a
   larger request is 413 `context_length_exceeded`. For a model that reads [pictures](reference.md#pictures) the
   bound is 16 MiB at least, and what is not picture still has to fit the window. A request over what
   inference-service reads for any model is 413 `request_too_large`, and so is a chat body of more than 1,000,000 values,
@@ -233,7 +233,7 @@ token is back. If Valkey is down the brake fails open, and each gateway replica 
 | `enterprise` | 3000 | 2,000,000 | 500,000 | 16 |
 
 An operator can give one model its own limits for a tier. Input tokens are estimated as the body's bytes divided
-by four; a [picture](reference.md#pictures) counts by its pixels, not by its bytes. Each running request sets aside its `max_tokens` against the output allowance, so a low `max_tokens`
+by four; a [picture](reference.md#pictures) counts by its pixels, not by its bytes. A [picture request](reference.md#post-v1imagesgenerations) counts as one request and no tokens. Each running request sets aside its `max_tokens` against the output allowance, so a low `max_tokens`
 leaves room for more requests. Over a limit: 429 `rate_limit_exceeded`, with the message saying whether
 requests, input tokens or output tokens ran out, and `Retry-After`, `Retry-After-Ms`. Every answer from
 `/v1/chat/completions` that got this far carries `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`,
@@ -264,7 +264,7 @@ after the first chunk cannot change the status, which is already 200: the stream
 error object, in the shape above, then `data: [DONE]`.
 
 Usage is in the stream only when you ask: `"stream_options": {"include_usage": true}` adds a last chunk with
-`choices: []` and the `usage` object, and `usage: null` on the others. A non-streamed answer has `usage` when the engine reports it.
+`choices: []` and the `usage` object, and `usage: null` on the others. A non-streamed chat answer has `usage` when the engine reports it.
 
 The engine must send its first event within 30 seconds and a next event within 30 seconds of the last, counted only
 while your client is taking the stream; a non-streamed answer has 600 seconds. A client that hangs up on a chat
@@ -279,7 +279,7 @@ seconds.
 
 A [picture request](reference.md#post-v1imagesgenerations) is not stopped by a client that hangs up: the engine goes
 on, the request keeps its slot and your organization's place for a picture until the engine has answered or the time
-limit has ended, and no tokens are billed. It is recorded as `cancelled`, or as `error` if the engine failed.
+limit has ended, and no tokens are billed. It is recorded as `cancelled`, or as `error` if the engine failed. A picture answer is also cut when it is still being sent 120 seconds after it started, however fast it is read.
 
 ## Where to look
 

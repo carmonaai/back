@@ -328,7 +328,7 @@ The errors are those of a chat completion, with these differences. A request tha
 `error` object keeps the engine's status under `engine_rejected`, with a fixed message: nothing the engine wrote is
 passed on, for it may quote the prompt. A 401, a 403 or a 4xx without an `error` object is 502 `engine_error`, as for
 chat. An answer that is not one picture of the asked kind is 502 `engine_error`. 429 `model_busy` also means
-that no place for a picture is free. The request is never retried ([Inference](../services/inference.md#a-picture-request)).
+that no place for a picture is free. The request is never retried ([Inference](../services/inference.md#a-picture-request)). An answer still being sent 120 seconds after it started is cut, however fast it is read (`carmona.inference.pictures.write-deadline`).
 
 ## Where to look
 

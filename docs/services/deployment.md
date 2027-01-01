@@ -84,7 +84,7 @@ A launch is a row that a job drives. `POST .../deployments/launch` checks the ca
 | `requested` | asks the machine's agent whether it answers, is free and allows the image; a rented machine is rented here | 2 min |
 | `renting` | sends the download of the model's files to the agent | 5 min; on a rented machine 15 min (Lium) or 30 min (a virtual machine) |
 | `downloading` | fetches the model's files onto the machine, with progress | 10 min plus the weights at 10 MiB/s, at most 4 h; and a stop after 5 min with no new byte |
-| `starting_engine` | sends the engine's recipe to the agent (image by digest, model, revision, context, slots, queue and key) and waits while the agent pulls the image and starts the container | 10 min, counted again while the image pull moves; at most 40 min |
+| `starting_engine` | sends the engine's recipe to the agent (image by digest, model, revision, context, slots, queue and key; for an image model no context, slots or queue, but the largest picture size and the default steps and guidance) and waits while the agent pulls the image and starts the container | 10 min, counted again while the image pull moves; at most 40 min |
 | `loading_model` | waits for the engine's `/health`; the engine starts from the files already on the machine | 15 min |
 | `checking` | four checks (health, models, one completion or, for an image model, one picture, metrics), three tries at most, then registers the engine with model-service | 3 min |
 | `serving` | reads the engine's `/health` every 30 seconds; while a [change of model](#the-change-of-model) is open it also moves the change on, and both happen every 5 seconds | none |
