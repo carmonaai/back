@@ -45,9 +45,9 @@ The most a body may be is not a setting. It is the larger of two numbers, times 
 | `created` | none | When the model became available, shown by `GET /v1/models/{id}` as Unix seconds. Required, not in the future. |
 | `url` or `replicas` | none | One engine address, or a list of replicas that supersedes it. A model needs one or the other. A replica may set its own `slots`, `queue`, `kv-tokens` and `pin`. |
 | `api-key` | none | The engine's key, for every replica. A secret, set in the environment. |
-| `task` | `chat` | `chat` or `image` (a model that creates images; it answers no chat request). |
-| `context-window` | none | Tokens per request, at least 1. Required for a chat model; an image model takes none. |
-| `max-output` | none | The cap on `max_tokens`, from 1 to the window. Required for a chat model; an image model takes none. |
+| `task` | `chat` | `chat`, `image` (a model that creates images), `embedding` or `rerank`. Only a `chat` model answers chat requests. |
+| `context-window` | none | Tokens per request, at least 1. Required for every `task` but `image`, which takes none. |
+| `max-output` | none | The cap on `max_tokens`, from 1 to the window. Required for a chat model; no other `task` takes one. |
 | `slots` | none | Requests one replica runs at once, at least 1. Required, on the model or on each replica. |
 | `queue` | none | Places that may wait at one replica. `0` is allowed. Required. |
 | `kv-tokens` | none | The replica's KV cache in tokens. The engine's own `vllm:cache_config_info` wins when it exposes one (a basalt engine: its `basalt_kv_cache_capacity_tokens` gauge). A llama.cpp engine has no such gauge and its `/metrics` is not read for the budget. The deployment service registers none for it: every slot owns its window and a waiting request holds none, so `slots` and `queue` are the limit. |

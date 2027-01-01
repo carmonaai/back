@@ -97,8 +97,10 @@ YAML entry ([Add a model](inference-add-a-model.md)) or registering one
 ([Registered models](inference-registered-models.md)); [why settings alone are enough](../decisions/0003-any-model-by-settings.md). A model that belongs to an organization is listed for that
 organization's keys only. Each model object has OpenAI's `id`, `object`, `created` and `owned_by`, then
 `context_window` and `max_output_tokens`, the model's own sizes, which a client needs to fit its requests to it (an image
-model has none, so it shows neither), `reasoning_efforts`, only for a model that lists levels of reasoning,
-`reads_images` (`true`), only for a model that reads pictures, and last `task`, `chat` or `image`, on every model.
+model has none, so it shows neither; an `embedding` or `rerank` model writes no tokens, so it shows `context_window` only),
+`reasoning_efforts`, only for a model that lists levels of reasoning, `reads_images` (`true`), only for a model that reads
+pictures, and last `task`, `chat`, `image`, `embedding` or `rerank`, on every model. No route serves an `embedding` or `rerank`
+model yet.
 `POST /v1/chat/completions` is the one that matters; `POST /v1/images/generations` is [a picture request](#a-picture-request). There is no `GET /v1/embeddings`: it does not exist, and an OpenAI SDK that calls it gets a 404 from the
 gateway.
 
@@ -201,8 +203,8 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 400 | `invalid_json` | the body is not JSON, or not a JSON object |
 | 503 | `server_busy` | the [registry](inference-registered-models.md) is on, its list has not been read since the start, and `model` is not a configured one: it cannot be said not to exist |
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
-| 400 | `model_not_chat` | the model's `task` is `image`: it creates images and answers no chat request, so no engine is called |
-| 400 | `model_not_image` | a [picture request](#a-picture-request) for a model whose `task` is `chat` |
+| 400 | `model_not_chat` | the model's `task` is not `chat`: the message says what the model does (`image`, `embedding` or `rerank`), and no engine is called |
+| 400 | `model_not_image` | a [picture request](#a-picture-request) for a model whose `task` is not `image`; the message says what the model does |
 | 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes, or, for a model that reads pictures, than that or 16 MiB, whichever is more |
 | 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
 | 400 | `unsupported_parameter` | a `response_format` that is not `text`, `json_object` or a `json_schema` with a name and a schema, or JSON output on an engine other than vLLM; `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a `chat_template_kwargs` that is not an object, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |

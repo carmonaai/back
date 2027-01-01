@@ -116,11 +116,11 @@ Response 200:
 | `object` | `model` |
 | `created` | Unix seconds: the model entry's creation time |
 | `owned_by` | `carmona` |
-| `context_window` | Most tokens a request may hold. No field on an image model |
-| `max_output_tokens` | No field on an image model. The cap on `max_tokens`, and the most a request that names none gets (less when the prompt leaves less room in the window). A model of your organization's own (an id that starts with `org-`) gives a request that names none at most 8,192, except near the end of the window, where the engine gives [what is left](#request-fields) |
+| `context_window` | Most tokens a request may hold; of an `embedding` model the most tokens of one text, of a `rerank` model of the query and one document together. No field on an image model |
+| `max_output_tokens` | Only on a `chat` model. The cap on `max_tokens`, and the most a request that names none gets (less when the prompt leaves less room in the window). A model of your organization's own (an id that starts with `org-`) gives a request that names none at most 8,192, except near the end of the window, where the engine gives [what is left](#request-fields) |
 | `reasoning_efforts` | Only for a model that lists levels of reasoning: the levels `reasoning_effort` accepts, in order |
 | `reads_images` | `true`, and only for a model that takes [pictures](#pictures); no other model has the field |
-| `task` | On every model: `chat`, or `image` for a model that creates images and answers no chat request |
+| `task` | On every model: `chat`; `image` for a model that creates images; `embedding` for one that makes embeddings; `rerank` for one that reranks documents. Only a `chat` model answers chat requests, and no route serves `embedding` or `rerank` yet |
 
 Errors: the credential errors of the [overview](index.md). The ids and numbers above are the local stack's; a
 deployment lists its own.
@@ -153,7 +153,7 @@ curl -s "$G/v1/chat/completions" -H "Authorization: Bearer $KEY" \
 
 | Field | Type | Rule |
 |---|---|---|
-| `model` | string | Required in practice: a missing or unknown id is 404 `model_not_found` (with the registry on, an unknown one is a 503 `server_busy` until the registered models have been read). A model whose `task` is `image` is 400 `model_not_chat` |
+| `model` | string | Required in practice: a missing or unknown id is 404 `model_not_found` (with the registry on, an unknown one is a 503 `server_busy` until the registered models have been read). A model whose `task` is not `chat` is 400 `model_not_chat` |
 | `messages` | array | Required, not empty (400 `invalid_messages`). Each `content` is a string, null, or an array of parts. A model takes parts of `"type":"text"` only, and a model with `reads_images` takes text and [pictures](#pictures) (400 `unsupported_content` otherwise); audio, video and files are never taken |
 | `stream` | boolean | Default `false`. `true` streams (see the [overview](index.md#streaming)) |
 | `stream_options.include_usage` | boolean | Default `false`. Streaming only: adds the usage chunk |
@@ -280,7 +280,7 @@ which has `"choices": []` and the usage.
 | Status | Meaning |
 |---|---|
 | 200 | Done (or streaming started) |
-| 400 | The request is not valid: see the field rules above, `invalid_json` for a body that is not a JSON object, `model_not_chat` for a model that creates images, and `context_length_exceeded` for a prompt that does not fit the model's context window ([when the answer counts too](index.md#codes-inference-service-writes)) |
+| 400 | The request is not valid: see the field rules above, `invalid_json` for a body that is not a JSON object, `model_not_chat` for a model whose `task` is not `chat`, and `context_length_exceeded` for a prompt that does not fit the model's context window ([when the answer counts too](index.md#codes-inference-service-writes)) |
 | 401, 402, 403, 503 | Credential errors, in the [overview](index.md#what-a-bad-credential-gets) |
 | 404 | `model_not_found` |
 | 411 | `length_required`: a POST with no `Content-Length` |
@@ -306,7 +306,7 @@ curl -s "$G/v1/images/generations" -H "Authorization: Bearer $KEY" \
 
 | Field | Type | Rule |
 |---|---|---|
-| `model` | string | As for chat: a missing or unknown id is 404 `model_not_found`. A chat model is 400 `model_not_image` |
+| `model` | string | As for chat: a missing or unknown id is 404 `model_not_found`. A model whose `task` is not `image` is 400 `model_not_image` |
 | `prompt` | string | Required, 1 to 4,000 characters |
 | `n` | integer | Only 1 (400 `unsupported_n`) |
 | `size` | string | `1024x1024`, `1024x1536`, `1536x1024`, `768x1024`, `1024x768` or `512x512`. `auto` and no size are `1024x1024` |
