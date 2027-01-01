@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2027-01-01, a preset lists only machines its launch takes
+
+A [preset](services/catalog.md#presets) no longer names a rented machine that a launch of it would refuse with `rental_requirements`, such as one whose disk does not hold the model and the engine's image: `offerIds` and `startable` ask the [launch's tests of the machine](operations/rented-machines.md#the-gates-of-a-launch).
+
 ## 2027-01-01, a model stored in 32 bits runs in 16, and a second image preset
 
 The fit rule counts the `F32` values that the hub counts in an unquantized safetensors model at 2 bytes instead of 4, as vLLM loads them by itself; the Gemma 2, Gemma 3 and GLM-4 families are still counted as stored ([models stored in 32 bits](services/catalog.md#models-stored-in-32-bits)). A lookup, a check and the [check before a change of model](api/reference-usage.md#get-organizationsorgdeploymentsnameswap-check) answer `storedBits` 32 and `runBits` 16 for a model stored mostly in 32 bits. The [image preset](services/catalog.md#image-presets) `z-image-turbo` is now `available` beside `flux-2-klein-4b`, both listed only where `engine.images.omni` names the engine image. `z-image-turbo` runs on one card of more than 24 GiB, or on an RTX 3090, 3090 Ti or 4090 with 24.
