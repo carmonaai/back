@@ -4,6 +4,14 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2026-12-31, models that create images
+
+A registered model has a `task`, `chat` or `image` ([the model](services/model.md)). An image model states no context window or maximum output, answers no chat request (400 `model_not_chat`) and is asked at [`POST /v1/images/generations`](api/reference.md#post-v1imagesgenerations): one picture for each request, a body of at most 32 KiB, one picture at a time for an organization, never retried, and nothing the engine wrote about a refusal is passed on; a chat model asked there is 400 `model_not_image`. `GET /v1/models` shows `task` on every model. The agent knows the engine kind `omni` (vLLM-Omni): its door passes the new route, it downloads no file ending in `.py`, it asks 85 GiB of free disk for that engine's image when a download names it, it requires `--default-sampling-params` for it, and its test stage fails on unformatted Go. Of the two [image presets](services/catalog.md#image-presets) none is listed until `engine.images.omni` names the engine image, and then only `flux-2-klein-4b`. An image deployment is ready after one picture and is stopped when idle by the engine's count of pictures; its speed is not measured, and it takes no change of model and no connect (`image_swap_refused`, `image_connect_refused`).
+
+## 2026-12-31, more of a rented disk is counted
+
+A launch at Lium counts for Docker 0.55 of the disk listed free, [`rental.docker-disk-share`](operations/rented-machines.md#the-disk-a-model-has-to-fit-in) (was 0.15), and the disk floor of every rented machine, `rental.min-disk-gb`, is 80 GiB (was 250). Whoever still names a rental image built before 2026-12-24 in `rental.agent-image` sets the share to 0.15.
+
 ## 2026-12-31, a loaded line says its file, and a wait with no answer ends
 
 Each line of [`loadedModels`](api/reference-usage.md#deployments) now has `file`, the GGUF that ran, so that two files of one repository are told apart; lines written before are null. A [change of model](services/deployment.md#the-change-of-model) that gets no answer about the open batches for 10 minutes now ends `failed` with `batches_unreachable` and the old model goes on, where it waited with no limit; a count that is known is still waited for as long as it takes.

@@ -181,7 +181,7 @@ another tenant's prefix cache is by watching its own first-token latency. A basa
 earlier request, from the first token on, so what a customer puts first decides what a 30,000-token request
 costs. The layout rules are on [Prompt caching](prompt-caching.md).
 
-**Usage comes from the engine, per step.** Every request asks the engine for `stream_options.include_usage`
+**Usage comes from the engine, per step.** Every chat request asks the engine for `stream_options.include_usage`
 and, to a vLLM engine only, `continuous_usage_stats` (a basalt or llama.cpp engine is sent `include_usage` alone), so the real prompt and completion token counts arrive on the stream that is
 already open — no second call, no tokenizer in Java, and a total that matches what the engine itself counted.
 
