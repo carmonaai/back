@@ -274,7 +274,7 @@ The reasons, in the order they are tried. The first that holds is the answer:
 | 404 | `deployment_not_found` | the organization has no deployment of this name |
 | 409 | `deployment_ended` | the deployment is `ended` |
 | 409 | `image_swap_refused` | the deployment is of an image model, or the model asked is an image model or the model of an image preset |
-| 409 | `task_swap_refused` | the model asked is an [embedding or rerank model](../services/catalog.md#embedding-and-rerank-models) |
+| 409 | `task_swap_refused` | the model asked is an [embedding or rerank model](../services/catalog.md#embedding-and-rerank-models) or a [speech to text model](../services/catalog.md#speech-to-text-models) |
 | 422 | `offer_unknown` | the machine of your own left the configuration, or a rented deployment has no machine to judge on |
 | 503 | `model_facts_unavailable`, or no body | Hugging Face or the machine gave nothing usable |
 
@@ -293,7 +293,7 @@ Owner or admin. Changes the model of a serving deployment on the machine it has:
 | 409 | `organization_not_active` | the organization is not active, as for a `resume` |
 | 409 | `deployment_ended` | the deployment is `ended` |
 | 409 | `image_swap_refused` | the deployment is of an image model, or the model asked is an image model or the model of an image preset |
-| 409 | `task_swap_refused` | the model asked is an [embedding or rerank model](../services/catalog.md#embedding-and-rerank-models) |
+| 409 | `task_swap_refused` | the model asked is an [embedding or rerank model](../services/catalog.md#embedding-and-rerank-models) or a [speech to text model](../services/catalog.md#speech-to-text-models) |
 | 422 | the other reasons of the check | `disk_too_small`, `rental_token_refused`, `rental_requirements`, `model_gated` and the words of the fit, also those of a `cannot_tell` |
 | 422 | `offer_unknown` | the machine left the configuration, or a rented one on an organization that may no longer rent |
 | 503 | `model_facts_unavailable`, or no body | Hugging Face or the machine gave nothing usable |
@@ -376,11 +376,12 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | 422 | `model_no_chat_template` | the model has no chat template, so it cannot answer a chat |
 | 422 | `model_pooling_unknown` | the platform cannot tell how this model turns its output into a vector or a score |
 | 422 | `rerank_needs_template` | this reranker needs instructions that the platform does not give yet |
+| 422 | `model_english_only` | this speech to text model understands English only, and the platform does not run it yet |
 | 422 | `preset_unknown` | the preset does not exist |
 | 422 | `preset_not_startable` | the preset cannot be started on this machine |
 | 422 | `image_connect_refused` | an image model cannot be connected, launch it from the presets |
 | 409 | `image_swap_refused` | the model of a deployment cannot be changed from or to an image model |
-| 409 | `task_swap_refused` | a deployment cannot change to or from an embedding or rerank model |
+| 409 | `task_swap_refused` | a deployment cannot change to or from an embedding, rerank or transcription model |
 | 422 | `rental_token_refused` | a rented machine takes no Hugging Face token |
 | 422 | `rental_budget_short` | the spending limit for rented machines is used up, nothing was rented |
 | 422 | `rental_requirements` | the machine does not meet the requirements for renting (memory, disk, driver, number of cards or price) |
