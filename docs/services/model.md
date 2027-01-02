@@ -90,7 +90,9 @@ output is 1 to the window for a chat model and 0 for `embedding` and `rerank`; f
 `tiers`, the three timeouts, `prefill` and `engine` (the engine word, `vllm`, `basalt`, `llamacpp`, `omni` or `sdcpp`: the platform sets it, a customer never does, and absent means `vllm`), with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). `reasoning`
 holds `efforts`, `defaultEffort`, `templateKwarg` and `enableThinking`, the last a boolean that says the model has a thinking switch
 ([Reasoning level](inference.md#reasoning-level)); it stands without `efforts`. `readsImages`, optional too, is `true` when the
-engine was started to read pictures ([Pictures](../api/reference.md#pictures)); absent, the model takes text only. A
+engine was started to read pictures ([Pictures](../api/reference.md#pictures)); absent, the model takes text only.
+`noCut`, optional too, is `true` for a rerank model that may not be asked to cut what it reads
+([a request to rerank](../api/reference.md#post-v1rerank)); absent, it may. A
 registered model has no roles and no control-token patterns: it runs on the global ones. A `task` of `chat` is stored and answered as
 absent, so the entry of a chat model reads as it always did. An inference-service refuses an entry whose engine word it does not know
 (an older one may not know `omni` or `sdcpp`), alone, and goes on with the others; one older than `task` refuses every image entry

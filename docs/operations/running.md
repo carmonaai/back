@@ -42,7 +42,7 @@ The file sizes the engine for a small card, and the comment block above the comm
 --enable-auto-tool-choice --tool-call-parser hermes`. The queue cap is 6: vLLM counts running plus waiting against it, so it
 is the 4 slots plus the 2 queue places inference-service admits (a cap of 8 would let 4 requests wait where admission lets 2).
 `--shutdown-timeout 600` with `stop_grace_period: 660s` lets vLLM finish the streams it holds on a restart; by default it
-aborts them. The platform's own vLLM launches also send `--no-enable-extensible-kv-cache`
+aborts them. The platform's own vLLM launches of a chat model also send `--no-enable-extensible-kv-cache`
 ([the speed settings](own-machine.md#the-speed-settings)); this file does not, so its engine sizes its conversation cache from
 the memory free after warmup.
 

@@ -36,6 +36,26 @@
       "name": "golden-m-drafting",
       "input": {"repository":"example-org/example-drafting","revision":"0123456789abcdef0123456789abcdef01234567","servedName":"org-00000000-0000-4000-8000-000000000000/example-drafting","contextTokens":8192,"slots":16,"queue":4,"memoryFraction":0.9,"kvCacheDtype":"fp8","gpuCount":1,"toolParser":"qwen3_xml","languageModelOnly":true,"reasoningParser":"qwen3","noExtensibleKvCache":true,"mtpTokens":2},
       "args": ["example-org/example-drafting","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-drafting","--host","0.0.0.0","--port","8000","--max-model-len","8192","--max-num-seqs","16","--max-num-queued-reqs","20","--shutdown-timeout","600","--kv-cache-dtype","fp8","--gpu-memory-utilization","0.90","--scheduling-policy","priority","--enable-prompt-tokens-details","--enable-per-request-metrics","--enable-auto-tool-choice","--tool-call-parser","qwen3_xml","--reasoning-parser","qwen3","--language-model-only","--no-enable-extensible-kv-cache","--speculative-config","{\"method\":\"mtp\",\"num_speculative_tokens\":2}"]
+    },
+    {
+      "name": "golden-p-embedding",
+      "input": {"repository":"example-org/example-embedder","revision":"0123456789abcdef0123456789abcdef01234567","servedName":"org-00000000-0000-4000-8000-000000000000/example-embedder","window":512,"runner":"pooling"},
+      "args": ["example-org/example-embedder","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-embedder","--host","0.0.0.0","--port","8000","--runner","pooling","--max-model-len","512"]
+    },
+    {
+      "name": "golden-p-rerank",
+      "input": {"repository":"example-org/example-reranker","revision":"0123456789abcdef0123456789abcdef01234567","servedName":"org-00000000-0000-4000-8000-000000000000/example-reranker","window":8192,"runner":"pooling"},
+      "args": ["example-org/example-reranker","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-reranker","--host","0.0.0.0","--port","8000","--runner","pooling","--max-model-len","8192"]
+    },
+    {
+      "name": "golden-p-rerank-qwen3",
+      "input": {"repository":"example-org/example-yes-no-reranker","revision":"0123456789abcdef0123456789abcdef01234567","servedName":"org-00000000-0000-4000-8000-000000000000/example-yes-no-reranker","window":40960,"runner":"pooling","override":"qwen3_rerank"},
+      "args": ["example-org/example-yes-no-reranker","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-yes-no-reranker","--host","0.0.0.0","--port","8000","--runner","pooling","--max-model-len","40960","--hf-overrides","{\"architectures\":[\"Qwen3ForSequenceClassification\"],\"classifier_from_token\":[\"no\",\"yes\"],\"is_original_qwen3_reranker\":true}","--chat-template","{%- set instruction = messages | selectattr(\"role\", \"eq\", \"system\") | map(attribute=\"content\") | first | default(\"Given a web search query, retrieve relevant passages that answer the query\") -%}\n{%- set query_text = messages | selectattr(\"role\", \"eq\", \"query\") | map(attribute=\"content\") | first -%}\n{%- set document_text = messages | selectattr(\"role\", \"eq\", \"document\") | map(attribute=\"content\") | first -%}\n<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n<Instruct>: {{ instruction }}\n<Query>: {{ query_text }}\n<Document>: {{ document_text }}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n\n"]
+    },
+    {
+      "name": "golden-p-embed-gte",
+      "input": {"repository":"example-org/example-gte-embedder","revision":"0123456789abcdef0123456789abcdef01234567","servedName":"org-00000000-0000-4000-8000-000000000000/example-gte-embedder","window":8192,"runner":"pooling","override":"gte"},
+      "args": ["example-org/example-gte-embedder","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-gte-embedder","--host","0.0.0.0","--port","8000","--runner","pooling","--max-model-len","8192","--hf-overrides","{\"architectures\":[\"GteNewModel\"]}"]
     }
   ],
   "refusals": [
