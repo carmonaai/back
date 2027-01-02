@@ -86,8 +86,14 @@ registers is served within a few seconds, with no restart. The calls are interna
 the `tools` container, which has it, and the port of `model` is not published. (How the list is read and refreshed is on
 [Models registered while the service runs](../services/inference-registered-models.md).) To move a model that was registered by hand,
 retire it and register it again, with the new address in the body; only a deployment
-[changes its model in place](../services/deployment.md#the-change-of-model). model-service and deployment-service are upgraded together (an older
-deployment-service cannot read an entry that carries `switching`), and model-service is not rolled back while a change of model runs.
+[changes its model in place](../services/deployment.md#the-change-of-model).
+
+model-service, inference-service and deployment-service are upgraded together, in that order: an older deployment-service cannot read an
+entry that carries `switching`, an older model-service refuses the `noCut` of a Qwen3 reranker, and an older inference-service ignores it
+and would cut the pair. The agent of a machine of one's own is [updated](own-machine.md#install-the-agent-on-the-machine) before the backend. model-service
+is not rolled back while a change of model runs. Before a rollback of deployment-service, delete the embedding and rerank deployments (an
+older one takes their stored spec for a chat model's) and turn [image models by name](../services/catalog.md#image-models-by-name) off,
+ending what was launched with it.
 
 ```bash
 cd docker

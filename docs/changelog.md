@@ -4,6 +4,26 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2027-01-02, one download fetches further repositories
+
+The [machine agent's download](operations/own-machine.md#the-download-routes) takes `also`, further repositories fetched by the same download: it is `DONE` after the last one, and the Hugging Face token goes to the picked repository only. [Update the agent](operations/own-machine.md#install-the-agent-on-the-machine) before the backend that sends it.
+
+## 2027-01-02, more rerankers and embedding repositories run
+
+The original Qwen3 reranker, GTE and more RoBERTa repositories run as [embedding or rerank models](services/catalog.md#embedding-and-rerank-models). The Qwen3 reranker takes no `truncate_prompt_tokens`, a reranker's window is at most 40,960 tokens and a usage event takes up to 50,000,000. [Update](operations/running.md#registering-a-model-while-the-stack-runs) the machine agent, model-service and inference-service before deployment-service.
+
+## 2027-01-01, embedding and rerank models
+
+A registered model may have the task `embedding` or `rerank` ([the model](services/model.md)), and an engine of your own can be connected as either. [`POST /v1/embeddings`](api/reference.md#post-v1embeddings) and [`POST /v1/rerank`](api/reference.md#post-v1rerank) answer for them; the machine agent passes both and takes `--runner pooling`, so update it before the backend. With `engine.pooling-models` on, off as shipped, such a model is [listed, looked up, fitted and launched by its repository](services/catalog.md#embedding-and-rerank-models), and registered only after its vectors or scores pass a check. A `.py` file in the root alone no longer refuses a repository.
+
+## 2027-01-01, image models picked by name
+
+With `engine.image-models-by-name` on, off as shipped, an image model is [listed, looked up, fitted and launched by its repository](services/catalog.md#image-models-by-name), plain Stable Diffusion repositories and F16 ones included. [`POST /v1/images/generations`](api/reference.md#post-v1imagesgenerations) takes two optional fields, `num_inference_steps` (1 to 50) and `guidance_scale` (0 to 20), handed to the engine under the same names; a call without them is sent as before. The machine agent takes `--dtype float16` and `--diffusion-load-format diffusers` for the image engine. The budget of a state is now judged by when a step was due, so a long picture check no longer fails another deployment ([a launch](services/deployment.md#a-launch)).
+
+## 2027-01-01, GGUF side files, chat templates and refused models
+
+A GGUF repository with adapters, projectors or drafts beside the model is [looked up by the model's own file](services/catalog.md#gguf-repositories), and no file is rented before its header says it is the model. A safetensors chat model needs a chat template, or it is refused before a machine is rented (a GGUF lookup asks for none); `any-to-any` is a chat model for Gemma 4 only, whose audio input is not served; and a search of the catalog lists refused models with their word only when asked, `refused=true` ([models](services/catalog.md#models)).
+
 ## 2027-01-01, the chat preset can be launched as the platform ships
 
 The configuration now names the basalt engine image by digest ([`engine.images.basalt`](operations/configuration.md#deployment-service)), so a launch of the basalt [preset](services/catalog.md#presets) no longer ends in a bare 500. With the setting emptied the preset is answered as not startable (`soon`) and its launch is 422 `preset_not_startable`. A machine of your own still has to [allow that image](operations/own-machine.md#install-the-agent-on-the-machine).

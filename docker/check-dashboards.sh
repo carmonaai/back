@@ -27,6 +27,10 @@ for f in "${files[@]}"; do
 done
 dup=$(jq -r '.uid' "${files[@]}" 2>/dev/null | tr -d '\r' | sort | uniq -d)
 [[ -z $dup ]] || fail "two dashboards have the uid $dup"
+# A case of prometheus/rules.test.yml evaluates the error share of the service board and holds its expression word for word: parsing it (below) is not enough,
+# an expression that parses can still fail on the series it meets.
+share=$(jq -r '.panels[] | select(.id == 3) | .targets[0].expr | gsub("[$]job"; "inference")' grafana/dashboards/service-red.json | tr -d '\r')
+[[ -n $share ]] && grep -qF -- "$share" prometheus/rules.test.yml || fail "prometheus/rules.test.yml does not evaluate panel 3 of grafana/dashboards/service-red.json as it stands"
 (( bad == 0 )) || exit 1
 echo "  SUCCESS: ${#files[@]} dashboards, each with its uid, unique panel ids, the prometheus datasource and an expression on every panel"
 

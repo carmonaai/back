@@ -207,7 +207,8 @@ lists them and their firing state and never copies them.
 **Carmona — service RED** (`carmona-red`) has one repeated row per service: rate by route, error share, duration max and mean,
 and a gateway row by `routeId`. The error share of both boards leaves the 503 `model_switching` of a
 [change of model](../services/deployment.md#the-change-of-model) out of inference-service's share, as [`ErrorShareHigh`](alerts.md#errorsharehigh)
-does. The gateway relays those answers and cannot tell them apart, so its share counts them. **Carmona — revenue integrity** (`carmona-revenue`) has the 402s served, the usage reports
+does. The count of those refusals names no route, so on the service RED board chat, embeddings and rerank are one line of the error share.
+The gateway relays those answers and cannot tell them apart, so its share counts them. **Carmona — revenue integrity** (`carmona-revenue`) has the 402s served, the usage reports
 stored against the `/v1` requests answered 2xx, the reports not stored in the last hour (any answer but 2xx), and a collapsed row with the
 reconciliation mismatches, the seal and debit lag and the organizations with `no_credit` set.
 
@@ -221,11 +222,11 @@ Two scripts in `docker/` prove the files without a running stack. CI runs both i
 dashboards", after "Check the copies agree" and after the modules are fetched (the second script needs the Java source):
 
 - `docker/check-prometheus.sh` checks the config and the rules with `promtool` in the pinned Prometheus image, runs `promtool test rules`
-  on `rules.test.yml` (138 test cases) and checks that `inference`, `gateway`, `engine` and `vllm` are scraped through DNS discovery.
+  on `rules.test.yml` (141 test cases) and checks that `inference`, `gateway`, `engine` and `vllm` are scraped through DNS discovery.
   It needs Docker and nothing else.
 - `docker/check-dashboards.sh` checks each file in `grafana/dashboards`: valid JSON, a uid, unique panel ids, every panel on the
   `prometheus` datasource with an expression, every expression parsed by `promtool`, and every `carmona_` name a panel or `rules.yml`
-  uses found as a string literal in the Java of `api/*/src/main`. A metric renamed in Java therefore fails here and not on the
+  uses found as a string literal in the Java of `api/*/src/main`, and that a case of `rules.test.yml` evaluates the error share panel of the service RED board, its expression word for word. A metric renamed in Java therefore fails here and not on the
   operator's screen. It needs `jq` and Docker and starts no stack. A name that ends in `_` is taken for a family named in
   prose and passes.
 

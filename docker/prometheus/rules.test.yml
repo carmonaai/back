@@ -2373,3 +2373,28 @@ tests:
     alert_rule_test:
       - {eval_time: 11m, alertname: RentalSweepFailing, exp_alerts: []}
       - {eval_time: 25m, alertname: RentalSweepFailing, exp_alerts: []}
+
+  # The error share panel of the service board (grafana/dashboards/service-red.json), word for word with the job filled in: check-dashboards.sh compares the two.
+  # Chat and embeddings answer with the same method, status and outcome on one instance. From 3m some 503 are model_switching refusals: per scrape 12 requests on
+  # the routes that call a model, 1 a 502 and 2 a 503. Before 3m no refusal is counted (3 of 12), after it the two are taken off (1 of 10). Another path keeps its own line.
+  - name: the service board's error share is one series for the model routes, without the model_switching refusals
+    interval: 15s
+    input_series:
+      - {series: 'http_server_requests_seconds_count{job="inference", instance="a", method="POST", uri="/v1/chat/completions", status="200", outcome="SUCCESS"}', values: '0+6x40'}
+      - {series: 'http_server_requests_seconds_count{job="inference", instance="a", method="POST", uri="/v1/embeddings", status="200", outcome="SUCCESS"}', values: '0+3x40'}
+      - {series: 'http_server_requests_seconds_count{job="inference", instance="a", method="POST", uri="/v1/chat/completions", status="502", outcome="SERVER_ERROR"}', values: '0+1x40'}
+      - {series: 'http_server_requests_seconds_count{job="inference", instance="a", method="POST", uri="/v1/chat/completions", status="503", outcome="SERVER_ERROR"}', values: '0+2x40'}
+      - {series: 'http_server_requests_seconds_count{job="inference", instance="a", method="GET", uri="/v1/models", status="200", outcome="SUCCESS"}', values: '0+4x40'}
+      - {series: 'http_server_requests_seconds_count{job="inference", instance="a", method="GET", uri="/v1/models", status="503", outcome="SERVER_ERROR"}', values: '0+1x40'}
+      - {series: 'carmona_inference_requests_total{job="inference", instance="a", model="m1", tier="standard", outcome="error", code="model_switching"}', values: '_x12 0+2x28'}
+    promql_expr_test:
+      - expr: &red-error-share 'round((label_replace((sum(rate(http_server_requests_seconds_count{job="inference", uri=~"/v1/chat/completions|/v1/embeddings|/v1/rerank", outcome="SERVER_ERROR"}[5m])) - sum(rate(carmona_inference_requests_total{job="inference", code="model_switching"}[5m]))) or sum(rate(http_server_requests_seconds_count{job="inference", uri=~"/v1/chat/completions|/v1/embeddings|/v1/rerank", outcome="SERVER_ERROR"}[5m])), "uri", "chat, embeddings, rerank", "", "") or sum by (uri) (rate(http_server_requests_seconds_count{job="inference", uri!~"/v1/chat/completions|/v1/embeddings|/v1/rerank", outcome="SERVER_ERROR"}[5m]))) / (label_replace((sum(rate(http_server_requests_seconds_count{job="inference", uri=~"/v1/chat/completions|/v1/embeddings|/v1/rerank"}[5m])) - sum(rate(carmona_inference_requests_total{job="inference", code="model_switching"}[5m]))) or sum(rate(http_server_requests_seconds_count{job="inference", uri=~"/v1/chat/completions|/v1/embeddings|/v1/rerank"}[5m])), "uri", "chat, embeddings, rerank", "", "") or sum by (uri) (rate(http_server_requests_seconds_count{job="inference", uri!~"/v1/chat/completions|/v1/embeddings|/v1/rerank"}[5m]))), 0.001)'
+        eval_time: 2m
+        exp_samples:
+          - {labels: '{uri="chat, embeddings, rerank"}', value: 0.25}
+          - {labels: '{uri="/v1/models"}', value: 0.2}
+      - expr: *red-error-share
+        eval_time: 10m
+        exp_samples:
+          - {labels: '{uri="chat, embeddings, rerank"}', value: 0.1}
+          - {labels: '{uri="/v1/models"}', value: 0.2}
