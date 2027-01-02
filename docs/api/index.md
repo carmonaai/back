@@ -97,7 +97,9 @@ not a 429 on purpose: SDKs retry a 429, and retrying cannot add credit. deployme
 These are checked before the key is looked at, so they apply to every caller.
 
 - **Send a Content-Length.** A POST without one is 411 `length_required`. `Transfer-Encoding` (chunked) and
-  HTTP/1.0 are 400 `unsupported_framing`. OpenAI SDKs and curl send a length for a JSON body.
+  HTTP/1.0 are 400 `unsupported_framing`. OpenAI SDKs and curl send a length for a JSON body. With a file, curl and
+  OpenAI's Python SDK send one too. OpenAI's Node SDK given `fs.createReadStream(...)` sends a chunked body, which is
+  refused: pass `await toFile(createReadStream("audio.mp3"), "audio.mp3")` (`toFile` comes from `openai`) or a `File`.
 - **Size.** A body over 4 MB is 413 `request_too_large`, except `POST /v1/chat/completions`, which may carry
   32 MB at the gateway, and `POST /v1/audio/transcriptions`, which may carry 26,000,000 bytes, while
   `/v1/images/generations` is held to 32 KiB. Each chat model then has its own bound, 16 bytes per token of its context window, and a

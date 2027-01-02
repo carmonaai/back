@@ -30,7 +30,8 @@ at most 50,000 requests, and a file is at most 4 MB.
 
 ## POST /v1/files
 
-Uploads the input file as `multipart/form-data`.
+Uploads the input file as `multipart/form-data`, with a `Content-Length`. OpenAI's Node SDK given a read stream sends
+none: [what to pass instead](index.md#rules-for-a-v1-request).
 
 | Form field | Rule |
 |---|---|
