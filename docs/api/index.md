@@ -99,14 +99,16 @@ These are checked before the key is looked at, so they apply to every caller.
 - **Send a Content-Length.** A POST without one is 411 `length_required`. `Transfer-Encoding` (chunked) and
   HTTP/1.0 are 400 `unsupported_framing`. OpenAI SDKs and curl send a length for a JSON body.
 - **Size.** A body over 4 MB is 413 `request_too_large`, except `POST /v1/chat/completions`, which may carry
-  32 MB at the gateway, while `/v1/images/generations` is held to 32 KiB. Each chat model then has its own bound, 16 bytes per token of its context window, and a
+  32 MB at the gateway, and `POST /v1/audio/transcriptions`, which may carry 26,000,000 bytes, while
+  `/v1/images/generations` is held to 32 KiB. Each chat model then has its own bound, 16 bytes per token of its context window, and a
   larger request is 413 `context_length_exceeded`. For a model that reads [pictures](reference.md#pictures) the
   bound is 16 MiB at least, and what is not picture still has to fit the window. A request over what
   inference-service reads for any model is 413 `request_too_large`, and so is a chat body of more than 1,000,000 values,
   names and brackets of JSON. A request for [vectors](reference.md#post-v1embeddings) or to [rerank](reference.md#post-v1rerank) is held to 4 MB and to 10,000
   of them.
 - **Time.** A body that stops arriving for 10 seconds, or is not complete in 60 seconds, is cut: 408
-  `request_timeout`, or a closed connection when the 60 seconds run out.
+  `request_timeout`, or a closed connection when the 60 seconds run out. A sound file has the same 60 seconds, so the
+  full 26,000,000 bytes need about 3.5 Mbit/s.
 - **Methods.** GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS reach the gateway; any other is 405
   `method_not_allowed` with an `Allow` header. A route that does not list the method is 404 `not_found`.
 - The caller's own `id-*`, `tier`, `cookie`, `x-forwarded-*` and `x-internal-token` headers are dropped. A
@@ -163,7 +165,7 @@ not exist, on purpose.
 | 406, 415 | `not_acceptable`, `unsupported_media_type` | Content negotiation |
 | 408 | `request_timeout` | The body did not arrive in time; the connection is closed |
 | 411 | `length_required` | POST on `/v1` with no Content-Length |
-| 413 | `request_too_large` | Body over the cap (on `/v1` 4 MB, 32 MB for a chat completion, 32 KiB for a picture request; 1 MB on every other route) |
+| 413 | `request_too_large` | Body over the cap (on `/v1` 4 MB, 32 MB for a chat completion, 26,000,000 bytes for `/v1/audio/transcriptions`, 32 KiB for a picture request; 1 MB on every other route) |
 | 414, 431 | `uri_too_long`, `request_header_fields_too_large` | Oversized URL or headers |
 | 429 | `rate_limit_exceeded` | The flood brake (below), type `rate_limit_exceeded` |
 | 429 | `gateway_busy` | The route is full for this gateway replica, or your organization holds its share of it (64 of the inference route's 96 calls, or its uploads in flight); `Retry-After: 1` |

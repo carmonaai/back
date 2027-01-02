@@ -168,7 +168,7 @@ The key has **no TTL**, and that is the point: it is state, not a cache. Its who
 decision off the request path — the gateway reads one Valkey key after resolving an API key, and this service
 is not called at all. The gateway turns its presence into 402 with OpenAI's `insufficient_quota` type and the
 code `insufficient_balance`: deliberate rather than a retryable 429, because retrying cannot add credit. On the chat,
-picture, vector, reranking and model paths it passes the fact to inference-service instead, which refuses a public model
+picture, vector, reranking, transcription and model paths it passes the fact to inference-service instead, which refuses a public model
 and serves the organization's own ([the credit gate](gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)). The
 flag and the balance can disagree until the reconciliation re-syncs it, and `BalanceOut.noCredit` reports the
 flag, not what the arithmetic says. Where two writers of one organization race, `CreditFlags.converge`
