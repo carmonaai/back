@@ -353,9 +353,10 @@ around each pair before it cuts, so a cut pair would lose their end and its scor
 window.
 
 Unlike vectors, the answer is small, so from there it goes the way of a non-streamed chat: held whole, retried once
-before it is answered, under the same timeout. `Tracker` writes the answer itself, from the engine's `id`, each
-result's `index` and `relevance_score`, and `usage.prompt_tokens`; anything without them is 502 `engine_error`. An
-engine's 4xx goes out in Carmona's words. No query, document or score is logged or kept.
+before it is answered, under the same timeout. `Tracker` writes the answer itself, from the engine's `id` (empty when
+the engine sent none), each result's `index` and `relevance_score`, and `usage.prompt_tokens`; an answer without the
+last three is 502 `engine_error`. An engine's 4xx goes out in Carmona's words. No query, document or score is logged
+or kept.
 
 ## `flex`
 

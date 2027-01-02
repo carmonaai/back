@@ -18,7 +18,7 @@ part of the ranking — a one-line fix that blocks launch outranks a week of wor
   <desc id="gap-desc">Three lanes. The top lane is built and a packet runs along its rail: the gateway,
   admission, the relay to the engine, and the path from usage to ledger. The middle lane is deferred with a
   named trigger — the 4 MB batch file cap, Kafka, rolling deploys, console invitations. The bottom lane is unbuilt:
-  the payment rail, embeddings and an alerting destination. Neither lower lane has a
+  the payment rail and an alerting destination. Neither lower lane has a
   rail or a packet, because nothing runs there.</desc>
 
   <defs>
@@ -102,15 +102,10 @@ part of the ranking — a one-line fix that blocks launch outranks a week of wor
     <text id="gap-payments-label" x="206" y="196">Payment rail</text>
     <text class="cmn-sub" x="206" y="212">credit is a grant</text>
   </g>
-  <g class="cmn-node cmn-node--danger" id="gap-embeddings" aria-labelledby="gap-embeddings-label">
-    <rect x="288" y="178" width="140" height="48" rx="10"/>
-    <text id="gap-embeddings-label" x="358" y="196">/v1/embeddings</text>
-    <text class="cmn-sub" x="358" y="212">chat, pictures, models</text>
-  </g>
   <g class="cmn-node cmn-node--danger" id="gap-alerting" aria-labelledby="gap-alerting-label">
-    <rect x="440" y="178" width="140" height="48" rx="10"/>
-    <text id="gap-alerting-label" x="510" y="196">Alerting</text>
-    <text class="cmn-sub" x="510" y="212">no destination chosen</text>
+    <rect x="288" y="178" width="140" height="48" rx="10"/>
+    <text id="gap-alerting-label" x="358" y="196">Alerting</text>
+    <text class="cmn-sub" x="358" y="212">no destination chosen</text>
   </g>
 </svg>
 </div>
@@ -149,7 +144,6 @@ One caveat about the sources. The ranked list the first draft started from is a 
 | 7 | **No Kubernetes, so no rolling deploy and no availability target that means anything.** The stack runs one replica of each service by default; `INFERENCE_REPLICAS` and `GATEWAY_REPLICAS` start several in compose, which is what the fleet drills use | unbuilt scope, platform decision deferred | The phase-7 decision: Kubernetes with KEDA autoscaling and nginx at the edge. The observability half is already provisioned from files in `docker/` |
 | 8 | **Tracing is not wired.** No `micrometer-tracing`, no OpenTelemetry agent or collector, no backend; the request id (header and access log line) is the only correlation | deliberate deferral that became permanent | The OTel Java agent in each image with `OTEL_EXPORTER_OTLP_ENDPOINT` and a 0.1 sampler, body and header capture off — and a backend to look at |
 | 9 | **Batch files are capped at 4 MB**; OpenAI allows 200 MB, so a real batch upload fails at the gateway. The files are in S3-compatible object storage and are kept 7 days as shipped (`carmona.batch.file-retention`) | deliberate deferral | Raise the cap. It is one setting ([Configuration](../operations/configuration.md#gateway-service)), `carmona.gateway.request-body.max-size` (a chat completion has its own, `chat-max-size`), and batch-service's multipart limits (4MB) have to rise with it; [Batch API design](../operations/batch-api.md) covers the rest of the surface. Production does not offer batch at all while `batch-enabled` is false ([ADR 0009](../decisions/0009-the-batch-api-is-built-and-hidden-in-production.md)) |
-| 10 | **`POST /v1/embeddings` does not exist.** `/v1` of inference-service has four routes: `POST /v1/chat/completions`, `POST /v1/images/generations`, `GET /v1/models` and `GET /v1/models/{id}`, so any other OpenAI path is not served (its fifth route, `GET /internal/in-flight`, is internal and there only with the registry on) — see [Inference](../services/inference.md) | unbuilt scope, out of scope until there is a reason | A decision first, then an engine that serves it. Note that a batch file whose `endpoint` is `/v1/embeddings` is already refused at creation with `invalid_line` |
 
 ## 2 · What blocks the second customer, or the second engineer
 
@@ -163,7 +157,7 @@ One caveat about the sources. The ranked list the first draft started from is a 
 
 ## 3 · Recorded ceilings that block nothing today
 
-These rows, 22 to 28, 30, 32 to 38, 40 to 43, 45, 46, 49 to 56, 58 to 67, 76 to 79, 81 to 89, 95 to 97 and 99 to 172, are on [Known gaps: recorded ceilings](gaps-ceilings.md). They are a ceiling, a deferral or a defect that blocks nothing today, and each has its fix and its trigger.
+These rows, 22 to 28, 30, 32 to 38, 40 to 43, 45, 46, 49 to 56, 58 to 67, 76 to 79, 81 to 89, 95 to 97 and 99 to 190, are on [Known gaps: recorded ceilings](gaps-ceilings.md). They are a ceiling, a deferral or a defect that blocks nothing today, and each has its fix and its trigger.
 
 ## 4 · Closed rows
 
@@ -174,6 +168,7 @@ The numbers above are ids: a row that closed keeps its number and leaves the lis
 | 2 | No customer console: the only UI here was `demo/`, and nothing let a customer mint a key, rotate it, read usage or see a balance | The website, in a private repository of its own, is the customer console: it creates, rotates and revokes API keys, and shows usage and the balance, over the console routes of this repository. `demo/` is still the only UI in this one |
 | 5 | One engine endpoint per model, no replica routing | A model can list `replicas` (`InferenceProperties.Model`); `lease-take.lua` takes a slot on the replica with room, picked from two random candidates, and a replica that fails its health checks is taken out ([Inference](../services/inference.md)) |
 | 6 | In-flight caps live in one JVM's memory | They are slot leases in Valkey, sorted sets `lease:{model}:…` taken, renewed and released by four Lua scripts, with a `lease-ttl` of 30 s; what stays in each JVM's memory is a working copy (the virtual in-flight token counters and the leases that JVM holds), not the cap itself ([ADR 0001](../decisions/0001-slot-leases-in-shared-store.md)) |
+| 10 | `POST /v1/embeddings` did not exist | It answers for a model of task `embedding`, and `POST /v1/rerank` for one of task `rerank` ([a request for vectors](../services/inference.md#a-request-for-vectors)). `/v1` of inference-service has six routes: these two, `POST /v1/chat/completions`, `POST /v1/images/generations`, `GET /v1/models` and `GET /v1/models/{id}`. No other OpenAI path is served, `/v1/score`, `/v1/classify` and `/v2` among them, and a batch takes chat completions only ([row 184](gaps-ceilings.md)) |
 | 11 | Password-reset mail has no per-email throttle | At most 3 unspent reset links per account in one hour; the next request mails nothing and answers the same (`AccountService`, `MAX_RESETS`) |
 | 13 | No `last_used_at` on API keys, so a customer could not tell which key is safe to revoke | auth-service stamps the key at its lookup, at most once a minute; the gateway's 60 s cache of the lookup already bounds the writes, so no usage event and no write on the request path is needed |
 | 15 | Three revenue panels have no metric behind them | `UsageGauges` publishes `carmona_usage_seal_lag_seconds`; `BillingGauges` publishes `carmona_billing_debit_lag_seconds` and `carmona_billing_no_credit_organizations` |
@@ -183,7 +178,7 @@ The numbers above are ids: a row that closed keeps its number and leaves the lis
 | 29 | A cancelled stream on the CPU engine is estimated | There is no CPU engine in the code; the engine is vLLM, or the simulator that stands in for it ([ADR 0002](../decisions/0002-gpu-engines-only-simulator-for-dev-and-ci.md)) |
 | 31 | `BillingJobs` logged only the exception class, which hid the cause | Its warnings name the class of the root cause too |
 | 39 | A streamed request to an engine that answers 200 and sends no event was a 200 with an empty stream, billed as `ok` on the input estimate | A stream that ends with no event, or with `[DONE]` alone, is the engine's failure: 502 `engine_error`, an `error` event that nobody is billed for ([the usage event](../services/inference-usage-event.md)) |
-| 44 | An organization with no credit cannot call its own model | At zero credit the gateway lets chat, picture requests and the model reads through with `credit: none`, and inference-service refuses public models only ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)) |
+| 44 | An organization with no credit cannot call its own model | At zero credit the gateway lets chat, picture, vector and rerank requests and the model reads through with `credit: none`, and inference-service refuses public models only ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)) |
 | 47 | A request or a usage event with no tier threw a `NullPointerException`, a 500 | batch-service and inference-service answer 401 `invalid_api_key` for a request with no tier, and usage-service 400 for an event with none |
 | 48 | No alert rule read the two counters of the launch pipeline | `DeploymentFailed` and `OrphanEngineStopped` read them ([Alerts](../operations/alerts.md)) |
 | 57 | No alert rule read the meter's gauge or its failures counter | `MeterFailing` and `MeterLagHigh` read them ([Alerts](../operations/alerts.md)) |

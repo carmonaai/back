@@ -28,7 +28,8 @@ var samplingRe = regexp.MustCompile(`^\{"0": \{"num_inference_steps": ([1-9]|[1-
 // so the agent writes "vllm serve" before it and --omni after it (engineCmd), and no request carries --omni. The size is in pixels, height times width.
 // It is required because the engine's own default is 8K (7680x4320), and the sampling defaults because its 50 steps are wrong for the models offered.
 // Two flags are optional and take one value each, no other width and no other format: --dtype float16 keeps files stored in float16 as they are, and
-// --diffusion-load-format diffusers is the engine's generic loader, for a model class it has no code of its own for.
+// --diffusion-load-format diffusers is the engine's generic loader, for a model class it has no code of its own for, and for 16-bit files of a class
+// whose picture decoder has to run in 32 bits.
 var omniTable = kindTable{
 	flags: map[string]rule{
 		"--revision":                 {matches(revRe)},

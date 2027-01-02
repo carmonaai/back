@@ -36,6 +36,7 @@
 # compose.yaml says so beside the flag): the two are then printed as `skip-sim` with their reason and counted, as are the engine-report
 # assertions of the deployments section, and without it they fail, which is how this script shows the patch matters.
 set -uo pipefail
+day0=$(date -u +%F)   # the access log rolls at 00:00 UTC, and a run may cross it
 NFAIL=0
 NSKIP=0
 note_fail() { NFAIL=$((NFAIL+1)); echo "  ^ FAIL #$NFAIL at smoke.sh line ${BASH_LINENO[0]}"; return 0; }
@@ -1043,7 +1044,7 @@ if [[ $ENGINE == sim ]]; then
     || { echo "FAIL $nrr of $((${#rr_id[@]} - n0)) refusals that carried the canary are in usage.refused_request"; note_fail; }
 fi
 sleep 2   # let batches and logs flush
-access_log() { MSYS_NO_PATHCONV=1 "${DC[@]}" exec -T gateway sh -c 'cat /var/log/carmona/access.log'; }
+access_log() { MSYS_NO_PATHCONV=1 "${DC[@]}" exec -T gateway sh -c "zcat /var/log/carmona/access.$day0.log.gz 2>/dev/null; cat /var/log/carmona/access.log"; }
 valkey_file() { MSYS_NO_PATHCONV=1 "${DC[@]}" exec -T valkey sh -c 'cat /data/appendonlydir/*'; }
 leaks=$( { "${DC[@]}" logs --no-color 2>&1; "${DC[@]}" exec -T db sh -c 'pg_dumpall -U "$POSTGRES_USER"'; access_log; valkey_file; } \
   | grep -acF -e "$canary" -e "Bearer " -e "$key2" -e "$engkey" -e "api_key=" -e "${keep#*=}" \
