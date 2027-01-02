@@ -4,7 +4,7 @@
 
 This page is the third section of [Known gaps](gaps.md). The ranking and the other sections are there. A row keeps its number when it closes, so a link to a row stays true.
 
-## Rows 22 to 28, 30, 32 to 38, 40 to 43, 45, 46, 49 to 56, 58 to 67, 76 to 79, 81 to 89, 95 to 97 and 99 to 194
+## Rows 22 to 28, 30, 32 to 38, 40 to 43, 45, 46, 49 to 56, 58 to 67, 76 to 79, 81 to 89, 95 to 97 and 99 to 195
 
 | # | The gap | Kind | The concrete fix |
 |---|---|---|---|
@@ -159,3 +159,4 @@ This page is the third section of [Known gaps](gaps.md). The ranking and the oth
 | 192 | **A `/v1` body must arrive within 60 s**, one value for every route, so a sound upload of the full size needs about 3.5 Mbit/s ([the rules of a request](../api/index.md#rules-for-a-v1-request)) | deliberate deferral | A time limit of its own for the transcription route |
 | 193 | **Sound uploads share the one body budget.** With a 1 GB heap and no budget set, one organization holds one or two of the largest at once, and the next is a 503 `server_busy` ([the bound for sound](../services/inference-request-limits.md#the-bound-for-sound)) | known limit | Set `carmona.inference.body.budget` |
 | 194 | **A speech to text model whose decoder has fewer than 256 positions is refused only after the machine was rented**: the lookup and the offers say it runs, and the agent then refuses the window of the launch ([speech to text models](../services/catalog.md#speech-to-text-models)) | defect | The same refusal where the repository is read, before anything is rented |
+| 195 | **A Node program that gives OpenAI's SDK a file as `fs.createReadStream(...)` needs one change before it works here**: the SDK sends that body chunked, and `/v1` takes a body only with its `Content-Length` ([the rules of a request](../api/index.md#rules-for-a-v1-request)) | known limit | The program passes `await toFile(...)` or a `File`, which sends the length; the gateway's rule stays |

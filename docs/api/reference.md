@@ -431,7 +431,8 @@ is billed by an estimate: the documents' bytes, and the query's once for each do
 
 Writes out what is said in a sound file, with a model whose `task` is `transcription`. The body is
 `multipart/form-data`, as OpenAI's SDKs send it, with the fields below and no other. It needs a `Content-Length`, holds at
-most 8 parts and is at most 26,000,000 bytes at the gateway.
+most 8 parts and is at most 26,000,000 bytes at the gateway. OpenAI's Node SDK given a read stream sends no length:
+[what to pass instead](index.md#rules-for-a-v1-request).
 
 ```bash
 curl -s "$G/v1/audio/transcriptions" -H "Authorization: Bearer $KEY" \
