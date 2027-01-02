@@ -4,10 +4,12 @@ package main
 // time, beside an engine only while its container runs, and no engine starts while one runs. The Hugging Face token travels
 // in the body of the PUT, lives in the closure of the transfer's goroutine and nowhere else: not in the record, the engine's
 // container, a log line, an answer or an error text. A body may also name an image of the allow list: the download is then
-// DONE only when that image is on the machine too.
+// DONE only when that image is on the machine too. A body may name further repositories: one download then fetches all of them,
+// DONE comes after the last file of the last one, and the token is used for the picked repository only.
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -36,6 +38,13 @@ const (
 
 var tokenRe = regexp.MustCompile(`^hf_[A-Za-z0-9]{20,200}$`)
 
+// dlAlso is a further repository of one download.
+type dlAlso struct {
+	Repo     string   `json:"repo"`
+	Revision string   `json:"revision"`
+	Files    []string `json:"files"`
+}
+
 // dlRequest is the body of PUT /v1/download/{id}.
 type dlRequest struct {
 	Repo        string   `json:"repo"`
@@ -44,28 +53,53 @@ type dlRequest struct {
 	HFToken     string   `json:"hfToken"`
 	MemoryBytes int64    `json:"memoryBytes"`
 	Image       string   `json:"image,omitempty"` // of the allow list; the download is done only when it is on the machine too
+	Also        []dlAlso `json:"also,omitempty"`  // further repositories fetched by the same download, without the token
+}
+
+func repoOK(repo string) bool { return len(repo) <= 200 && repoRe.MatchString(repo) }
+
+// filesOK is the rule for the files of one repository: 1 to 512 safe names, none twice and no .py file, which is code that an
+// engine could import: none is ever downloaded.
+func filesOK(files []string) bool {
+	seen := map[string]bool{}
+	for _, f := range files {
+		if !safeRel(f) || seen[f] || strings.HasSuffix(f, ".py") {
+			return false
+		}
+		seen[f] = true
+	}
+	return len(files) >= 1 && len(files) <= 512
 }
 
 // check answers nil or the refusal of the first member that is wrong: the member's name for a value, never the value.
 func (q dlRequest) check() *refusal {
 	arg := func(flag string) *refusal { return &refusal{422, "argument_not_allowed", flag} }
-	if len(q.Repo) > 200 || !repoRe.MatchString(q.Repo) {
+	if !repoOK(q.Repo) {
 		return arg("repo")
 	}
 	if !revRe.MatchString(q.Revision) {
 		return arg("revision")
 	}
 	notFile := &refusal{422, "file_not_allowed", ""}
-	if len(q.Files) < 1 || len(q.Files) > 512 {
+	if !filesOK(q.Files) {
 		return notFile
 	}
-	seen := map[string]bool{}
-	for _, f := range q.Files {
-		// A .py file of a repository is code that an engine could import: none is ever downloaded.
-		if !safeRel(f) || seen[f] || strings.HasSuffix(f, ".py") {
-			return notFile
+	if q.Also != nil { // absent is fine; [] is not
+		if len(q.Also) < 1 || len(q.Also) > 4 {
+			return arg("also")
 		}
-		seen[f] = true
+		// the picked repository may stand here again, at another commit
+		seen := map[[2]string]bool{{q.Repo, q.Revision}: true}
+		for _, r := range q.Also {
+			at := [2]string{r.Repo, r.Revision}
+			if !repoOK(r.Repo) || !revRe.MatchString(r.Revision) || seen[at] {
+				return arg("also")
+			}
+			seen[at] = true
+			if !filesOK(r.Files) {
+				return notFile
+			}
+		}
 	}
 	if q.HFToken != "" && !tokenRe.MatchString(q.HFToken) {
 		return arg("hfToken")
@@ -76,15 +110,23 @@ func (q dlRequest) check() *refusal {
 	return nil
 }
 
-// hash is the identity of a download: the model, the revision, the set of files and the image. The token and the memory are not
-// in it, so a retry with a new token is the same download.
+// hash is the identity of a download: the model, the revision, the set of files, the image and the further repositories, in any
+// order. The token and the memory are not in it, so a retry with a new token is the same download.
 func (q dlRequest) hash() string {
+	also := slices.Clone(q.Also)
+	for i := range also {
+		also[i].Files = slices.Sorted(slices.Values(also[i].Files))
+	}
+	slices.SortFunc(also, func(x, y dlAlso) int {
+		return cmp.Or(cmp.Compare(x.Repo, y.Repo), cmp.Compare(x.Revision, y.Revision))
+	})
 	b, _ := json.Marshal(struct {
 		Repo     string   `json:"repo"`
 		Revision string   `json:"revision"`
 		Files    []string `json:"files"`
 		Image    string   `json:"image,omitempty"`
-	}{q.Repo, q.Revision, slices.Sorted(slices.Values(q.Files)), q.Image})
+		Also     []dlAlso `json:"also,omitempty"`
+	}{q.Repo, q.Revision, slices.Sorted(slices.Values(q.Files)), q.Image, also})
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:])
 }
@@ -92,6 +134,7 @@ func (q dlRequest) hash() string {
 // dlRecord is the in-memory state of one download. It never holds the token. The fields up to cancelling are under a.mu.
 type dlRecord struct {
 	id, repo, body       string
+	also                 []string    // the further repositories of the download
 	phase, err           string      // phase is the last word only once it is terminal; while the transfer runs the answer reads prog
 	needBytes, freeBytes int64       // filled when the error is disk_short or memory_short
 	image                string      // the image the transfer has to pull; "" when none is named or it is on the machine
@@ -101,6 +144,18 @@ type dlRecord struct {
 	cancel               context.CancelFunc
 	done                 chan struct{} // closed when the goroutine of the transfer has returned, after the phase is final
 	bps                  atomic.Int64  // written by the sampler
+}
+
+// repos are the repositories of the download, the picked one first; one may stand here twice, at two commits.
+func (d *dlRecord) repos() []string { return append([]string{d.repo}, d.also...) }
+
+// dirs are their folders in the cache.
+func (d *dlRecord) dirs() []string {
+	dirs := d.repos()
+	for i, repo := range dirs {
+		dirs[i] = modelDir(repo)
+	}
+	return dirs
 }
 
 func terminal(phase string) bool { return phase == dlDone || phase == dlFailed || phase == dlCancelled }
@@ -188,6 +243,9 @@ func (a *Agent) putDownload(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	rec := &dlRecord{id: id, repo: q.Repo, body: body, phase: dlChecking, prog: &progress{}, cancel: cancel, done: make(chan struct{})}
+	for _, r := range q.Also {
+		rec.also = append(rec.also, r.Repo)
+	}
 	a.dl = rec
 	a.log.Printf("download %s: started", id)
 	go sample(rec.done, rec.prog.done.Load, &rec.bps, a.speedTick)
@@ -211,7 +269,9 @@ func (a *Agent) transfer(ctx context.Context, rec *dlRecord, q dlRequest) {
 		phase, code = dlFailed, "io_error" // never err's text
 	}
 	if phase == dlDone {
-		a.touchUsed(q.Repo) // a model found in the cache counts as used too
+		for _, repo := range rec.repos() {
+			a.touchUsed(repo) // a model found in the cache counts as used too
+		}
 	}
 	a.mu.Lock()
 	rec.phase, rec.err = phase, code
@@ -261,7 +321,7 @@ func (a *Agent) bring(ctx context.Context, rec *dlRecord, q dlRequest, say func(
 		}
 	}
 	room, asked := a.room(ctx, rec, q.MemoryBytes, say), false
-	job := dlJob{repo: q.Repo, rev: q.Revision, files: q.Files, token: q.HFToken, log: say,
+	job := dlJob{repo: q.Repo, rev: q.Revision, files: q.Files, token: q.HFToken, also: q.Also, log: say,
 		check: func(need int64) *dlError { asked = true; return room(need + extra) }}
 	if err := a.hub.fetch(ctx, a.cacheDir, job, rec.prog); err != nil || extra == 0 {
 		return err
@@ -418,15 +478,18 @@ func (a *Agent) delDownload(w http.ResponseWriter, r *http.Request, id string) {
 	reply(w, status, engineRef{id, phase})
 }
 
-// purge removes the part files of the model's folder. A finished blob is never touched: nothing here evicts a model.
-// ponytail: the part files of this model, not only those of the requested files; the agent does not know a part file's name
+// purge removes the part files in the folder of every repository of the download. A finished blob is never touched: nothing here
+// evicts a model.
+// ponytail: every part file of those folders, not only those of the requested files; the agent does not know a part file's name
 // without the hub's tree, which needs the token it no longer holds.
 func (a *Agent) purge(d *dlRecord) {
-	dir := filepath.Join(a.cacheDir, "hub", modelDir(d.repo), "blobs")
-	rows, _ := os.ReadDir(dir)
-	for _, row := range rows {
-		if strings.HasSuffix(row.Name(), ".incomplete") {
-			os.Remove(filepath.Join(dir, row.Name()))
+	for _, model := range d.dirs() {
+		dir := filepath.Join(a.cacheDir, "hub", model, "blobs")
+		rows, _ := os.ReadDir(dir)
+		for _, row := range rows {
+			if strings.HasSuffix(row.Name(), ".incomplete") {
+				os.Remove(filepath.Join(dir, row.Name()))
+			}
 		}
 	}
 }

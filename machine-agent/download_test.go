@@ -34,6 +34,9 @@ import (
 const (
 	testRepo = "acme/model-x"
 	testRev  = "abababababababababababababababababababab"
+	// a second repository of one download
+	sideRepo = "acme/parts-y"
+	sideRev  = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
 	// the signature in the redirect address the hub answers with; it must never reach a log or an error
 	canarySig = "CANARY-sig-4d8e1b7a6c3f"
 )
@@ -68,6 +71,7 @@ type hit struct{ stage, path, rng, auth string }
 
 type fakeHub struct {
 	files   map[string][]byte
+	more    map[string]map[string][]byte // other repositories, by "repo@revision"; no file name stands in two repositories
 	lfs     map[string]bool
 	srv     *httptest.Server
 	release chan struct{} // closed at the end of a test: a handler that blocks stops waiting
@@ -99,10 +103,31 @@ func (f *fakeHub) start(t *testing.T, tls bool) {
 	t.Cleanup(func() { close(f.release) })
 }
 
-func (f *fakeHub) entries() []map[string]any {
+// at is the files of a repository at a revision, nil when the hub does not have it.
+func (f *fakeHub) at(repo, rev string) map[string][]byte {
+	if repo == testRepo && rev == testRev {
+		return f.files
+	}
+	return f.more[repo+"@"+rev]
+}
+
+// content is the file behind a signed address.
+func (f *fakeHub) content(path string) ([]byte, bool) {
+	for _, files := range append(slices.Collect(maps.Values(f.more)), f.files) {
+		if d, ok := files[path]; ok {
+			return d, true
+		}
+	}
+	return nil, false
+}
+
+func (f *fakeHub) entries() []map[string]any { return f.rows(f.files) }
+
+// rows is the tree listing of one repository's files.
+func (f *fakeHub) rows(files map[string][]byte) []map[string]any {
 	rows := []map[string]any{{"type": "directory", "path": "sub", "oid": gitOid(nil)}}
-	for _, p := range slices.Sorted(maps.Keys(f.files)) {
-		d := f.files[p]
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		d := files[p]
 		row := map[string]any{"type": "file", "path": p, "size": len(d), "oid": gitOid(d)}
 		if f.lfs[p] {
 			row["oid"] = gitOid([]byte("pointer")) // not the content's id: the lfs one is what counts
@@ -143,24 +168,30 @@ func (f *fakeHub) seen(stage string) []hit {
 	return out
 }
 
+var (
+	treePath    = regexp.MustCompile(`^/api/models/([^/]+/[^/]+)/tree/([0-9a-f]{40})$`)
+	resolvePath = regexp.MustCompile(`^/([^/]+/[^/]+)/resolve/([0-9a-f]{40})/(.+)$`)
+)
+
 func (f *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	tree, file := treePath.FindStringSubmatch(r.URL.Path), resolvePath.FindStringSubmatch(r.URL.Path)
 	switch {
-	case r.URL.Path == "/api/models/"+testRepo+"/tree/"+testRev:
-		f.record("tree", "", r)
+	case tree != nil && f.at(tree[1], tree[2]) != nil:
+		f.record("tree", tree[1], r)
 		if f.onTree != nil && f.onTree(w, r) {
 			return
 		}
-		json.NewEncoder(w).Encode(f.entries())
-	case strings.HasPrefix(r.URL.Path, "/"+testRepo+"/resolve/"+testRev+"/"):
-		path := strings.TrimPrefix(r.URL.Path, "/"+testRepo+"/resolve/"+testRev+"/")
+		json.NewEncoder(w).Encode(f.rows(f.at(tree[1], tree[2])))
+	case file != nil && f.at(file[1], file[2]) != nil:
+		path := file[3]
 		f.record("resolve", path, r)
-		if f.onFile != nil && f.onFile(w, r, "resolve", path, f.files[path]) {
+		if f.onFile != nil && f.onFile(w, r, "resolve", path, f.at(file[1], file[2])[path]) {
 			return
 		}
 		http.Redirect(w, r, "/cdn/"+path+"?X-Amz-Signature="+canarySig, http.StatusFound)
 	case strings.HasPrefix(r.URL.Path, "/cdn/"):
 		path := strings.TrimPrefix(r.URL.Path, "/cdn/")
-		data, ok := f.files[path]
+		data, ok := f.content(path)
 		if !ok {
 			http.NotFound(w, r)
 			return
