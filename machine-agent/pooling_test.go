@@ -103,3 +103,67 @@ func TestDoorPassesTheTwoPoolingCallsAndNoOtherOfThem(t *testing.T) {
 		t.Errorf("%d refused requests reached the engine", u.hits.Load()-passed)
 	}
 }
+
+// golden recipe args by name, a copy the caller may change.
+func poolingRecipe(t *testing.T, name string) []string {
+	t.Helper()
+	for _, r := range loadGolden(t).Recipes {
+		if r.Name == name {
+			return slices.Clone(r.Args)
+		}
+	}
+	t.Fatalf("no recipe %s in the golden file", name)
+	return nil
+}
+
+// Two override texts and one template, exact; the template only with the yes-or-no reranker's override, that override never without it, all only beside
+// the runner.
+func TestPoolingTakesTheTwoFixedOverridesAndTheOneTemplateAndNothingElse(t *testing.T) {
+	yesNo, gte := poolingRecipe(t, "golden-p-rerank-qwen3"), poolingRecipe(t, "golden-p-embed-gte")
+	for _, args := range [][]string{yesNo, gte} {
+		if got := goodValidate(args); got != nil {
+			t.Fatalf("%s: refused: %+v", args[0], *got)
+		}
+	}
+	value := func(args []string, flag, v string) []string {
+		out := slices.Clone(args)
+		out[slices.Index(out, flag)+1] = v
+		return out
+	}
+	without := func(args []string, flag string, n int) []string {
+		i := slices.Index(args, flag)
+		return slices.Delete(slices.Clone(args), i, i+n)
+	}
+	template := yesNo[slices.Index(yesNo, "--chat-template")+1]
+	overrides := yesNo[slices.Index(yesNo, "--hf-overrides")+1]
+	for _, c := range []struct {
+		name string
+		args []string
+		flag string
+	}{
+		{"another override", value(gte, "--hf-overrides", `{"architectures":["OtherModel"]}`), "--hf-overrides"},
+		{"an override with one member more", value(yesNo, "--hf-overrides", strings.TrimSuffix(overrides, "}")+`,"x":1}`), "--hf-overrides"},
+		{"a template with one character more", value(yesNo, "--chat-template", template+" "), "--chat-template"},
+		{"a template file", value(yesNo, "--chat-template", "/vllm-workspace/examples/pooling/score/template/qwen3_reranker.jinja"), "--chat-template"},
+		{"the reranker's override without its template", without(yesNo, "--chat-template", 2), "--hf-overrides"},
+		{"the template without an override", without(yesNo, "--hf-overrides", 2), "--chat-template"},
+		{"the template with the other override", value(yesNo, "--hf-overrides", gte[slices.Index(gte, "--hf-overrides")+1]), "--chat-template"},
+		{"an override on a chat engine", without(gte, "--runner", 2), "--hf-overrides"},
+		{"the reranker on a chat engine", without(yesNo, "--runner", 2), "--hf-overrides"},
+		{"the override twice", append(slices.Clone(gte), "--hf-overrides", overrides), "--hf-overrides"},
+	} {
+		if got := goodValidate(c.args); got == nil || got.status != 422 || got.code != "argument_not_allowed" || got.flag != c.flag {
+			t.Errorf("%s: got %+v, want 422 argument_not_allowed %q", c.name, got, c.flag)
+		}
+	}
+}
+
+func TestOnlyTheVllmTableTakesAnOverrideOrATemplate(t *testing.T) {
+	for kind, names := range acceptedFlags() {
+		for _, flag := range []string{"--hf-overrides", "--chat-template"} {
+			if got := slices.Contains(names, flag); got != (kind == "vllm") {
+				t.Errorf("%s: takes %s: %v", kind, flag, got)
+			}
+		}
+	}
+}

@@ -83,6 +83,29 @@ func memory(v string) bool {
 	return n >= 10 && n <= 98
 }
 
+// The two --hf-overrides a pooling engine may be started with (deployment-service's EngineRecipe writes them): the original Qwen3 reranker read as a
+// classifier of its two answers, and a GTE repository read as its author's class. qwen3Template is that reranker's chat_template.jinja, byte for byte.
+const (
+	qwen3Overrides = `{"architectures":["Qwen3ForSequenceClassification"],"classifier_from_token":["no","yes"],"is_original_qwen3_reranker":true}`
+	gteOverrides   = `{"architectures":["GteNewModel"]}`
+	qwen3Template  = `{%- set instruction = messages | selectattr("role", "eq", "system") | map(attribute="content") | first | default("Given a web search query, retrieve relevant passages that answer the query") -%}
+{%- set query_text = messages | selectattr("role", "eq", "query") | map(attribute="content") | first -%}
+{%- set document_text = messages | selectattr("role", "eq", "document") | map(attribute="content") | first -%}
+<|im_start|>system
+Judge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be "yes" or "no".<|im_end|>
+<|im_start|>user
+<Instruct>: {{ instruction }}
+<Query>: {{ query_text }}
+<Document>: {{ document_text }}<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+`
+)
+
 var flags = map[string]rule{
 	"--revision":               {matches(revRe)},
 	"--served-model-name":      {matches(nameRe)},
@@ -106,7 +129,9 @@ var flags = map[string]rule{
 	"--language-model-only":          {}, // a model that reads images, run without pictures: no image tower is built
 
 	// An engine that makes embeddings or reranks, and answers no chat.
-	"--runner": {exactly("pooling")},
+	"--runner":        {exactly("pooling")},
+	"--hf-overrides":  {oneOf(qwen3Overrides, gteOverrides)},
+	"--chat-template": {exactly(qwen3Template)},
 
 	// vLLM serving pictures (the recipe's three, each one fixed text): at most four a request and no video or audio, no processor cache, and a name that
 	// resolves nowhere as the only web domain a picture is taken from.
@@ -206,6 +231,15 @@ func validate(allowed []string, r request) *refusal {
 		if n, _ := strconv.Atoi(a[slices.Index(a, "--max-model-len")+1]); n < 256 {
 			return notAllowed("--max-model-len")
 		}
+	}
+	// The overrides and the template belong to a pooling engine. The template goes with the yes-or-no reranker's override, and that override never
+	// without it: the engine would score with no instructions.
+	yesNo := seen["--hf-overrides"] && a[slices.Index(a, "--hf-overrides")+1] == qwen3Overrides
+	switch {
+	case seen["--hf-overrides"] && (!seen["--runner"] || yesNo && !seen["--chat-template"]):
+		return notAllowed("--hf-overrides")
+	case seen["--chat-template"] && !yesNo:
+		return notAllowed("--chat-template")
 	}
 	for _, f := range table.required {
 		if !seen[f] {

@@ -54,6 +54,7 @@ The most a body may be is not a setting. It is the larger of two numbers, times 
 | `pin` | none | Replica only. The sha256 of the replica engine's certificate, 64 lower-case hex characters, for an `https` url only (next to `http` the service does not start). The replica then trusts that one certificate, with no hostname or CA check, and refuses any other. Never written to a log or an error. |
 | `reasoning.efforts`, `.default`, `.template-kwarg` | none | The levels a client may ask for with `reasoning_effort`. |
 | `reads-images` | unset (false) | `true` when the model's engine was started to read pictures: a chat request may then [send them](../api/reference.md#pictures). |
+| `no-cut` | unset (false) | `true` for a rerank model that takes no `truncate_prompt_tokens`. |
 | `reasoning.enable-thinking` | unset (false) | `true` when the model has a thinking switch: a client may then turn thinking off. Needs no `efforts`. |
 | `tiers` | none | This model's own limits per tier, replacing the global ones for this model. An entry states all four limits. |
 | `ttft-timeout`, `idle-timeout`, `response-timeout` | the global ones | The model's own timeouts. `response-timeout` may not exceed the global one. |

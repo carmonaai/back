@@ -88,7 +88,7 @@ still lands instead of failing the batch. Partitions are created a week ahead, s
 
 Validation is narrow and explicit: `eventId` must parse as a UUID; `requestId` (≤ 64), `organizationId`
 (≤ 36), `apiKeyId` (≤ 36) and `model` (≤ 128) must be non-blank; `mode`, `tier` and `status` must be one of the
-known words; token counts must be non-negative, with `cachedInputTokens ≤ inputTokens` and input and output tokens at most 10,000,000 each; `startedAt` must be
+known words; token counts must be non-negative, with `cachedInputTokens ≤ inputTokens` and input and output tokens at most 50,000,000 each; `startedAt` must be
 present, `durationMs` non-negative and `ttftMs` either absent or non-negative. Two fields are the exception to
 "narrow and explicit": `reasoningTokens` and `firstOutputMs` are never checked. A figure that does not fit (reasoning
 below 0 or above `outputTokens`, a first output below 0) is stored as null, "not reported", because an event refused
