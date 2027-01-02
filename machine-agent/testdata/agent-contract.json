@@ -56,6 +56,11 @@
       "name": "golden-p-embed-gte",
       "input": {"repository":"example-org/example-gte-embedder","revision":"0123456789abcdef0123456789abcdef01234567","servedName":"org-00000000-0000-4000-8000-000000000000/example-gte-embedder","window":8192,"runner":"pooling","override":"gte"},
       "args": ["example-org/example-gte-embedder","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-gte-embedder","--host","0.0.0.0","--port","8000","--runner","pooling","--max-model-len","8192","--hf-overrides","{\"architectures\":[\"GteNewModel\"]}"]
+    },
+    {
+      "name": "golden-p-transcription",
+      "input": {"repository":"example-org/example-speech","revision":"0123456789abcdef0123456789abcdef01234567","servedName":"org-00000000-0000-4000-8000-000000000000/example-speech","window":448,"task":"transcription","dtype":"float16"},
+      "args": ["example-org/example-speech","--revision","0123456789abcdef0123456789abcdef01234567","--served-model-name","org-00000000-0000-4000-8000-000000000000/example-speech","--host","0.0.0.0","--port","8000","--max-model-len","448","--shutdown-timeout","600","--dtype","float16"]
     }
   ],
   "refusals": [

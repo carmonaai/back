@@ -240,7 +240,7 @@ One more `vllm` flag says what the engine is: `--runner`, which takes only `pool
 
 Two more go with it for the repositories that need them: `--hf-overrides`, which takes only the two texts the platform sends (the original Qwen3 reranker read as a classifier of its two answers, and a GTE repository read as its author's class), and `--chat-template`, which takes only that reranker's own template, beside the first text and never without it. An agent older than these two refuses them and the run fails, so update the agent.
 
-`--dtype` takes only `float16`, for a repository whose files are stored in float16 while its configuration names another width or none. The platform does not send it to a `vllm` engine yet.
+`--dtype` takes only `float16`, for a repository whose files are stored in float16 while its configuration names another width or none. The platform sends it to a `vllm` engine for a [speech to text model](../services/deployment.md#a-launch) of such files, and starts nothing in its place when an agent refuses it.
 
 `flags` in `GET /v1/status` lists, for each of the kinds `vllm`, `basalt`, `llamacpp` and `omni`, the name of every flag the agent accepts, sorted, made from the tables it checks a request against. A caller sends an optional setting only when its name is there. An agent built before `flags` answers none, and accepts none of the settings above. The platform does not look there for the cache-size switch, `--kv-offloading-size` or `--speculative-config`: it sends them and starts again without the one the agent refuses.
 
