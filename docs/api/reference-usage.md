@@ -438,7 +438,8 @@ Each code has one fixed English text, never a word of a provider, an engine or a
 | `check_vectors` | the engine answered a test request with wrong vectors or scores |
 
 A price above the `maxPricePerHourMicroUsd` of the [launch](#post-organizationsorgdeploymentslaunch) or the last resume is
-`price_changed` too, with the same text.
+`price_changed` too, with the same text. For an embedding or rerank model, `check_metrics` also means that the engine
+counted no prompt token for the check's request.
 
 ## Requests of a deployment
 

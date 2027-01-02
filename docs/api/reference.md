@@ -203,6 +203,9 @@ vocabulary's begin, end, unknown, mask, reserved and unused strings such as `<eo
 them is that 400 in both modes ([the guard](../operations/configuration-inference.md)). A model that reads pictures has the
 strings that [mark a picture](#pictures) too.
 
+The `query` and `documents` of a [request to rerank](#post-v1rerank) are treated as `messages` are, since a reranker reads
+them inside a template. The `input` of a request for vectors is not changed.
+
 ### Pictures
 
 A model whose entry in `GET /v1/models` has `reads_images` takes pictures in the content of a message, as OpenAI writes them:
@@ -399,7 +402,7 @@ curl -s "$G/v1/rerank" -H "Authorization: Bearer $KEY" \
 | `query` | string | Required, not empty |
 | `documents` | array | Required. 1 to 1,024 texts, none empty. Objects are refused |
 | `top_n` | integer | 1 or more: the most results to return. Left out, every document has one |
-| `truncate_prompt_tokens` | integer | Cuts what the engine reads for a document, the query with it, to this many tokens: -1 (to the model's window) or 1 up to `context_window` |
+| `truncate_prompt_tokens` | integer | Cuts what the engine reads for a document, the query with it, to this many tokens: -1 (to the model's window) or 1 up to `context_window`. A model that writes instructions of its own around each pair (the original Qwen3 reranker) takes none: 400 `invalid_request`, send a shorter document |
 | `return_documents` | boolean | Only `false`: each result has the index of your document, and no document is sent back |
 
 A field that is `null` counts as not sent, and any other field is 400 `invalid_request`.

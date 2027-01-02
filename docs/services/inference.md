@@ -219,7 +219,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 400 | `unsupported_service_tier` | `service_tier` is not `auto`, `default` or `flex` |
 | 400 | `invalid_reasoning_effort` | `reasoning_effort` is not one of the levels the model lists, except the word `none` (only a model that lists some) |
 | 400 | `invalid_role`, `nesting_too_deep` | a message role outside the allowed set, or a body nested deeper than 128 levels (the control-token guard) |
-| 400 | `control_token_in_content` | a [chat-template control string](../api/reference.md#control-strings-in-text), or, for a model that reads pictures, a string that marks a picture, under `response_format`, whatever the guard's modes; under `messages` or `tools` only when the guard is set to `reject` instead of the default `neutralize` |
+| 400 | `control_token_in_content` | a [chat-template control string](../api/reference.md#control-strings-in-text), or, for a model that reads pictures, a string that marks a picture, under `response_format`, whatever the guard's modes; under `messages` or `tools`, or under the `query` or `documents` of a rerank, only when the guard is set to `reject` instead of the default `neutralize` |
 | 503 | `model_switching` | [admission](../requests/admission.md), before the credit: the model of this deployment is being changed. The message names both models and about how many minutes are left |
 | 402 | `insufficient_balance` | [admission](../requests/admission.md): the organization has no credit and the model is a public one |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | [admission](../requests/admission.md): a bucket, a cap, or no spare capacity for flex |
@@ -344,6 +344,13 @@ the organization's cache salt on a vLLM model, and no `priority`.
 in the [API reference](../api/reference.md#post-v1rerank). The engine is sent the checked fields, `return_documents:
 false` always (its own default sends every document back), the cache salt on a vLLM model and no `priority`. The input
 estimate counts the query once for each document, since the engine reads it so.
+
+An engine writes `query` and `documents` into a template, so they pass the
+[control-token guard](../api/reference.md#control-strings-in-text) as the messages of a chat do. A model registered with
+`noCut`, as the original Qwen3 reranker is, takes no `truncate_prompt_tokens`: its engine writes the instructions
+around each pair before it cuts, so a cut pair would lose their end and its score would mean nothing. The field is 400
+`invalid_request`, which says to send a shorter document, and so does the `context_length_exceeded` of a pair over the
+window.
 
 Unlike vectors, the answer is small, so from there it goes the way of a non-streamed chat: held whole, retried once
 before it is answered, under the same timeout. `Tracker` writes the answer itself, from the engine's `id`, each
