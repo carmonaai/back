@@ -43,7 +43,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Usage reports stored vs /v1 requests served",
-      "description": "SLO: usage reports are stored while /v1 requests are served; a report carries up to 100 events, so the two lines are not one for one. Both series are real HTTP metrics, the two the UsageIngestionStalled alert compares: usage-service POST /usage/events answered 2xx (a refused report, a 401 for a wrong internal secret included, stores nothing) and inference-service POST /v1/chat/completions, /v1/embeddings and /v1/rerank answered 2xx (a refused request, a 401, 402, 429 or 503 included, bills nothing). The alert fires when nothing is stored while requests are served.",
+      "description": "SLO: usage reports are stored while /v1 requests are served; a report carries up to 100 events, so the two lines are not one for one. Both series are real HTTP metrics, the two the UsageIngestionStalled alert compares: usage-service POST /usage/events answered 2xx (a refused report, a 401 for a wrong internal secret included, stores nothing) and inference-service POST /v1/chat/completions, /v1/embeddings, /v1/rerank and /v1/audio/transcriptions answered 2xx (a refused request, a 401, 402, 429 or 503 included, bills nothing). The alert fires when nothing is stored while requests are served.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 7, "w": 10, "x": 8, "y": 1},
       "fieldConfig": {
@@ -59,7 +59,7 @@
       "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
       "targets": [
         {"refId": "events", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(rate(http_server_requests_seconds_count{job=\"usage\", uri=\"/usage/events\", status=~\"2..\"}[5m])) or vector(0)", "legendFormat": "usage reports stored/s", "editorMode": "code", "range": true},
-        {"refId": "served", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(rate(http_server_requests_seconds_count{job=\"inference\", uri=~\"/v1/chat/completions|/v1/embeddings|/v1/rerank\", status=~\"2..\"}[5m]))", "legendFormat": "/v1 requests served/s", "editorMode": "code", "range": true}
+        {"refId": "served", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(rate(http_server_requests_seconds_count{job=\"inference\", uri=~\"/v1/chat/completions|/v1/embeddings|/v1/rerank|/v1/audio/transcriptions\", status=~\"2..\"}[5m]))", "legendFormat": "/v1 requests served/s", "editorMode": "code", "range": true}
       ]
     },
     {

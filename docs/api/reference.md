@@ -440,12 +440,12 @@ curl -s "$G/v1/audio/transcriptions" -H "Authorization: Bearer $KEY" \
 
 | Field | Rule |
 |---|---|
-| `file` | Required: one file, sent with a name, of at most 25,000,000 bytes. The engine reads the sound, and takes at most 600 seconds of it |
+| `file` | Required: one file, sent with a name (one of spaces only is none), of at most 25,000,000 bytes. The engine reads the sound, and takes at most 600 seconds of it |
 | `model` | Required: without it 400 `invalid_request`. An unknown id is 404 `model_not_found`, and a model whose `task` is not `transcription` is 400 `model_not_transcription` |
 | `language` | Two small letters (ISO 639-1), such as `pt`. Left out, the model finds the language |
 | `prompt` | A text of at most 200 characters that the model reads with the sound |
 | `temperature` | A number from 0 to 1 |
-| `response_format` | `json` (default) or `verbose_json` |
+| `response_format` | `json` (default) or `verbose_json`. Ask `json` for the text and `verbose_json` for the times: `json` keeps every word the model wrote, while the `text` of `verbose_json` is put together from the segments the model closed, so it can miss the last words before a cut (the engine cuts about every 30 seconds) and can be empty. What a model itself can lose is a [known limit](../reference/gaps-ceilings.md) |
 | `stream` | Only `false` |
 
 Any other field, and a field given twice, is 400 `invalid_request`. A text field holds at most 1,000 characters.
