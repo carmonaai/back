@@ -36,6 +36,13 @@ const (
 
 var tokenRe = regexp.MustCompile(`^hf_[A-Za-z0-9]{20,200}$`)
 
+// dlAlso is a further repository of one download.
+type dlAlso struct {
+	Repo     string   `json:"repo"`
+	Revision string   `json:"revision"`
+	Files    []string `json:"files"`
+}
+
 // dlRequest is the body of PUT /v1/download/{id}.
 type dlRequest struct {
 	Repo        string   `json:"repo"`
@@ -44,6 +51,7 @@ type dlRequest struct {
 	HFToken     string   `json:"hfToken"`
 	MemoryBytes int64    `json:"memoryBytes"`
 	Image       string   `json:"image,omitempty"` // of the allow list; the download is done only when it is on the machine too
+	Also        []dlAlso `json:"also,omitempty"`  // further repositories fetched by the same download, without the token
 }
 
 // check answers nil or the refusal of the first member that is wrong: the member's name for a value, never the value.
@@ -92,6 +100,7 @@ func (q dlRequest) hash() string {
 // dlRecord is the in-memory state of one download. It never holds the token. The fields up to cancelling are under a.mu.
 type dlRecord struct {
 	id, repo, body       string
+	also                 []string    // the further repositories of the download
 	phase, err           string      // phase is the last word only once it is terminal; while the transfer runs the answer reads prog
 	needBytes, freeBytes int64       // filled when the error is disk_short or memory_short
 	image                string      // the image the transfer has to pull; "" when none is named or it is on the machine

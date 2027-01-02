@@ -1518,3 +1518,303 @@ func TestDownloadTimingProtocol(t *testing.T) {
 		}
 	})
 }
+
+// ---- one download, several repositories ----
+
+// The files of the picked repository (threeFiles, 670,006 bytes) and the entry of the second one (sideFiles, 300,000 bytes).
+var (
+	pickedFiles = []string{"config.json", "model.safetensors", "sub/dir/tokenizer.model"}
+	sideEntry   = dlAlso{Repo: sideRepo, Revision: sideRev, Files: []string{"encoder.bin", "vae/vae.bin"}}
+)
+
+func sideFiles() map[string][]byte {
+	return map[string][]byte{"encoder.bin": fill(50, 200_000), "vae/vae.bin": fill(51, 100_000)}
+}
+
+// twoRepos is a rig whose hub holds a second repository beside threeFiles, on a machine with room for both.
+func twoRepos(t *testing.T) *dlRig {
+	t.Helper()
+	d := newDL(t, threeFiles(), "model.safetensors", "encoder.bin", "vae/vae.bin", "shared.bin")
+	d.hub.more = map[string]map[string][]byte{sideRepo + "@" + sideRev: sideFiles()}
+	d.roomy()
+	return d
+}
+
+// alsoBody is dlBody with further repositories.
+func alsoBody(token string, files []string, also ...dlAlso) string {
+	b, _ := json.Marshal(dlRequest{Repo: testRepo, Revision: testRev, Files: files, HFToken: token, Also: also})
+	return string(b)
+}
+
+func (d *dlRig) repoDir(repo string) string { return filepath.Join(d.root, "hub", modelDir(repo)) }
+
+// marker is the text of the marker of a repository at a revision, "" with none.
+func (d *dlRig) marker(repo, rev string) string {
+	b, _ := os.ReadFile(filepath.Join(d.repoDir(repo), ".carmona-complete-"+rev))
+	return string(b)
+}
+
+func (d *dlRig) snapshot(repo, rev, name string) string {
+	return filepath.Join(d.repoDir(repo), "snapshots", rev, filepath.FromSlash(name))
+}
+
+func TestASecondRepositoryThatDoesNotFitMovesNoByte(t *testing.T) {
+	d := twoRepos(t)
+	d.a.free = func(string) (uint64, error) { return want(800_000), nil } // room for the picked repository alone
+	d.put("d1", alsoBody("", pickedFiles, sideEntry))
+	s := d.waitPhase("d1", "FAILED")
+	if s.Error == nil || *s.Error != "disk_short" || s.NeedBytes != int64(want(970_006)) || s.FreeBytes != int64(want(800_000)) {
+		t.Errorf("%+v, want disk_short with needBytes %d", s, want(970_006))
+	}
+	if n := d.hub.count("resolve") + d.hub.count("cdn"); n != 0 {
+		t.Errorf("%d requests for a file before the room was there", n)
+	}
+}
+
+func TestDoneOnlyAfterTheLastRepository(t *testing.T) {
+	d := twoRepos(t)
+	gate := make(chan struct{})
+	d.hold("encoder.bin", 10_000, gate)
+	d.put("d1", alsoBody("", pickedFiles, sideEntry))
+	s := d.wait("d1", "the second repository under way", func(s dlStatus) bool { return s.DoneBytes == 670_006+100_000+10_000 })
+	if s.Phase != "DOWNLOADING" || s.TotalBytes != 970_006 || s.FilesDone != 4 || s.FilesTotal != 5 || s.Timing == nil {
+		t.Fatalf("while the second repository is fetched: %+v", s)
+	}
+	if d.marker(testRepo, testRev) == "" || d.marker(sideRepo, sideRev) != "" {
+		t.Errorf("markers %q and %q, want the picked repository's only", d.marker(testRepo, testRev), d.marker(sideRepo, sideRev))
+	}
+	time.Sleep(20 * time.Millisecond)
+	if again := d.read("d1"); again.Timing == nil || again.Timing.ElapsedMs <= s.Timing.ElapsedMs {
+		t.Errorf("the clock of the files stopped: %d ms, then %+v", s.Timing.ElapsedMs, again.Timing)
+	}
+	close(gate)
+	end := d.waitPhase("d1", "DONE")
+	if end.TotalBytes != 970_006 || end.DoneBytes != 970_006 || end.FilesDone != 5 || end.FilesTotal != 5 {
+		t.Errorf("done: %+v", end)
+	}
+	if got := d.marker(sideRepo, sideRev); got != "encoder.bin\nvae/vae.bin\n" {
+		t.Errorf("marker of the second repository %q", got)
+	}
+	for name, data := range sideFiles() {
+		d.mustRead(d.snapshot(sideRepo, sideRev, name), data)
+	}
+	for _, repo := range []string{testRepo, sideRepo} {
+		if !exists(filepath.Join(d.repoDir(repo), usedStamp)) {
+			t.Errorf("%s has no stamp of use", repo)
+		}
+	}
+}
+
+func TestAMissingSecondRepositoryStopsBeforeTheFirstByte(t *testing.T) {
+	gated := func(d *dlRig) {
+		d.hub.onTree = func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.Contains(r.URL.Path, sideRepo) {
+				return false
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+			return true
+		}
+	}
+	for name, c := range map[string]struct {
+		repo, code string
+		hub        func(*dlRig)
+	}{
+		"gone":  {"acme/gone", "hf_not_found", func(*dlRig) {}},
+		"gated": {sideRepo, "hf_unauthorized", gated},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := twoRepos(t)
+			c.hub(d)
+			entry := sideEntry
+			entry.Repo = c.repo
+			d.put("d1", alsoBody("", pickedFiles, entry))
+			if s := d.waitPhase("d1", "FAILED"); s.Error == nil || *s.Error != c.code {
+				t.Errorf("%+v, want %s", s, c.code)
+			}
+			if n := d.hub.count("resolve") + d.hub.count("cdn"); n != 0 {
+				t.Errorf("%d requests for a file", n)
+			}
+		})
+	}
+}
+
+func TestAFailureInALaterRepositoryKeepsWhatIsFinished(t *testing.T) {
+	d := twoRepos(t)
+	d.hub.onFile = func(w http.ResponseWriter, r *http.Request, stage, path string, data []byte) bool {
+		if path != "encoder.bin" {
+			return false
+		}
+		w.WriteHeader(http.StatusNotFound)
+		return true
+	}
+	d.put("d1", alsoBody("", pickedFiles, sideEntry))
+	if s := d.waitPhase("d1", "FAILED"); s.Error == nil || *s.Error != "hf_not_found" {
+		t.Errorf("%+v, want hf_not_found", s)
+	}
+	if d.marker(testRepo, testRev) == "" || d.marker(sideRepo, sideRev) != "" {
+		t.Errorf("markers %q and %q, want the picked repository's only", d.marker(testRepo, testRev), d.marker(sideRepo, sideRev))
+	}
+}
+
+func TestTheTokenGoesToThePickedRepositoryOnly(t *testing.T) {
+	d := twoRepos(t)
+	d.put("d1", alsoBody(goodToken, pickedFiles, sideEntry))
+	d.waitPhase("d1", "DONE")
+	asked := map[string]int{}
+	for _, stage := range []string{"tree", "resolve", "cdn"} {
+		for _, h := range d.hub.seen(stage) {
+			repo, auth := sideRepo, ""
+			if h.path == testRepo || slices.Contains(pickedFiles, h.path) {
+				repo, auth = testRepo, "Bearer "+goodToken
+			}
+			if h.auth != auth {
+				t.Errorf("%s of %s carried %q", stage, repo, h.auth)
+			}
+			asked[repo]++
+		}
+	}
+	if asked[testRepo] != 7 || asked[sideRepo] != 5 {
+		t.Errorf("requests per repository: %v", asked)
+	}
+}
+
+func TestAlsoIsPartOfTheDownloadIdentity(t *testing.T) {
+	// A body without also hashes as it did before there was one: a download under way stays the same one.
+	plain := dlRequest{Repo: testRepo, Revision: testRev, Files: []string{"model.safetensors", "config.json"}}
+	if got := plain.hash(); got != "10b6a1ac3bb1086027f9713b68238be5e988ac3ad2848fab3fe8cbc3e5db86ec" {
+		t.Errorf("hash of a body without also: %s", got)
+	}
+	d := twoRepos(t)
+	d.hub.more[testRepo+"@"+sideRev] = map[string][]byte{"lora.bin": fill(52, 1_000)}
+	beside := dlAlso{Repo: testRepo, Revision: sideRev, Files: []string{"lora.bin"}}
+	code, got := d.put("d1", alsoBody("", pickedFiles, sideEntry, beside))
+	wantCall(t, "put", code, got, 202, `{"id":"d1","phase":"CHECKING"}`)
+	d.waitPhase("d1", "DONE")
+	turned := sideEntry
+	turned.Files = []string{"vae/vae.bin", "encoder.bin"}
+	code, got = d.put("d1", alsoBody("", pickedFiles, beside, turned))
+	wantCall(t, "the same in another order", code, got, 200, `{"id":"d1","phase":"DONE"}`)
+	fewer := sideEntry
+	fewer.Files = []string{"encoder.bin"}
+	for what, body := range map[string]string{
+		"a file less":   alsoBody("", pickedFiles, fewer, beside),
+		"an entry less": alsoBody("", pickedFiles, sideEntry),
+		"no also":       dlBody("", pickedFiles...),
+	} {
+		code, got = d.put("d1", body)
+		wantCall(t, what, code, got, 409, `{"code":"download_conflict"}`)
+	}
+}
+
+func TestABadAlsoIsRefused(t *testing.T) {
+	entry := func(repo, rev string, files ...string) dlAlso {
+		return dlAlso{Repo: repo, Revision: rev, Files: files}
+	}
+	with := func(also ...dlAlso) string { return alsoBody("", []string{"config.json"}, also...) }
+	raw := func(also string) string {
+		return strings.Replace(dlBody("", "config.json"), "{", `{"also":`+also+",", 1)
+	}
+	notFile, bad := `{"code":"file_not_allowed"}`, `{"code":"argument_not_allowed","flag":"also"}`
+	fine := entry(sideRepo, sideRev, "encoder.bin")
+	many := make([]string, 513)
+	for i := range many {
+		many[i] = "f" + strconv.Itoa(i)
+	}
+	var five []dlAlso
+	for i := range 5 {
+		five = append(five, entry("acme/part-"+strconv.Itoa(i), sideRev, "a"))
+	}
+	for _, c := range []struct {
+		name, body string
+		status     int
+		want       string
+	}{
+		{"an empty list", raw("[]"), 422, bad},
+		{"five entries", with(five...), 422, bad},
+		{"the same entry twice", with(fine, fine), 422, bad},
+		{"the picked repository at the picked commit", with(entry(testRepo, testRev, "a")), 422, bad},
+		{"a bad repository", with(entry("CANARY-no-slash", sideRev, "a")), 422, bad},
+		{"a repository of 201 characters", with(entry("a/"+strings.Repeat("b", 199), sideRev, "a")), 422, bad},
+		{"a bad revision", with(entry(sideRepo, "CANARY", "a")), 422, bad},
+		{"a Python file", with(fine, entry("acme/other", sideRev, "CANARY.py")), 422, notFile},
+		{"dot dot", with(entry(sideRepo, sideRev, "../CANARY")), 422, notFile},
+		{"no files", with(entry(sideRepo, sideRev)), 422, notFile},
+		{"a file twice", with(entry(sideRepo, sideRev, "a", "a")), 422, notFile},
+		{"513 files", with(entry(sideRepo, sideRev, many...)), 422, notFile},
+		{"a token of its own", raw(`[{"repo":"` + sideRepo + `","revision":"` + sideRev + `","files":["a"],"hfToken":"` + goodToken + `"}]`), 400, `{"code":"invalid_request"}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDL(t, threeFiles())
+			code, body := d.put("d1", c.body)
+			wantCall(t, c.name, code, body, c.status, c.want)
+			if d.hub.count("tree") != 0 {
+				t.Error("a refused body reached the hub")
+			}
+			if code, _ := d.get("d1"); code != 404 {
+				t.Errorf("a refused body left a record: GET answers %d", code)
+			}
+		})
+	}
+}
+
+// Four entries are the most. The picked repository may be one of them at another commit: both lie in one model folder, and a
+// content both commits name is fetched once.
+func TestThePickedRepositoryAtAnotherCommitIsFetchedBeside(t *testing.T) {
+	weights := threeFiles()["model.safetensors"]
+	other := map[string][]byte{"shared.bin": weights, "more.bin": fill(53, 5_000)}
+	d := twoRepos(t)
+	d.hub.more[testRepo+"@"+sideRev] = other
+	also := []dlAlso{{Repo: testRepo, Revision: sideRev, Files: []string{"more.bin", "shared.bin"}}}
+	for i := range 3 {
+		repo := "acme/small-" + strconv.Itoa(i)
+		name := "small-" + strconv.Itoa(i) + ".bin"
+		d.hub.more[repo+"@"+sideRev] = map[string][]byte{name: []byte("small\n")}
+		also = append(also, dlAlso{Repo: repo, Revision: sideRev, Files: []string{name}})
+	}
+	code, got := d.put("d1", alsoBody("", pickedFiles, also...))
+	wantCall(t, "put", code, got, 202, `{"id":"d1","phase":"CHECKING"}`)
+	const size = 670_006 + 605_000 + 3*6
+	if s := d.waitPhase("d1", "DONE"); s.TotalBytes != size || s.DoneBytes != size || s.FilesDone != 8 || s.FilesTotal != 8 {
+		t.Errorf("done: %+v, want %d bytes of 8 files", s, size)
+	}
+	fetched := 0
+	for _, h := range d.hub.seen("cdn") {
+		if h.path == "shared.bin" || h.path == "model.safetensors" {
+			fetched++
+		}
+	}
+	if fetched != 1 {
+		t.Errorf("one content of two commits was fetched %d times", fetched)
+	}
+	d.mustRead(d.snapshot(testRepo, testRev, "model.safetensors"), weights)
+	for name, data := range other {
+		d.mustRead(d.snapshot(testRepo, sideRev, name), data)
+	}
+	if got := d.marker(testRepo, sideRev); got != "more.bin\nshared.bin\n" {
+		t.Errorf("marker of the other commit %q", got)
+	}
+}
+
+func TestEveryRepositoryOfADownloadIsInUseAndLosesItsPartFiles(t *testing.T) {
+	d := twoRepos(t)
+	savedModel(t, d.root, "old/one", 1000, time.Now().Add(-72*time.Hour))
+	d.hold("encoder.bin", 10_000, make(chan struct{}))
+	d.put("d1", alsoBody("", pickedFiles, sideEntry))
+	d.wait("d1", "the second repository under way", func(s dlStatus) bool { return s.DoneBytes == 670_006+100_000+10_000 })
+	_, body := callAgent(d.a, "GET", "/v1/status", "", agentKey)
+	for _, entry := range []string{model(testRepo, 670_006, true), model(sideRepo, 110_000, true), model("old/one", 1000, false)} {
+		if !strings.Contains(body, entry) {
+			t.Errorf("the status lacks %s: %s", entry, body)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(d.repoDir(testRepo), "blobs", "x.incomplete"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, got := d.del("d1", "?purge=1")
+	wantCall(t, "delete", code, got, 200, `{"id":"d1","phase":"CANCELLED"}`)
+	for _, repo := range []string{testRepo, sideRepo} {
+		if left, _ := filepath.Glob(filepath.Join(d.repoDir(repo), "blobs", "*.incomplete")); len(left) != 0 {
+			t.Errorf("part files left: %v", left)
+		}
+	}
+}
