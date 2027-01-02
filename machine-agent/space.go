@@ -93,14 +93,14 @@ type oldModel struct {
 	used time.Time
 }
 
-// oldModels lists the model folders of the cache except skip, the one unused for the longest first: by the stamp's time, by the
-// folder's own time when it has no stamp. A link or a file with such a name is not a folder and is left alone.
-func (a *Agent) oldModels(skip string) []oldModel {
+// oldModels lists the model folders of the cache, the one unused for the longest first: by the stamp's time, by the folder's own
+// time when it has no stamp. A link or a file with such a name is not a folder and is left alone.
+func (a *Agent) oldModels() []oldModel {
 	hub := filepath.Join(a.cacheDir, "hub")
 	rows, _ := os.ReadDir(hub)
 	var out []oldModel
 	for _, e := range rows {
-		if !e.IsDir() || !modelFolderRe.MatchString(e.Name()) || e.Name() == skip {
+		if !e.IsDir() || !modelFolderRe.MatchString(e.Name()) {
 			continue
 		}
 		m := oldModel{dir: filepath.Join(hub, e.Name())}
@@ -142,15 +142,15 @@ type cachedModel struct {
 	InUse bool   `json:"inUse"`
 }
 
-// cached lists the models of the cache, the one unused for the longest first. In use: the model of the engine e, and the one
-// in the folder loading (a download that has not ended, "" with none).
-func (a *Agent) cached(e *engine, loading string) []cachedModel {
+// cached lists the models of the cache, the one unused for the longest first. In use: the model of the engine e, and those in
+// the folders loading (of a download that has not ended, none with none).
+func (a *Agent) cached(e *engine, loading []string) []cachedModel {
 	served, known := servedDir(e)
 	out := []cachedModel{}
-	for _, m := range a.oldModels("") {
+	for _, m := range a.oldModels() {
 		dir := filepath.Base(m.dir)
 		repo := strings.Replace(strings.TrimPrefix(dir, "models--"), "--", "/", 1)
-		out = append(out, cachedModel{repo, m.size, !known || dir == served || dir == loading})
+		out = append(out, cachedModel{repo, m.size, !known || dir == served || slices.Contains(loading, dir)})
 	}
 	return out
 }
@@ -161,7 +161,7 @@ func (a *Agent) cached(e *engine, loading string) []cachedModel {
 //
 // The disk must hold what is still to fetch plus diskMargin. When it does not, whole old models are deleted, oldest first,
 // until it does; but only if all of them together could make it fit, so a download that cannot fit deletes nothing.
-// Never a candidate: the model of the download itself, and the model of the engine that may run beside it. When nothing says
+// Never a candidate: a repository of the download itself, and the model of the engine that may run beside it. When nothing says
 // which that is (Docker does not answer, or a container with no label), no model is removed.
 func (a *Agent) room(ctx context.Context, rec *dlRecord, memory int64, say func(string, ...any)) func(int64) *dlError {
 	short := func(code string, need, free uint64) *dlError {
@@ -191,7 +191,11 @@ func (a *Agent) room(ctx context.Context, rec *dlRecord, memory int64, say func(
 		a.mu.Unlock()
 		var old []oldModel
 		if served, known := servedDir(e); err == nil && known {
-			old = slices.DeleteFunc(a.oldModels(modelDir(rec.repo)), func(m oldModel) bool { return filepath.Base(m.dir) == served })
+			mine := rec.dirs()
+			old = slices.DeleteFunc(a.oldModels(), func(m oldModel) bool {
+				dir := filepath.Base(m.dir)
+				return dir == served || slices.Contains(mine, dir)
+			})
 		}
 		reach := free
 		for _, m := range old {

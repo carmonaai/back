@@ -635,9 +635,9 @@ func readMachine(mem func() (uint64, error)) machineInfo {
 func (a *Agent) status(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	e, err := a.engine(r.Context())
-	loading := "" // the model folder of a download that has not ended
+	var loading []string // the model folders of a download that has not ended
 	if d := a.dl; d != nil && !terminal(d.phase) {
-		loading = modelDir(d.repo)
+		loading = d.dirs()
 	}
 	a.mu.Unlock()
 	if err != nil {

@@ -173,13 +173,15 @@ func newHubClient() *hubClient {
 	}
 }
 
-// dlJob is one download. log (may be nil) is called with the lines this file allows itself; the caller adds the id.
-// check (may be nil) is called once, after the scan and before the first request, with the bytes still to fetch; an answer
-// other than nil ends the fetch with that error.
+// dlJob is one download: the files of a repository, and of the further ones in also, which are read without the token. log
+// (may be nil) is called with the lines this file allows itself; the caller adds the id. check (may be nil) is called once,
+// after the scan of every repository and before the first request for a file, with the bytes still to fetch in all of them; an
+// answer other than nil ends the fetch with that error.
 type dlJob struct {
 	repo, rev string
 	files     []string
 	token     string
+	also      []dlAlso
 	log       func(string, ...any)
 	check     func(need int64) *dlError
 }
@@ -497,13 +499,13 @@ func linkTo(dir, rev string, f *remote) error {
 	return os.Symlink(want, link)
 }
 
-// run is one fetch: the files to get, and the first error of any of them.
+// run is the fetch of one repository: the files to get, and the first error of any of them.
 type run struct {
 	h      *hubClient
 	j      dlJob
 	p      *progress
 	dir    string
-	n      int // files requested
+	n      int // files requested, of every repository
 	ctx    context.Context
 	cancel context.CancelFunc
 	once   sync.Once
@@ -530,37 +532,99 @@ func (h *hubClient) fetch(ctx context.Context, root string, j dlJob, p *progress
 	return nil
 }
 
+// fetchAll plans every repository of j, the picked one first, asks for the room of all of them together and then fetches them
+// one after the other. So a repository that the hub does not have or does not give, or a sum that does not fit, ends the
+// download before one byte of a file, and DONE comes after the last file of the last repository.
 func (h *hubClient) fetchAll(ctx context.Context, root string, j dlJob, p *progress) error {
-	// root is the agent's own folder, but repo, rev and names build paths, so they are checked again here.
-	if !repoRe.MatchString(j.repo) || !revRe.MatchString(j.rev) || len(j.files) == 0 || slices.ContainsFunc(j.files, func(f string) bool { return !safeRel(f) }) {
-		return &dlError{"hf_not_found"}
-	}
-	files := slices.Compact(slices.Sorted(slices.Values(j.files)))
-	dir := filepath.Join(root, "hub", modelDir(j.repo))
 	p.setPhase(dlChecking)
-
-	if total, ok := cachedSize(dir, j.rev, files); ok { // a cached model starts with the hub unreachable
-		p.total.Store(total)
-		p.done.Store(total)
-		p.filesTotal.Store(int32(len(files)))
-		p.filesDone.Store(int32(len(files)))
+	jobs := []dlJob{j}
+	for _, r := range j.also { // no token: it is for the picked repository only
+		jobs = append(jobs, dlJob{repo: r.Repo, rev: r.Revision, files: r.Files, log: j.log})
+	}
+	var plans []*plan
+	fetching := map[string]bool{} // by the path of the blob, over every repository: no two write one part file
+	for _, one := range jobs {
+		pl, err := h.plan(ctx, root, one, p, fetching)
+		if err != nil {
+			return err
+		}
+		if pl != nil {
+			plans = append(plans, pl)
+		}
+	}
+	if len(plans) == 0 { // everything was in the cache
 		p.setPhase(dlDone)
 		return nil
 	}
-
-	rs, ae := h.list(ctx, j, files)
-	if ae != nil {
-		return &dlError{ae.code}
+	if j.check != nil {
+		if e := j.check(max(p.total.Load()-p.done.Load(), 0)); e != nil {
+			return e
+		}
 	}
+
+	p.setPhase(dlDownloading)
+	var err error
+	atOnce := 0
+	for _, pl := range plans {
+		atOnce = max(atOnce, min(parallelFiles, len(pl.pending)))
+		if err = h.get(ctx, pl, p); err != nil {
+			break
+		}
+	}
+	now := time.Now()
+	p.ended.Store(&now)
+	if n := p.fetched.Load(); n > 0 { // the one line that says where the time went: numbers and the protocol only
+		sec := func(v *atomic.Int64) float64 { return time.Duration(v.Load()).Seconds() }
+		j.logf("timing: %d bytes in %.1f s: network %.1f s, write %.1f s, hash %.1f s, sync %.1f s, %d files at once, %s",
+			n, p.elapsed().Seconds(), sec(&p.network), sec(&p.write), sec(&p.hashing), sec(&p.syncing), atOnce, cmp.Or(p.protocol(), "another protocol"))
+	}
+	if err != nil {
+		return err
+	}
+	p.setPhase(dlDone)
+	return nil
+}
+
+// plan is what is left to do for one repository after its scan.
+type plan struct {
+	j                dlJob // of this repository alone; its files sorted, for the marker
+	dir              string
+	pending, sharing []*remote // to fetch, and to link only once their content is there
+}
+
+// plan adds the files of one repository to p and answers what is left to do for it: nil when the cache holds all of them.
+// fetching are the blobs that this download already fetches.
+func (h *hubClient) plan(ctx context.Context, root string, j dlJob, p *progress, fetching map[string]bool) (*plan, error) {
+	// root is the agent's own folder, but repo, rev and names build paths, so they are checked again here.
+	if !repoRe.MatchString(j.repo) || !revRe.MatchString(j.rev) || len(j.files) == 0 || slices.ContainsFunc(j.files, func(f string) bool { return !safeRel(f) }) {
+		return nil, &dlError{"hf_not_found"}
+	}
+	j.files = slices.Compact(slices.Sorted(slices.Values(j.files)))
+	dir := filepath.Join(root, "hub", modelDir(j.repo))
+
+	if total, ok := cachedSize(dir, j.rev, j.files); ok { // a cached model starts with the hub unreachable
+		p.total.Add(total)
+		p.done.Add(total)
+		p.filesTotal.Add(int32(len(j.files)))
+		p.filesDone.Add(int32(len(j.files)))
+		return nil, nil
+	}
+
+	rs, ae := h.list(ctx, j, j.files)
+	if ae != nil {
+		return nil, &dlError{ae.code}
+	}
+	before := int(p.filesTotal.Load()) // a file's number in the log counts over every repository
 	var total int64
 	for _, f := range rs {
+		f.idx += before
 		total += f.size
 	}
-	p.total.Store(total)
-	p.filesTotal.Store(int32(len(rs)))
+	p.total.Add(total)
+	p.filesTotal.Add(int32(len(rs)))
 	for _, d := range []string{filepath.Join(dir, "blobs"), filepath.Join(dir, "snapshots", j.rev)} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
-			return &dlError{localCode(err)}
+			return nil, &dlError{localCode(err)}
 		}
 	}
 
@@ -568,20 +632,19 @@ func (h *hubClient) fetchAll(ctx context.Context, root string, j dlJob, p *progr
 	// download start above zero.
 	// Two paths with the same content have the same blob name (and the same part file): the first one fetches it, the
 	// others only get their link once it is there. Their bytes count as done at once, so total - done is what is left to fetch.
-	var pending, sharing []*remote
-	fetching := map[string]bool{}
+	pl := &plan{j: j, dir: dir}
 	for _, f := range rs {
-		if fetching[f.name] {
-			sharing = append(sharing, f)
+		blob := filepath.Join(dir, "blobs", f.name)
+		if fetching[blob] {
+			pl.sharing = append(pl.sharing, f)
 			p.done.Add(f.size)
 			continue
 		}
-		fetching[f.name] = true
-		blob := filepath.Join(dir, "blobs", f.name)
+		fetching[blob] = true
 		if fi, err := os.Stat(blob); err == nil {
 			if fi.Mode().IsRegular() && fi.Size() == f.size {
 				if err := linkTo(dir, j.rev, f); err != nil {
-					return &dlError{localCode(err)}
+					return nil, &dlError{localCode(err)}
 				}
 				p.done.Add(f.size)
 				p.filesDone.Add(1)
@@ -597,22 +660,19 @@ func (h *hubClient) fetchAll(ctx context.Context, root string, j dlJob, p *progr
 				p.done.Add(f.counted)
 			}
 		}
-		pending = append(pending, f)
+		pl.pending = append(pl.pending, f)
 	}
+	return pl, nil
+}
 
-	if j.check != nil {
-		if e := j.check(max(p.total.Load()-p.done.Load(), 0)); e != nil {
-			return e
-		}
-	}
-	p.setPhase(dlDownloading)
-	r := &run{h: h, j: j, p: p, dir: dir, n: len(rs)}
+// get fetches the pending files of one repository, links those that share a content and writes the repository's marker.
+func (h *hubClient) get(ctx context.Context, pl *plan, p *progress) error {
+	r := &run{h: h, j: pl.j, p: p, dir: pl.dir, n: int(p.filesTotal.Load())}
 	r.ctx, r.cancel = context.WithCancel(ctx)
 	defer r.cancel()
 	todo := make(chan *remote)
 	var wg sync.WaitGroup
-	atOnce := min(parallelFiles, len(pending))
-	for range atOnce {
+	for range min(parallelFiles, len(pl.pending)) {
 		wg.Go(func() {
 			for f := range todo {
 				if err := r.file(f); err != nil {
@@ -622,7 +682,7 @@ func (h *hubClient) fetchAll(ctx context.Context, root string, j dlJob, p *progr
 		})
 	}
 feed:
-	for _, f := range pending {
+	for _, f := range pl.pending {
 		select {
 		case todo <- f:
 		case <-r.ctx.Done():
@@ -631,30 +691,21 @@ feed:
 	}
 	close(todo)
 	wg.Wait()
-	now := time.Now()
-	p.ended.Store(&now)
-	if n := p.fetched.Load(); n > 0 { // the one line that says where the time went: numbers and the protocol only
-		sec := func(v *atomic.Int64) float64 { return time.Duration(v.Load()).Seconds() }
-		j.logf("timing: %d bytes in %.1f s: network %.1f s, write %.1f s, hash %.1f s, sync %.1f s, %d files at once, %s",
-			n, p.elapsed().Seconds(), sec(&p.network), sec(&p.write), sec(&p.hashing), sec(&p.syncing), atOnce, cmp.Or(p.protocol(), "another protocol"))
-	}
 	if r.err != nil {
 		return r.err
 	}
 	if ctx.Err() != nil {
 		return &dlError{"cancelled"}
 	}
-	for _, f := range sharing {
-		if err := linkTo(dir, j.rev, f); err != nil {
+	for _, f := range pl.sharing {
+		if err := linkTo(pl.dir, pl.j.rev, f); err != nil {
 			return &dlError{localCode(err)}
 		}
 		p.filesDone.Add(1)
 	}
-
-	if err := writeMarker(dir, j.rev, files); err != nil {
+	if err := writeMarker(pl.dir, pl.j.rev, pl.j.files); err != nil {
 		return &dlError{localCode(err)}
 	}
-	p.setPhase(dlDone)
 	return nil
 }
 
