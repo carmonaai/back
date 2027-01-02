@@ -31,7 +31,7 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 | [`EngineUnreachable`](#engineunreachable) | `availability` | every `engine` or `vllm` scrape fails, or neither job has a target | 1m | critical |
 | [`EngineQueueSustained`](#enginequeuesustained) | `engine` | the requests waiting at the engine, over all its replicas, reach the queue places inference-service admits | 2m | warning |
 | [`ReconciliationMismatch`](#reconciliationmismatch) | `revenue-integrity` | the engine's token counters and the stored usage disagree for a model | - | critical |
-| [`UsageIngestionStalled`](#usageingestionstalled) | `revenue-integrity` | chat, vectors or reranking are served and usage-service stores no event | 5m | critical |
+| [`UsageIngestionStalled`](#usageingestionstalled) | `revenue-integrity` | chat, vectors, reranking or transcriptions are served and usage-service stores no event | 5m | critical |
 | [`ErrorShareHigh`](#errorsharehigh) | `inference-slo-alerts` | more than 5% of inference requests, over 5 minutes, have outcome `error` (`model_switching` not counted) | 5m | warning |
 | [`PayingTierRefusals`](#payingtierrefusals) | `inference-slo-alerts` | more than 5% of a paying tier's requests are refused `model_busy` or `rate_limit_exceeded` | 5m | warning |
 | [`QueueWaitHigh`](#queuewaithigh) | `inference-slo-alerts` | the p95 queue wait of a model and tier is over 1 second | 10m | warning |
@@ -140,7 +140,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### UsageIngestionStalled
 
-**Means:** inference-service answers `/v1/chat/completions`, `/v1/embeddings` or `/v1/rerank` with 2xx and usage-service has stored nothing for 5 minutes: no report on `/usage/events` was answered 2xx. Every one of those requests is unbilled right now. A refused request (401, 402, 429, 503) is not counted: nothing was served and nothing bills.
+**Means:** inference-service answers `/v1/chat/completions`, `/v1/embeddings`, `/v1/rerank` or `/v1/audio/transcriptions` with 2xx and usage-service has stored nothing for 5 minutes: no report on `/usage/events` was answered 2xx. Every one of those requests is unbilled right now. A refused request (401, 402, 429, 503) is not counted: nothing was served and nothing bills.
 **First look:** the usage container and its log, then the `usage:events` stream in Valkey.
 **Usual cause:** a dead relay, a full stream, or a wrong internal secret: usage-service answers 401 and logs `internal call refused`.
 **Fix:** restore usage-service; for a 401, give inference-service and usage-service the same `internal_token` file and restart both. After a 401, a 5xx or no answer the events wait in the stream and inference-service sends them again, so nothing is lost yet. A 400 is the exception: inference-service sends that batch one event at a time and drops each event refused again, logged as `usage events not delivered (rejected by usage-service)`, to be replayed by hand; it is not billed until then.
@@ -235,7 +235,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### EngineContractMismatch
 
-**Means:** what Carmona assumes about the engine and what it reports disagree. Nothing is refused because of it. The `check` label says which: `models` (the served model id is not in `/v1/models`), `models_len` (the engine's `max_model_len`, `context_length` for a basalt engine, is below the context window), `metrics` (a required metric family is missing), `kv_tokens` (no KV-cache size reported), `capacity` (a full-context request takes more than the capacity ratio of the KV cache), `prefix_caching` (prefix caching is off). An `embedding` or `rerank` model writes no tokens and has no KV cache, so the last three are not checked for it.
+**Means:** what Carmona assumes about the engine and what it reports disagree. Nothing is refused because of it. The `check` label says which: `models` (the served model id is not in `/v1/models`), `models_len` (the engine's `max_model_len`, `context_length` for a basalt engine, is below the context window), `metrics` (a required metric family is missing), `kv_tokens` (no KV-cache size reported), `capacity` (a full-context request takes more than the capacity ratio of the KV cache), `prefix_caching` (prefix caching is off). An `embedding`, `rerank` or `transcription` model writes no tokens and has no KV cache, so the last three are not checked for it.
 **First look:** inference-service logs one WARN with the numbers when a check starts to fail.
 **Usual cause:** for a launched deployment, `capacity` can read 0 when the context chosen at launch is above the capacity ratio (`contract.capacity-ratio`, 0.8 by default) of the engine's KV-cache tokens. The launch's fit rule asks only that one request of the whole context fits the card, not that it stays under that ratio, so it accepts contexts that this check warns about. If the KV-cache tokens in the WARN line are far below what the card should hold, look at the machine. For any other model: engine flags that do not match the model's entry in the configuration.
 **Fix:** for a launched deployment, a lower context. Otherwise correct the flags. The check repeats every `recheck-every` (10 minutes), so the alert clears by itself some minutes later.
@@ -260,7 +260,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### ControlTokensInContent
 
-**Means:** a message, tool definition, `response_format` schema, or a query or document to rerank held a string that looks like a chat template's role marker (the hard class). For a model that reads pictures, [a string that marks a picture in its prompt](../api/reference.md#pictures) is the hard class too and fires it. By default the guard neutralizes it and the request is served (one in a schema is refused), so this is a signal. No organization is on the metric.
+**Means:** a message, tool definition, `response_format` schema, a query or document to rerank, or the `prompt` of a transcription held a string that looks like a chat template's role marker (the hard class). For a model that reads pictures, [a string that marks a picture in its prompt](../api/reference.md#pictures) is the hard class too and fires it. By default the guard neutralizes it and the request is served (one in a schema is refused), so this is a signal. No organization is on the metric.
 **First look:** the access log by time, or ask the customer.
 **Usual cause:** a document that quotes a template, or an injection attempt.
 **Fix:** none needed. Whether a model should reject instead is a separate decision. The soft class never alerts.

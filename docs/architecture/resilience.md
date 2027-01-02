@@ -114,7 +114,7 @@ a retry would replay tokens the client has — the stream carries the error and 
    cannot be taken the caller's connection is closed and the request ends `cancelled` (`ok` where the engine's stream had
    been read to its end and all of it handed on to the connection), not as an error
    ([Ending](../requests/ending.md)). The time runs only on such a write: an answer that fits in the buffers on the way
-   is written in full, ends `ok` and nothing is closed. A non-streamed chat, rerank or picture answer its caller does not take is
+   is written in full, ends `ok` and nothing is closed. A non-streamed chat, rerank, transcription or picture answer its caller does not take is
    closed the same way and stays `ok`, for the engine had answered; an answer of vectors still being read from the engine
    ends `cancelled`, as a stream does. A `TimeoutException` is not retried: an engine that is
    not answering is busy, so it maps to `503 engine_timeout`.
@@ -190,13 +190,13 @@ excluded from the count, because a service that answers "no such organization" i
 |---|---|---|---|
 | `401` | `invalid_api_key` | gateway | unknown, revoked and expired keys are deliberately indistinguishable |
 | `403` | `organization_not_active` | gateway | the key is real; the tenant is not |
-| `402` | `insufficient_balance` | gateway (`no_credit:{org}`, on `/v1` paths other than chat, pictures, vectors, reranking, transcription and models) or inference (a public model: chat, pictures, vectors, reranking and batch lines) | **not** OpenAI's `429 insufficient_quota`, "because SDKs retry 429s, and retrying can't add credit" |
+| `402` | `insufficient_balance` | gateway (`no_credit:{org}`, on `/v1` paths other than chat, pictures, vectors, reranking, transcription and models) or inference (a public model: chat, pictures, vectors, reranking, transcription and batch lines) | **not** OpenAI's `429 insufficient_quota`, "because SDKs retry 429s, and retrying can't add credit" |
 | `429` | `rate_limit_exceeded`, `model_busy`, `resource_unavailable`, `gateway_busy` | inference admission (the rate buckets, the organization's cap, the tier's share of slots, flex), gateway flood brake, gateway bulkhead, auth-service's count of [wrong sign-in passwords](../services/auth.md#wrong-passwords-at-sign-in), account-service's [turns](../services/account.md#passwords) for password checks | the caller's own limit: `retry-after` says when to come back, with `retry-after-ms` beside it from the gateway and inference-service; `gateway_busy` is a route's capacity or an organization's share of it, not a fault. A password check that got no turn is not the caller's own limit and has no `retry-after`: repeat the call |
 | `503` | `engine_unavailable`, `engine_timeout`, `service_unavailable`, `inference_unavailable`, `batch_unavailable`, `credit_check_unavailable`, `server_draining`, `model_switching` | inference, `UpstreamFailureHandler` and the key lookup (the gateway) | a dependency or a restart, not the caller: `Retry-After` is 1 s while draining, 5 s for a failed lookup or an engine 503, 30 s for an open breaker, half of the seconds left (5 to 60) for `model_switching` |
 | `502` | `engine_error` | inference | the engine failed or sent something that is not an answer: a 5xx, a 4xx without an OpenAI-shaped body (one with such a body is the 4xx `engine_rejected`, with the engine's own status), a refusal of our own key (401 or 403), or a 200 with no answer in it (non-streamed chat: empty, not JSON, no `choices` array; a picture: anything but exactly one `data[0].b64_json` that starts like the asked kind; streamed: no event at all, or `[DONE]` alone), or an answer [past what is read of one](../requests/relay.md) |
 
 Only the 429 and the 503 name a time to come back; the 402 and the 403 do not — which is why the credit gate is a 402.
-inference-service answers a 402 itself for a public model only: on a chat, picture, vector or rerank call the gateway marked
+inference-service answers a 402 itself for a public model only: on a chat, picture, vector, rerank or transcription call the gateway marked
 `credit: none` (an organization's own model is served), and
 on a batch line, which reaches it without the gateway. For a batch line it reads the same `no_credit` flag, and a
 failed read is a `503 credit_check_unavailable`.
@@ -228,7 +228,7 @@ so when the lease store is down each replica admits on its own share of the slot
   Valkey stream and relayed afterwards. `docker/smoke.sh` stops usage-service, runs three chats to a 200,
   SIGKILLs inference-service and restarts it: all three usage events still arrive, once each. Billing before
   answering was rejected — it puts a database write in the latency of every request.
-- **Retry only where it is invisible.** A picture request and a request for vectors are never retried. For chat and reranking, one retry before the first byte, for a connection error or an engine
+- **Retry only where it is invisible.** A picture request, a request for vectors and a transcription are never retried. For chat and reranking, one retry before the first byte, for a connection error or an engine
   5xx. After that the tokens are already with the client, so a retry would duplicate them and the error
   travels inside the stream instead.
 - **The time limiter is disabled at the gateway**, because the route's own `response-timeout` is the deadline

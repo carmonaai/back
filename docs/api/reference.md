@@ -1,6 +1,6 @@
 # API reference: routes and the inference API
 
-Every route the gateway exposes, and the six inference routes in full. The other groups have their own pages:
+Every route the gateway exposes, and the seven inference routes in full. The other groups have their own pages:
 [sessions, accounts, organizations and keys](reference-console.md), [balance, usage and deployments](reference-usage.md)
 and [files and batches](reference-batch.md). How credentials, errors and limits work is on the [overview](index.md);
 this page does not repeat it.
@@ -21,6 +21,7 @@ organization in the path; anyone else gets 404.
 | `POST /v1/images/generations` | Key | 200 | this page |
 | `POST /v1/embeddings` | Key | 200 | this page |
 | `POST /v1/rerank` | Key | 200 | this page |
+| `POST /v1/audio/transcriptions` | Key | 200 | this page |
 | `POST /v1/files` | Key | 200 | [batch](reference-batch.md) |
 | `GET /v1/files/{id}` | Key | 200 | [batch](reference-batch.md) |
 | `GET /v1/files/{id}/content` | Key | 200 | [batch](reference-batch.md) |
@@ -89,7 +90,7 @@ organization in the path; anyone else gets 404.
 | `GET /usage/organizations/{org}/deployments/{name}/window` | Member | 200 | [usage](reference-usage.md) |
 | `GET /usage/organizations/{org}/deployment-requests` | Member | 200 | [usage](reference-usage.md) |
 
-Seventy-three routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
+Seventy-four routes. The `/v1/files` and `/v1/batches` routes answer 404 when the deployment does not offer
 batch, which is the case in production for now. A role is the one the organization gives the account: `owner`,
 `admin` or `member`. An API key reaches no console route, and a token reaches no `/v1` route.
 
@@ -118,11 +119,11 @@ Response 200:
 | `object` | `model` |
 | `created` | Unix seconds: the model entry's creation time |
 | `owned_by` | `carmona` |
-| `context_window` | Most tokens a request may hold; of an `embedding` model the most tokens of one text, of a `rerank` model of the query and one document together. No field on an image model |
+| `context_window` | Most tokens a request may hold; of an `embedding` model the most tokens of one text, of a `rerank` model of the query and one document together. No field on an `image` or a `transcription` model |
 | `max_output_tokens` | Only on a `chat` model. The cap on `max_tokens`, and the most a request that names none gets (less when the prompt leaves less room in the window). A model of your organization's own (an id that starts with `org-`) gives a request that names none at most 8,192, except near the end of the window, where the engine gives [what is left](#request-fields) |
 | `reasoning_efforts` | Only for a model that lists levels of reasoning: the levels `reasoning_effort` accepts, in order |
 | `reads_images` | `true`, and only for a model that takes [pictures](#pictures); no other model has the field |
-| `task` | On every model: `chat`; `image` for a model that creates images; `embedding` for one that makes embeddings; `rerank` for one that reranks documents. Only a `chat` model answers chat requests, an `embedding` model answers [requests for vectors](#post-v1embeddings) and a `rerank` model [requests to rerank](#post-v1rerank) |
+| `task` | On every model: `chat`; `image` for a model that creates images; `embedding` for one that makes embeddings; `rerank` for one that reranks documents; `transcription` for one that writes out speech. Only a `chat` model answers chat requests, an `embedding` model answers [requests for vectors](#post-v1embeddings), a `rerank` model [requests to rerank](#post-v1rerank) and a `transcription` model [transcriptions](#post-v1audiotranscriptions) |
 
 Errors: the credential errors of the [overview](index.md). The ids and numbers above are the local stack's; a
 deployment lists its own.
@@ -204,7 +205,7 @@ them is that 400 in both modes ([the guard](../operations/configuration-inferenc
 strings that [mark a picture](#pictures) too.
 
 The `query` and `documents` of a [request to rerank](#post-v1rerank) are treated as `messages` are, since a reranker reads
-them inside a template. The `input` of a request for vectors is not changed.
+them inside a template, and so is the `prompt` of a [transcription](#post-v1audiotranscriptions). The `input` of a request for vectors is not changed.
 
 ### Pictures
 
@@ -426,15 +427,71 @@ engine counted, and has no output tokens; one the engine refused is not billed. 
 is billed by an estimate: the documents' bytes, and the query's once for each document, divided by four. Rate limits and
 `x-ratelimit-*` headers are as for chat.
 
+## POST /v1/audio/transcriptions
+
+Writes out what is said in a sound file, with a model whose `task` is `transcription`. The body is
+`multipart/form-data`, as OpenAI's SDKs send it, with the fields below and no other. It needs a `Content-Length`, holds at
+most 8 parts and is at most 26,000,000 bytes at the gateway.
+
+```bash
+curl -s "$G/v1/audio/transcriptions" -H "Authorization: Bearer $KEY" \
+  -F model=org-0000/voice -F file=@meeting.wav
+```
+
+| Field | Rule |
+|---|---|
+| `file` | Required: one file, sent with a name, of at most 25,000,000 bytes. The engine reads the sound, and takes at most 600 seconds of it |
+| `model` | Required: without it 400 `invalid_request`. An unknown id is 404 `model_not_found`, and a model whose `task` is not `transcription` is 400 `model_not_transcription` |
+| `language` | Two small letters (ISO 639-1), such as `pt`. Left out, the model finds the language |
+| `prompt` | A text of at most 200 characters that the model reads with the sound |
+| `temperature` | A number from 0 to 1 |
+| `response_format` | `json` (default) or `verbose_json` |
+| `stream` | Only `false` |
+
+Any other field, and a field given twice, is 400 `invalid_request`. A text field holds at most 1,000 characters.
+
+The answer is written by the service, not passed on:
+
+```json
+{"text": "Bom dia, tudo bem?", "usage": {"type": "duration", "seconds": 3}}
+```
+
+With `response_format` `verbose_json`:
+
+```json
+{"text": "Bom dia, tudo bem?", "language": "pt", "duration": 2.9,
+ "segments": [{"id": 0, "start": 0.0, "end": 2.9, "text": "Bom dia, tudo bem?"}]}
+```
+
+A segment is the engine's, with whatever other keys it has, except `words`.
+
+Not yet: streaming, translation, the `srt` and `vtt` formats, and word times.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `invalid_request` | A field is broken; the body is no readable multipart form (no boundary or a wrong one, cut short, a part without a name, headers of a part over 4 KB, more than 8 parts); the sound is over 600 seconds; the file cannot be read as sound; the model does not know the `language`; the engine refused the request for any other reason |
+| 411 | `length_required` | No `Content-Length` |
+| 413 | `request_too_large` | The file is over 25,000,000 bytes, or the body is over its bound |
+
+The other errors are those of a chat completion. Nothing the engine wrote is passed on, and an answer without the fields
+above is 502 `engine_error`. The request is never retried and has 600 seconds for the whole answer (a model may set
+another time). It counts as one request against the rate limits, which answer with the `x-ratelimit-*` headers as for
+chat, and it has no input or output tokens.
+
+The API holds the sound in memory and writes no part of it to disk, and logs neither the sound, the file's name, the
+`prompt` nor the text. It goes to the machine the engine runs on, and whoever owns that machine could read its memory.
+
 ## Where to look
 
 - [`ChatRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java):
   which request fields are read, passed on or refused.
 - [`ChatHandler.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatHandler.java):
-  the six inference routes and the model object.
+  the seven inference routes and the model object.
 - [`ImageRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ImageRequest.java):
   which fields a picture request takes.
 - [`PoolingRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/PoolingRequest.java):
   which fields a request for vectors, and one to rerank, take.
+- [`TranscriptionRequest.java`](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/TranscriptionRequest.java):
+  the fields of a transcription and what each refusal says.
 - [`application.yaml` of the gateway](https://github.com/carmonaai/back/blob/main/api/gateway-service/src/main/resources/application.yaml):
   the route table.

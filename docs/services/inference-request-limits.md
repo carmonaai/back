@@ -14,11 +14,12 @@ other request is the biggest `context-window` of its models times 16 bytes (`Bod
 codecs that read a request are given that figure, never less than Spring's own 256 KiB. Those that read an answer, a
 non-streamed chat answer of an engine among them, are given it without the 16 MiB that is there for the pictures of a
 request; the engines' `/metrics` page and usage-service are read with that one too. What an engine answers to [a
-picture request](inference.md#a-picture-request) is the exception: a second client reads it with 16 MiB, for bytes and
+picture request](inference.md#a-picture-request), or to [a request to transcribe](inference.md#a-request-to-transcribe), is the exception: a second client reads it with 16 MiB, for bytes and
 for pieces, whatever the models are. A model with a
 window of 1,048,576 tokens takes bodies of up to 1,048,576 × 16 = 16,777,216 bytes (16 MiB), and a smaller model
 in the same service is still held to its own bound. With image models alone, which have no window, and the registry off,
-the figure is 256 KiB, so that a chat request is told 400 `model_not_chat`; [a picture request](inference.md#a-picture-request)
+the figure is 256 KiB (with transcription models alone, which have no window either, the path of sound has
+[its own](#the-bound-for-sound)), so that a chat request is told 400 `model_not_chat`; [a picture request](inference.md#a-picture-request)
 has its own cap of 32 KiB, and [a request for vectors](inference.md#a-request-for-vectors) or [to rerank](inference.md#a-request-to-rerank) one of 4 MiB. The latter is held
 to the largest bound as well, which is under 4 MiB where the registry is off and every configured model is small and
 reads no pictures. A model that reads pictures takes 16 MiB at least, their base64
@@ -28,8 +29,8 @@ bound first, on the head of the request and before the model is known (`BodyDrai
 `request_too_large` (where pictures can be sent the message names the sizes), ahead of `context_length_exceeded`, which needs the model and so comes after the parse. A
 body with no declared length is cut by the codecs as it is read, with the same `request_too_large`, and the rest of it is not read first (no caller
 sends one, the gateway requires a length: [gaps](../reference/gaps.md)). A non-streamed
-chat, rerank or picture answer of an engine that is longer than what is read of an answer is the engine's failure (a 502), no longer a 413. A whole answer of an
-engine is also held to a number of pieces taken from the limit it is read with (the 16 MiB for a picture answer); one
+chat, rerank, transcription or picture answer of an engine that is longer than what is read of an answer is the engine's failure (a 502), no longer a 413. A whole answer of an
+engine is also held to a number of pieces taken from the limit it is read with (the 16 MiB for a picture or a transcription); one
 event of a stream is held to a fixed 1 MiB, in at
 most 4,096 lines and pieces ([the relay](../requests/relay.md)).
 
@@ -46,8 +47,8 @@ and cut over that.
 
 ## The bound for sound
 
-The transcription path, `POST /v1/audio/transcriptions`, is bounded and budgeted ahead of its route: inference-service
-has no route for it yet. Where sound can be sent (a configured model has `task: transcription`, or the registry is on) it
+The transcription path, `POST /v1/audio/transcriptions` ([a request to transcribe](inference.md#a-request-to-transcribe)),
+has a bound of its own and is counted in the budget. Where sound can be sent (a configured model has `task: transcription`, or the registry is on) it
 takes a declared length of up to 26 MiB (27,262,976 bytes: a sound file of 25,000,000 bytes and the fields around it), and
 one byte more is 413 `request_too_large` with a message that names no picture size. Where sound cannot be sent the path
 has the bound of every other route. The other routes keep their own bound either way. The parts of a
@@ -71,8 +72,8 @@ count: it is one more 413 in `http_server_requests_seconds_count` ([Observabilit
 
 ## The budget for bodies in flight
 
-The bound says how big one body may be, not how many may be in flight. A body is on the heap as text, as a parsed
-tree and as the text sent to the engine, so a burst of large ones could exhaust the heap and take every running
+The bound says how big one body may be, not how many may be in flight. A JSON body is on the heap as text, as a parsed
+tree and as the text sent to the engine, and a sound file as its bytes, so a burst of large ones could exhaust the heap and take every running
 stream with it. Before the body of a chat request, of a request for vectors or to rerank, or of one on the transcription path is read it reserves the length it
 declares from a budget of `carmona.inference.body.budget`, a tenth of the JVM's maximum heap unless the setting says otherwise (and never under 26 MiB where sound
 can be sent), and gives it back when its exchange ends, however it ends. With no declared length it reserves, on the transcription path, the
