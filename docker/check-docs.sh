@@ -178,6 +178,9 @@ check_values() {
   for p in docs/services/inference-configuration.md docs/operations/configuration-inference.md; do
     grep -qE "^\| \`pin\` \|" $p || fail "$p has no row for the replica key pin"
   done
+  # how many error codes get a refusal record, counted in the set inference-service holds
+  v=$(tr -d '\r\n' < $API_DIR/inference-service/src/main/java/ai/carmona/inference/RefusalRecords.java | grep -oE 'Set<String> CODES = Set\.of\([^)]*\)' | grep -oE '"[a-z_]+"' | wc -l || true)
+  said docs/reference/not-built.md "$v" "error codes qualify" "only "
   ok "values: key prefixes, batch retention, body caps, rate limits, tiers and Retry-After read from the code and found on their pages"
 }
 

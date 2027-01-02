@@ -80,6 +80,7 @@ breaks '`32MB`' 's/`32MB`/`64MB`/' docs/operations/configuration.md
 breaks 'tiers.standard' 's/requests-per-minute: 300,/requests-per-minute: 400,/' api/inference-service/src/main/resources/application.yaml
 breaks 'tiers.enterprise' 's/16 in flight/8 in flight/' docs/operations/configuration-inference.md
 breaks 'has no row for the replica key pin' '/^| `pin` |/d' docs/services/inference-configuration.md docs/operations/configuration-inference.md
+breaks '"only 23 error codes qualify"' 's/CODES = Set.of(/CODES = Set.of("one_more_code", /' api/inference-service/src/main/java/ai/carmona/inference/RefusalRecords.java
 # a value written with a thousands comma or a space before its unit says the same
 sed -i 's/3000 requests/3,000 requests/' "$work/docs/operations/configuration-inference.md"
 sed -i 's/burst 6000/burst 6,000/; s/`4MB` | Largest/`4 MB` | Largest/' "$work/docs/operations/configuration.md"
