@@ -18,8 +18,10 @@ picture request](inference.md#a-picture-request), or to [a request to transcribe
 for pieces, whatever the models are. A model with a
 window of 1,048,576 tokens takes bodies of up to 1,048,576 × 16 = 16,777,216 bytes (16 MiB), and a smaller model
 in the same service is still held to its own bound. With image models alone, which have no window, and the registry off,
-the figure is 256 KiB (with transcription models alone, which have no window either, the path of sound has
-[its own](#the-bound-for-sound)), so that a chat request is told 400 `model_not_chat`; [a picture request](inference.md#a-picture-request)
+the figure is 256 KiB, so that a chat request is told 400 `model_not_chat`. A transcription model has a window: with
+such models alone, and the registry off, the other routes are held to the biggest of their windows times 16 bytes, and a
+longer chat body is 413 `request_too_large` instead (the path of sound has [its own bound](#the-bound-for-sound)).
+[A picture request](inference.md#a-picture-request)
 has its own cap of 32 KiB, and [a request for vectors](inference.md#a-request-for-vectors) or [to rerank](inference.md#a-request-to-rerank) one of 4 MiB. The latter is held
 to the largest bound as well, which is under 4 MiB where the registry is off and every configured model is small and
 reads no pictures. A model that reads pictures takes 16 MiB at least, their base64

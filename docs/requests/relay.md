@@ -165,8 +165,9 @@ whole non-streamed answer.</figcaption>
     lines and pieces together, and never more characters than the
     [codecs' limit](../services/inference-request-limits.md#the-size-limit). Every other answer read from an engine (a
     whole answer, an error body, the `/metrics` and `/v1/models` pages) comes in at most one piece for every 256 bytes
-    of that limit. What is read for a [picture request](../services/inference.md#a-picture-request), its answer or its
-    error body, is held instead to the 16 MiB of its own client, in bytes and in pieces, whatever the models are, and the answer to a [request for
+    of that limit. What is read for a [picture request](../services/inference.md#a-picture-request) or a [request to
+    transcribe](../services/inference.md#a-request-to-transcribe), its answer or its error body, is held instead to the
+    16 MiB of a second client, in bytes and in pieces, whatever the models are, and the answer to a [request for
     vectors](../services/inference.md#a-request-for-vectors) to 96 MiB, of which none is held. Past
     a bound the reading ends and the connection is closed. To the caller it is the engine's failure:
     502 `engine_error` before the first event, the `engine_error` event and `[DONE]` after it. A vector answer past its
