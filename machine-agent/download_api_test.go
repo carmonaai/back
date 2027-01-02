@@ -1656,6 +1656,28 @@ func TestAFailureInALaterRepositoryKeepsWhatIsFinished(t *testing.T) {
 	}
 }
 
+// A repository that is fetched after the failed one would end well, and its success must not stand for the whole download.
+func TestAFailureInThePickedRepositoryFetchesNoFurtherOne(t *testing.T) {
+	d := twoRepos(t)
+	d.hub.onFile = func(w http.ResponseWriter, r *http.Request, stage, path string, data []byte) bool {
+		if path != "model.safetensors" {
+			return false
+		}
+		w.WriteHeader(http.StatusNotFound)
+		return true
+	}
+	d.put("d1", alsoBody("", pickedFiles, sideEntry))
+	s := d.wait("d1", "the end of the download", func(s dlStatus) bool { return s.Phase == "FAILED" || s.Phase == "DONE" })
+	if s.Phase != "FAILED" || s.Error == nil || *s.Error != "hf_not_found" {
+		t.Errorf("%+v, want FAILED with hf_not_found", s)
+	}
+	for _, h := range d.hub.seen("resolve") {
+		if slices.Contains(sideEntry.Files, h.path) {
+			t.Errorf("%s of the further repository was asked for", h.path)
+		}
+	}
+}
+
 func TestTheTokenGoesToThePickedRepositoryOnly(t *testing.T) {
 	d := twoRepos(t)
 	d.put("d1", alsoBody(goodToken, pickedFiles, sideEntry))
