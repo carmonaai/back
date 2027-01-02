@@ -81,7 +81,7 @@ This page is the overview. The rest of the service has pages of its own:
 
 ## The routes
 
-`InferenceApplication` declares four routes:
+`InferenceApplication` declares six routes:
 
 ```java
 RouterFunctions.route()
@@ -89,6 +89,8 @@ RouterFunctions.route()
     .GET("/v1/models/{*id}", chat::model)
     .POST("/v1/chat/completions", chat::chat)
     .POST("/v1/images/generations", chat::image)
+    .POST("/v1/embeddings", chat::embeddings)
+    .POST("/v1/rerank", chat::rerank)
 ```
 
 `GET /v1/models` and `GET /v1/models/{id}` are built from `carmona.inference.models` in configuration and from the
@@ -97,10 +99,11 @@ YAML entry ([Add a model](inference-add-a-model.md)) or registering one
 ([Registered models](inference-registered-models.md)); [why settings alone are enough](../decisions/0003-any-model-by-settings.md). A model that belongs to an organization is listed for that
 organization's keys only. Each model object has OpenAI's `id`, `object`, `created` and `owned_by`, then
 `context_window` and `max_output_tokens`, the model's own sizes, which a client needs to fit its requests to it (an image
-model has none, so it shows neither), `reasoning_efforts`, only for a model that lists levels of reasoning,
-`reads_images` (`true`), only for a model that reads pictures, and last `task`, `chat` or `image`, on every model.
-`POST /v1/chat/completions` is the one that matters; `POST /v1/images/generations` is [a picture request](#a-picture-request). There is no `GET /v1/embeddings`: it does not exist, and an OpenAI SDK that calls it gets a 404 from the
-gateway.
+model has none, so it shows neither; an `embedding` or `rerank` model writes no tokens, so it shows `context_window` only),
+`reasoning_efforts`, only for a model that lists levels of reasoning, `reads_images` (`true`), only for a model that reads
+pictures, and last `task`, `chat`, `image`, `embedding` or `rerank`, on every model. `POST /v1/chat/completions` is the
+one that matters; `POST /v1/images/generations` is [a picture request](#a-picture-request), `POST /v1/embeddings`
+[a request for vectors](#a-request-for-vectors) and `POST /v1/rerank` [a request to rerank](#a-request-to-rerank).
 
 The service has a second port, 8081, which is never published and never routed. It serves `health`, `prometheus`,
 `reconcile` (engine counters against stored usage, on demand) and `drain`, which takes an engine replica out of
@@ -121,7 +124,7 @@ Exactly these fields are copied through: `messages`, `temperature`, `top_p`, `st
 A field that is not on the list is dropped, with exceptions that are refused instead with
 400 `unsupported_parameter`: a `response_format` the model cannot be given (below), a `logprobs` that is not `false`,
 `top_logprobs`, `logit_bias`, and the refused cases of `chat_template_kwargs` (a member other than `enable_thinking`, a value that is not a boolean, or thinking switched off on a model with no switch; see [Reasoning level](#reasoning-level)). `user`, `metadata`, `top_k` and `min_p` are ignored without an error. The service
-sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in two cases, below), and, on every request to a vLLM engine, `priority` and
+sets `model`, `n = 1`, `stream`, `stream_options` when streaming, `max_tokens` (left out in two cases, below), and, on every chat request to a vLLM engine, `priority` and
 `cache_salt` (an engine of another kind, basalt, gets neither). That list is the point: a client cannot choose its own scheduling priority, cannot ask for multiple
 completions, cannot claim a larger output budget than the model allows, and cannot pass a vLLM extension, a
 `chat_template_kwargs` of its own or a user id through to the engine. The engine settings a client does steer are the
@@ -151,9 +154,9 @@ other engine.
 
 `max_completion_tokens`, unless it is `null`, wins over the older `max_tokens`, and a named number may be anything from 1 to the model's `max-output`. A deployment
 the platform launches registers its context window as `max-output`, so the longest answer it takes is the window; one that was already running
-keeps the number it registered, at most 8,192, until its next start. A non-streamed answer has 600 seconds, so stream a long one: a stream has no
+keeps the number it registered, at most 8,192, until its next start. A non-streamed chat answer has 600 seconds, so stream a long one: a stream has no
 total limit. It is ended when its engine is silent for 30 seconds while asked for the next event, or when its caller takes nothing for 30 seconds while
-part of it waits to be written. A non-streamed answer whose caller takes nothing of it for that long is closed too,
+part of it waits to be written. A non-streamed chat, rerank or picture answer whose caller takes nothing of it for that long is closed too,
 and stays `ok` and billed, for the engine had answered. On an organization's own deployment a named number above the window less the input estimate
 cannot fit beside the prompt, so it is shortened to the estimated room below. When that room is smaller than its margin, also when the estimate
 alone is over the window, no `max_tokens` goes upstream: the engine gives what is left of the window, or refuses a prompt that is over it, which is
@@ -193,7 +196,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 
 | Status | `code` | When |
 |---|---|---|
-| 413 | `request_too_large` | the declared length is over the largest body any model takes ([16 MiB at least](inference-request-limits.md#the-size-limit) where pictures can be sent, and the message then names the sizes), or a body with no declared length passes it as it is read |
+| 413 | `request_too_large` | the declared length is over the largest body any model takes ([16 MiB at least](inference-request-limits.md#the-size-limit) where pictures can be sent, and the message then names the sizes), or a body with no declared length passes it as it is read; or a [request for vectors](#a-request-for-vectors) or [to rerank](#a-request-to-rerank) is over 4 MiB |
 | 503 | `server_busy` | the bodies the service holds at once would pass the [body budget](inference-request-limits.md), or those of the caller's organization its share of it; answered before the body is read. Also a second body of more than [100,000 values, names and brackets](inference-request-limits.md#the-size-limit) of JSON while one is held, answered after the body is read |
 | 401 | `invalid_api_key` | the identity headers are missing, or `tier` is not `trial`, `standard` or `enterprise` |
 | 400 | `invalid_batch_line` | a `batch-line` header that is not `{batchId} {line} {batchCreatedAt}` (only batch-service sends one) |
@@ -201,8 +204,11 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 400 | `invalid_json` | the body is not JSON, or not a JSON object |
 | 503 | `server_busy` | the [registry](inference-registered-models.md) is on, its list has not been read since the start, and `model` is not a configured one: it cannot be said not to exist |
 | 404 | `model_not_found` | `model` is not one the caller may see: not configured, not registered, or registered for another organization |
-| 400 | `model_not_chat` | the model's `task` is `image`: it creates images and answers no chat request, so no engine is called |
-| 400 | `model_not_image` | a [picture request](#a-picture-request) for a model whose `task` is `chat` |
+| 400 | `model_not_chat` | the model's `task` is not `chat`: the message says what the model does (`image`, `embedding` or `rerank`), and no engine is called |
+| 400 | `model_not_image` | a [picture request](#a-picture-request) for a model whose `task` is not `image`; the message says what the model does |
+| 400 | `model_not_embedding` | a [request for vectors](#a-request-for-vectors) for a model whose `task` is not `embedding`; the message says what the model does |
+| 400 | `model_not_rerank` | a [request to rerank](#a-request-to-rerank) for a model whose `task` is not `rerank`; the message says what the model does |
+| 400 | `invalid_request` | a [request for vectors](#a-request-for-vectors) or [to rerank](#a-request-to-rerank) with a field that is not taken or a bad value of one, token numbers, no text, an empty one or more than 1,024, `dimensions` the engine refused, or over 10,000 values, names and brackets of JSON (which is checked first) |
 | 413 | `context_length_exceeded` | the body is larger than the model's `context-window × 16` bytes, or, for a model that reads pictures, than that or 16 MiB, whichever is more |
 | 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
 | 400 | `unsupported_parameter` | a `response_format` that is not `text`, `json_object` or a `json_schema` with a name and a schema, or JSON output on an engine other than vLLM; `logprobs`, `top_logprobs` or `logit_bias`; and, for `chat_template_kwargs`, a `chat_template_kwargs` that is not an object, a member other than `enable_thinking`, a value that is not a boolean, thinking switched off on a model with no switch, or `reasoning_effort` `none` with `enable_thinking` `true` (except on a model that lists `none` as a level; [Reasoning level](#reasoning-level)) |
@@ -221,7 +227,7 @@ in the order the checks run, except that a 413 for a body with no declared lengt
 | 503 | `engine_timeout` | the engine did not answer within the first-event, idle or response timeout |
 | 502 | `engine_error` | the engine answered 5xx, or a 4xx that is not a JSON error, or 401 or 403, or answered 200 with no usable body, or with one [past what is read of it](../requests/relay.md) |
 | 400 | `context_length_exceeded` | the engine refused the prompt, or the prompt with the answer, as over its context window; the message is ours |
-| 4xx | `engine_rejected` | the engine refused the request with any other 4xx and a JSON error body (also as the first event of a stream), passed on as it was (for a picture request, with a fixed message instead of the engine's body) |
+| 4xx | `engine_rejected` | the engine refused the request with any other 4xx and a JSON error body (also as the first event of a stream), passed on as it was (for a picture request, a request for vectors and one to rerank, with a fixed message instead of the engine's body) |
 | 500 | `internal_error` | anything else |
 
 The **`Retry-After`** values are these. A 429 from admission carries `retry-after` in whole seconds, at least 1, and
@@ -310,6 +316,40 @@ the usage event carries no tokens.
   started.
 - **Nothing the engine wrote** about a refused request is passed on, logged or kept: it may quote the prompt.
 
+## A request for vectors
+
+`POST /v1/embeddings` is read by `PoolingRequest`, whose fields are in the
+[API reference](../api/reference.md#post-v1embeddings). The body is at most 4 MiB (413 `request_too_large`) and 10,000
+values, names and brackets of JSON, counted before a tree of it is built; the bound of 16 bytes per token of the window
+is chat's and does not apply. What comes out is the request chat uses, with no `max_tokens`, so the refusals,
+admission, the queue, the slot and the usage event are the same code. The engine is sent the checked fields alone, with
+the organization's cache salt on a vLLM model, and no `priority`.
+
+- **Passed on as it arrives.** Vectors are megabytes, so the answer is never held. `VectorTap` reads each piece as it
+  goes by and keeps counts only: the vectors, the prompt tokens of `usage`, and whether the object closed. It reads at
+  most 96 MiB of an answer.
+- **Judged at the end.** The engine writes `usage` after the vectors, so a missing vector, no `usage` or JSON that
+  breaks on the way is found when bytes have gone out. The connection is then closed before the body ends, and the event
+  is an `error` one with the status 200. An empty body, or one that is not JSON from its first piece, fails before
+  anything is sent: 502 `engine_error`, which is the event's status too.
+- **One call.** It is never retried: no byte can go out twice, and a client retries a 5xx itself. The first byte has the
+  model's whole-answer time, each next piece its idle time.
+- **A slow reader** is disconnected when it takes nothing for the idle time, or is still taking the answer a whole-answer
+  time after its first byte. Until then it holds its slot.
+- **A caller that leaves** has the connection to the engine closed; the event is `cancelled`, with the input estimate.
+
+## A request to rerank
+
+`POST /v1/rerank` is read by `PoolingRequest` too, with the same cap, count of pieces and order of checks; its fields are
+in the [API reference](../api/reference.md#post-v1rerank). The engine is sent the checked fields, `return_documents:
+false` always (its own default sends every document back), the cache salt on a vLLM model and no `priority`. The input
+estimate counts the query once for each document, since the engine reads it so.
+
+Unlike vectors, the answer is small, so from there it goes the way of a non-streamed chat: held whole, retried once
+before it is answered, under the same timeout. `Tracker` writes the answer itself, from the engine's `id`, each
+result's `index` and `relevance_score`, and `usage.prompt_tokens`; anything without them is 502 `engine_error`. An
+engine's 4xx goes out in Carmona's words. No query, document or score is logged or kept.
+
 ## `flex`
 
 `service_tier: "flex"` is OpenAI's spare-capacity lane, and it is honest about what it buys: batch prices at
@@ -346,8 +386,9 @@ bill, and a client that could set `priority` would be scheduling itself ahead of
 **The tokens come back on their own hop.** A streaming answer is not a reply that exists at the end, so the
 diagram separates it: the client may be reading the first token while the last one has not been decided. That
 is also why the timeouts are what they are — a first token within 30 s, silence between tokens never longer
-than 30 s while the caller reads, and a whole non-streamed answer within 600 s (the shipped defaults; each model may
-set its own). A caller that takes nothing for the same 30 s while part of its answer, streamed or not, waits to be
+than 30 s while the caller reads, and a whole non-streamed answer within 600 s (for [vectors](#a-request-for-vectors)
+the 600 s are for the first byte, each next piece has 30 s, and the caller has until 600 s after that byte to take it
+all; these are the shipped defaults, and each model may set its own). A caller that takes nothing for the same 30 s while part of its answer, streamed or not, waits to be
 written is disconnected. The time runs only on a write that cannot be taken: an answer that fits in the buffers on the way ends
 `ok` and nothing is closed ([The end, however it ends](../requests/ending.md)).
 
@@ -364,14 +405,15 @@ that is over rather than one in flight.
   one is a restart or a registration; which one takes a request is [the replica choice](../inference/replicas.md), and the
   in-flight slots are leases in Valkey ([why](../decisions/0001-slot-leases-in-shared-store.md)). Discovery from the platform comes when the fleet is elastic, and failover of
   a request to another replica would need a second lease ([Routing](../inference/routing.md)).
-- **There is no `GET /v1/embeddings`**, and the model list is the configuration plus what is registered, not a
-  catalogue of every model an engine could serve.
+- **The model list is the configuration plus what is registered**, not a catalogue of every model an engine could
+  serve.
 - **Tracing is not wired**, so a request id is the only thing joining these logs to the gateway's.
 
 ## Where to look
 
-- [InferenceApplication.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/InferenceApplication.java) — the four routes, in full.
+- [InferenceApplication.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/InferenceApplication.java) — the six routes, in full.
 - [ChatRequest.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ChatRequest.java) — the allowlist, the refusals and the flex lane.
+- [PoolingRequest.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/PoolingRequest.java) and [VectorTap.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/VectorTap.java) — a request for vectors, and how its answer is read.
 - [ApiError.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ApiError.java) and [ApiErrorHandler.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/ApiErrorHandler.java) — every code and status above, and the `Retry-After` of a 503.
 - [Caller.java](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/java/ai/carmona/inference/Caller.java) — the identity headers and the batch line.
 - [application.yaml](https://github.com/carmonaai/back/blob/main/api/inference-service/src/main/resources/application.yaml) — the tiers, the timeouts and the model list.

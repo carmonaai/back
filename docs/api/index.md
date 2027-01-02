@@ -11,7 +11,7 @@ three surfaces.
 
 | Surface | Paths | Who calls it | Credential |
 |---|---|---|---|
-| Inference API | `/v1/models`, `/v1/chat/completions`, `/v1/images/generations`, and the Files and Batch API under `/v1/files` and `/v1/batches` | your application, with an OpenAI SDK or plain HTTP | an API key |
+| Inference API | `/v1/models`, `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank`, and the Files and Batch API under `/v1/files` and `/v1/batches` | your application, with an OpenAI SDK or plain HTTP | an API key |
 | Console API | `/auth/*`, `/accounts/*`, `/organizations/*`, `/billing/*`, `/usage/*` | the console, or a script that manages an organization | an access token (JWT) |
 | MCP | `/mcp` | an AI client | a personal token |
 
@@ -87,7 +87,8 @@ over 1 MB is 413 `request_too_large`, and a browser `Origin` that is not a conso
 | A call the scope of a personal token does not allow, at the gateway | 403 | `not_for_personal_tokens` |
 
 Credit is asked only where reais are spent. A model the organization registered for itself (`org-`) is never charged
-per token, so it is served at zero credit (a chat completion or [a picture](reference.md#post-v1imagesgenerations)), and listing and reading models is free. A public model, files and batches
+per token, so it is served at zero credit (a chat completion, [a picture](reference.md#post-v1imagesgenerations),
+[vectors](reference.md#post-v1embeddings) or a [rerank](reference.md#post-v1rerank)), and listing and reading models is free. A public model, files and batches
 need credit; under the `prod` profile files and batches are a 404 `not_found` before that. The balance check fails closed: if the gateway cannot read it, the answer is 503, not a free request. A 402 is
 not a 429 on purpose: SDKs retry a 429, and retrying cannot add credit. deployment-service writes the same word in the console's problem shape: 402 `insufficient_balance` for a launch or a resume at zero credit, and 503 `billing_unavailable` when it cannot read the balance ([the errors of the deployment calls](reference-usage.md#errors-of-the-deployment-calls)).
 
@@ -102,7 +103,8 @@ These are checked before the key is looked at, so they apply to every caller.
   larger request is 413 `context_length_exceeded`. For a model that reads [pictures](reference.md#pictures) the
   bound is 16 MiB at least, and what is not picture still has to fit the window. A request over what
   inference-service reads for any model is 413 `request_too_large`, and so is a chat body of more than 1,000,000 values,
-  names and brackets of JSON.
+  names and brackets of JSON. A request for [vectors](reference.md#post-v1embeddings) or to [rerank](reference.md#post-v1rerank) is held to 4 MB and to 10,000
+  of them.
 - **Time.** A body that stops arriving for 10 seconds, or is not complete in 60 seconds, is cut: 408
   `request_timeout`, or a closed connection when the 60 seconds run out.
 - **Methods.** GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS reach the gateway; any other is 405
@@ -180,8 +182,11 @@ engine is called; nothing was generated.
 | Status | `code` | When |
 |---|---|---|
 | 400 | `invalid_json` | The body is not a JSON object |
-| 400 | `model_not_chat` | The model creates images (`task` `image` in [the model list](reference.md#get-v1models)) and answers no chat request |
-| 400 | `model_not_image` | `POST /v1/images/generations` for a model that does not create images (`task` `chat` in [the model list](reference.md#get-v1models)) |
+| 400 | `model_not_chat` | The model does not answer chat requests (its `task` in [the model list](reference.md#get-v1models) is `image`, `embedding` or `rerank`); the message says what it does |
+| 400 | `model_not_image` | `POST /v1/images/generations` for a model that does not create images (its `task` in [the model list](reference.md#get-v1models) is not `image`); the message says what it does |
+| 400 | `model_not_embedding` | `POST /v1/embeddings` for a model that does not make embeddings (its `task` in [the model list](reference.md#get-v1models) is not `embedding`); the message says what it does |
+| 400 | `model_not_rerank` | `POST /v1/rerank` for a model that does not rerank documents (its `task` in [the model list](reference.md#get-v1models) is not `rerank`); the message says what it does |
+| 400 | `invalid_request` | `POST /v1/embeddings` and `POST /v1/rerank` only: a field that is not taken or a bad value of one, or more than 10,000 JSON values, names and brackets. For [vectors](reference.md#post-v1embeddings) also token numbers instead of texts, no text, an empty one or more than 1,024, and `dimensions` the model does not take; to [rerank](reference.md#post-v1rerank) also no `query`, and `documents` that are not 1 to 1,024 texts, none empty |
 | 400 | `invalid_messages` | `messages` is missing, not an array, or empty |
 | 400 | `unsupported_content` | A message part the model does not take: anything but text, or, for a model that reads pictures, a part that is neither text nor a picture, or a picture outside [its limits](reference.md#pictures) |
 | 400 | `unsupported_n` | `n` is present, not `null` and not 1 |
@@ -192,9 +197,9 @@ engine is called; nothing was generated.
 | 400 | `control_token_in_content`, `invalid_role`, `nesting_too_deep` | The request guard refused the content, a message role, or the nesting |
 | 404 | `model_not_found` | The model does not exist, or belongs to another organization (the same answer) |
 | 413 | `context_length_exceeded` | The body is larger than the model's context window allows ([pictures](reference.md#pictures) apart) |
-| 413 | `request_too_large` | The body is over what the service reads (where pictures can be sent the message names the sizes), or holds more than 1,000,000 values, names and brackets of JSON |
+| 413 | `request_too_large` | The body is over what the service reads (4 MB for a request for vectors or to rerank; where pictures can be sent the message names the sizes), or, for chat, holds more than 1,000,000 values, names and brackets of JSON |
 | 429 | `rate_limit_exceeded`, `model_busy`, `resource_unavailable` | See the limits below |
-| 400 | `context_length_exceeded` | The engine counted the prompt, and it does not fit the context window (a basalt engine counts the answer asked for with it). The message names the window and the input tokens, each when the engine told it. A vLLM engine takes `max_tokens` only as an upper bound: a prompt that leaves room for at least one token is answered, and the answer is cut at the room left, with `finish_reason` `length`. A prompt that leaves no room for one token gets this code |
+| 400 | `context_length_exceeded` | The engine counted the prompt, and it does not fit the context window (a basalt engine counts the answer asked for with it). The message names the window and the input tokens, each when the engine told it. A vLLM engine takes `max_tokens` only as an upper bound: a prompt that leaves room for at least one token is answered, and the answer is cut at the room left, with `finish_reason` `length`. A prompt that leaves no room for one token gets this code. A text of a [request for vectors](reference.md#post-v1embeddings) that is longer than the window gets it too, and the message names `truncate_prompt_tokens`. So does a query and a document of a [request to rerank](reference.md#post-v1rerank) that are together longer than the window |
 | 502 | `engine_error` | The engine failed, sent no answer, or sent one [past what is read of it](../requests/relay.md). An engine that died while the agent in front of it is up is this too, on a machine of your own and on a rented one: the agent's door answers 502 for it |
 | 503 | `engine_unavailable` | No engine replica may take work, or the engine is unreachable |
 | 503 | `engine_timeout` | The engine did not answer in time |
@@ -202,7 +207,7 @@ engine is called; nothing was generated.
 | 503 | `server_busy` | The service is holding too many request bodies, from all callers or from your organization alone (whose share is half of the room and never smaller than one request of the largest size; a request still gets this code while others hold all of the room), or your body holds more than 100,000 JSON values, names and brackets and the instance [already holds one such body](../services/inference-request-limits.md#the-size-limit), or, with the registry on, it has not read the list of registered models since it started, so it cannot say that a model it does not know does not exist; `Retry-After: 5` |
 | 500 | `internal_error` | A failure in the service itself |
 
-When the engine itself refuses a chat request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. For a chat request, `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. A [picture request](reference.md#post-v1imagesgenerations) differs: nothing the engine wrote is passed on, so a 4xx with an `error` object keeps its status and is answered with the code `engine_rejected` and a fixed message. A 401 or 403, or a 4xx without an `error` object, is a 502 `engine_error` there too. The routes of the console services and
+When the engine itself refuses a chat request with a 4xx and an `error` object, you get the engine's own body and its own status, with no Carmona `code`. The text may quote your request back to you. The one exception is a prompt over the context: that is the `400 context_length_exceeded` above, in Carmona's words. A request the engine refused with a 4xx counts no input tokens and is not billed. A 401 or 403 from the engine, or a 4xx without an `error` object, is a 502 `engine_error` instead. All of this holds too for a streamed request that the engine refuses only after it has answered its stream with 200, in an `error` event before any of the answer (vLLM can refuse a schema this way): you get the HTTP error, not a stream. Such an event with a code that is no 4xx, or with no code, is a 502 `engine_error`. For a chat request, `engine_rejected` appears only in the usage record's `errorCode`, never in an answer. A [picture request](reference.md#post-v1imagesgenerations) differs: nothing the engine wrote is passed on, so a 4xx with an `error` object keeps its status and is answered with the code `engine_rejected` and a fixed message. A 401 or 403, or a 4xx without an `error` object, is a 502 `engine_error` there too. A [request for vectors](reference.md#post-v1embeddings) is handled as a picture request is, except that a text over the window is `context_length_exceeded` and `dimensions` the model does not take is `invalid_request`. A [request to rerank](reference.md#post-v1rerank) is handled the same way: a query and a document that are together over the window are `context_length_exceeded`. The routes of the console services and
 the Files and Batch API list their own codes in the reference.
 
 ## Rate limits
@@ -233,10 +238,10 @@ token is back. If Valkey is down the brake fails open, and each gateway replica 
 | `enterprise` | 3000 | 2,000,000 | 500,000 | 16 |
 
 An operator can give one model its own limits for a tier. Input tokens are estimated as the body's bytes divided
-by four; a [picture](reference.md#pictures) counts by its pixels, not by its bytes. A [picture request](reference.md#post-v1imagesgenerations) counts as one request and no tokens. Each running request sets aside its `max_tokens` against the output allowance, so a low `max_tokens`
+by four (for [vectors](reference.md#post-v1embeddings), the texts' bytes; to [rerank](reference.md#post-v1rerank), the documents' bytes and the query's once for each document); a [picture](reference.md#pictures) counts by its pixels, not by its bytes. A [picture request](reference.md#post-v1imagesgenerations) counts as one request and no tokens. Each running request sets aside its `max_tokens` against the output allowance, so a low `max_tokens`
 leaves room for more requests. Over a limit: 429 `rate_limit_exceeded`, with the message saying whether
 requests, input tokens or output tokens ran out, and `Retry-After`, `Retry-After-Ms`. Every answer from
-`/v1/chat/completions` that got this far carries `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`,
+`/v1/chat/completions`, `/v1/embeddings` and `/v1/rerank` that got this far carries `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`,
 `x-ratelimit-limit-tokens` and `x-ratelimit-remaining-tokens` (the token pair is the input allowance). A model you
 registered for your own organization (an id that starts with `org-`) has none of these limits, and so no `x-ratelimit-*`
 headers, unless its registration names limits for your tier. It is still bound by the flood brake above, your organization's
@@ -267,15 +272,20 @@ Usage is in the stream only when you ask: `"stream_options": {"include_usage": t
 `choices: []` and the `usage` object, and `usage: null` on the others. A non-streamed chat answer has `usage` when the engine reports it.
 
 The engine must send its first event within 30 seconds and a next event within 30 seconds of the last, counted only
-while your client is taking the stream; a non-streamed answer has 600 seconds. A client that hangs up on a chat
+while your client is taking the stream; a non-streamed chat answer has 600 seconds. A client that hangs up on a chat
 request stops the generation, and the request is recorded as cancelled and billed the tokens generated and counted by
 then, which can be more than your client received. The same holds for a client that takes nothing for 30 seconds while part of its stream
 waits to be sent: its connection is closed, with no error event and no `[DONE]`. Where the service had read the
 engine's stream to its end, the request is recorded `ok`. The time runs only then: an answer
 that fits in the network buffers on the way, as most ordinary answers do, is sent in full, ends normally and nothing is
-closed. A non-streamed answer your client does not take is closed the same way, but the request ends normally and is
+closed. A non-streamed chat answer your client does not take is closed the same way, but the request ends normally and is
 billed in full, because the engine had answered it. Read an answer as it arrives; a model may set another time than 30
 seconds.
+
+An answer of [vectors](reference.md#post-v1embeddings) is not a stream of events but one JSON body, passed on as the engine
+writes it: a failure after its first byte closes the connection before the body ends. A client that does not take it is
+disconnected too, and while the service is still reading it from the engine the request is recorded as cancelled and
+billed the estimated input.
 
 A [picture request](reference.md#post-v1imagesgenerations) is not stopped by a client that hangs up: the engine goes
 on, the request keeps its slot and your organization's place for a picture until the engine has answered or the time

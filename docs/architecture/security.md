@@ -17,9 +17,9 @@ engine's own memory.
   <title id="sec-title">A /v1 request passing three gates, and what each one refuses</title>
   <desc id="sec-desc">A client sends a request to the gateway. Before authentication, the framing, URL and
   size checks can refuse it with a 400, 411 or 413. Then the API key is checked by format, hash and cached
-  lookup, which answers 401. Then the organization's credit flag answers 402, except on the chat, picture and model
-  paths, where inference-service answers it for a public model. A request that passes all three reaches
-  inference.</desc>
+  lookup, which answers 401. Then the organization's credit flag answers 402, except on the chat, picture, vector,
+  reranking and model paths, where inference-service answers it for a public model. A request that passes all three
+  reaches inference.</desc>
 
   <defs>
     <marker id="sec-arrow-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6"
@@ -83,8 +83,8 @@ engine's own memory.
 <figcaption>Every <code>/v1</code> request passes the same three gates in the same order, and each gate has exactly one
 way out: the framing checks (step 1) refuse a body whose length can be read two ways, authentication (step 2)
 refuses a key without ever touching the database for a malformed one, and the credit flag (step 3) refuses an
-organization whose prepaid balance is spent (on the chat, picture and model paths, inference-service does it, for a
-public model alone). What reaches inference (step 4) carries identity headers and no
+organization whose prepaid balance is spent (on the chat, picture, vector, reranking and model paths,
+inference-service does it, for a public model alone). What reaches inference (step 4) carries identity headers and no
 <code>Authorization</code> header at all.</figcaption>
 </figure>
 
@@ -108,7 +108,7 @@ public model alone). What reaches inference (step 4) carries identity headers an
    Valkey or auth-service is down, the answer is a 503, not a pass.
 4. **Credit is the last gate.** billing-service sets `no_credit:{org}` when `balance + credit_limit ≤ 0`, and
    the gateway turns the flag into `402 insufficient_balance` before the request is forwarded. The exception is
-   `/v1/chat/completions`, `/v1/images/generations` and the `/v1/models` paths: there the request is forwarded with `credit: none`, and
+   `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank` and the `/v1/models` paths: there the request is forwarded with `credit: none`, and
    inference-service refuses a public model and serves the organization's own, which is never charged per token.
 5. **What is forwarded carries identity, not credentials.** `IdentityHeadersFilter` strips the client's
    copy of twenty-two named headers: `id-account`, `id-organization`, `id-api-key`, `tier`, `credit`, `batch-line`,
@@ -249,7 +249,7 @@ A launch makes the platform start an engine on a machine, so deployment-service 
 What this does not protect, in the order of the [ADR 0011](../decisions/0011-a-machine-is-driven-by-an-agent-that-starts-one-allowed-engine.md):
 
 - **The link to the agent is plain `http`.** The private network between the stack and the machine is assumed to encrypt its own traffic. The engine's key crosses it on the way to the agent. A machine reached across the open internet runs the agent in TLS mode instead, and the backend's clients of it trust one pinned certificate and never fall back to `http`.
-- **The engine's control routes ask no key.** The engine is published on loopback, and the network reaches it only through [the agent's door](../operations/own-machine.md#the-engines-port), which passes five requests. A process on the machine, and another container on its default bridge network, still reach the engine's own port.
+- **The engine's control routes ask no key.** The engine is published on loopback, and the network reaches it only through [the agent's door](../operations/own-machine.md#the-engines-port), which passes seven requests. A process on the machine, and another container on its default bridge network, still reach the engine's own port.
 - **The Docker socket is root on the machine**, and the agent holds it. The key, a port that only the private network reaches, the digest allow list, the closed flag table and the missing shell are what limit the agent.
 - **The network of the engine is open.** The engine container sits on Docker's default bridge network and can open connections to the machine's local network. The network is not closed. The [runbook](../operations/own-machine.md#close-the-network-of-the-engine) names the two mitigations, and neither is applied for you.
 

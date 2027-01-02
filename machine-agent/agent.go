@@ -88,7 +88,7 @@ var flags = map[string]rule{
 	"--served-model-name":      {matches(nameRe)},
 	"--host":                   {exactly("0.0.0.0")},
 	"--port":                   {exactly("8000")},
-	"--max-model-len":          {between(256, 1048576)},
+	"--max-model-len":          {between(16, 1048576)}, // under 256 only beside --runner: see validate
 	"--max-num-seqs":           {between(1, 64)},
 	"--max-num-queued-reqs":    {between(1, 64)},
 	"--shutdown-timeout":       {exactly("600")},
@@ -104,6 +104,9 @@ var flags = map[string]rule{
 	"--enable-per-request-metrics":   {},
 	"--enable-auto-tool-choice":      {},
 	"--language-model-only":          {}, // a model that reads images, run without pictures: no image tower is built
+
+	// An engine that makes embeddings or reranks, and answers no chat.
+	"--runner": {exactly("pooling")},
 
 	// vLLM serving pictures (the recipe's three, each one fixed text): at most four a request and no video or audio, no processor cache, and a name that
 	// resolves nowhere as the only web domain a picture is taken from.
@@ -196,6 +199,12 @@ func validate(allowed []string, r request) *refusal {
 		i++
 		if i >= len(a) || strings.HasPrefix(a[i], "-") || !rl.ok(a[i]) {
 			return notAllowed(t)
+		}
+	}
+	// Only a pooling engine has a window under 256 (a sentence model's own can be 128). A chat engine keeps that floor.
+	if seen["--max-model-len"] && !seen["--runner"] {
+		if n, _ := strconv.Atoi(a[slices.Index(a, "--max-model-len")+1]); n < 256 {
+			return notAllowed("--max-model-len")
 		}
 	}
 	for _, f := range table.required {

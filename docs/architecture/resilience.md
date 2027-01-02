@@ -114,8 +114,9 @@ a retry would replay tokens the client has — the stream carries the error and 
    cannot be taken the caller's connection is closed and the request ends `cancelled` (`ok` where the engine's stream had
    been read to its end and all of it handed on to the connection), not as an error
    ([Ending](../requests/ending.md)). The time runs only on such a write: an answer that fits in the buffers on the way
-   is written in full, ends `ok` and nothing is closed. A non-streamed answer its caller does not take is closed the same
-   way and stays `ok`, for the engine had answered. A `TimeoutException` is not retried: an engine that is
+   is written in full, ends `ok` and nothing is closed. A non-streamed chat, rerank or picture answer its caller does not take is
+   closed the same way and stays `ok`, for the engine had answered; an answer of vectors still being read from the engine
+   ends `cancelled`, as a stream does. A `TimeoutException` is not retried: an engine that is
    not answering is busy, so it maps to `503 engine_timeout`.
 4. **The engine dies after the first token.** The response is committed, so no status code can be rewritten.
    `ChatHandler` ends the stream with an OpenAI-shaped error event followed by `data: [DONE]`, and the usage
@@ -129,13 +130,13 @@ a retry would replay tokens the client has — the stream carries the error and 
 
 | Hop | Connect | Read | Set in |
 |---|---|---|---|
-| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions`, `/v1/images/generations` and `/v1/models` 660 s, files and batches 60 s, `/mcp` 60 s, a deployment launch, the verbs on a deployment and the change of its model 25 s, the catalog reads, the fit of a deployment and the swap check 20 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
+| gateway → any route | 1000 ms | 15 s default; `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank` and `/v1/models` 660 s, files and batches 60 s, `/mcp` 60 s, a deployment launch, the verbs on a deployment and the change of its model 25 s, the catalog reads, the fit of a deployment and the swap check 20 s, the deployment request log 30 s | `application.yaml`, per-route `metadata` |
 | Feign clients (account, auth, usage, billing, batch, model, organization, deployment services) | 1000 ms | 3 s; 5 s for deployment → model, deployment → billing and deployment → batch | `spring.cloud.openfeign.client.config.<name>` |
 | gateway → auth (key lookup, JWKS) | 1000 ms | 2 s | `GatewayApplication` |
 | mcp-service → gateway (a tool's calls) | 2000 ms | 30 s; no redirect, no retry; an answer cut at 8 MiB | `Gateway` |
 | inference → model-service (registered models) | 1000 ms | 5 s a page, 30 s a whole read, 2 s for the first read | `ModelRosterSync` |
 | inference → engine, first event | 1000 ms | 30 s (`ttft-timeout`, global; per model if the entry sets one; an optional prefill allowance can raise it for a long prompt) | `Engine`, `InferenceProperties` |
-| inference → engine, whole non-streamed answer | — | 600 s (`response-timeout`, global; a model's own is at most this) | same |
+| inference → engine, whole non-streamed answer | — | 600 s (`response-timeout`, global; a model's own is at most this). An answer of vectors is passed on as it arrives: the 600 s are the time to its first byte, each next piece has 30 s (`idle-timeout`), and the write to the caller is cut 600 s after that byte | same |
 | inference → usage-service (usage relay) | 1000 ms | 5 s | `UsageReporter` |
 | deployment → Hugging Face (a model's facts) | 3 s | 6 s for the whole exchange of each request; no retry; a [file of the repository](../services/catalog.md#reading-a-file-of-a-repository) is read behind at most one redirect, the API's answer behind none; four checks at once, the fifth is `503 model_facts_unavailable`; an [image model](../services/catalog.md#image-models-by-name) takes one of the four and is also read one at a time (a second one, or one beside a catalog lookup of an image model, is the same `503`), and no file of it is asked later than 14 s after it began (a request in flight may take its own 6 s per exchange more); bodies cut at 2 MiB and 4 MiB (`config.json`), and a body over a cap is `model_not_servable`, never a 503 (the tensor index a launch may read for [drafting](../services/catalog.md#what-a-launch-runs) is cut at 4 MiB too, and whatever goes wrong with it only means no drafting); of an [image repository](../services/catalog.md#image-models-by-name) a `README.md` over 256 KiB refuses nothing (the class's steps and guidance are used) and a safetensors header over 32 MiB is `model_facts_incomplete`; a [GGUF header](../services/catalog.md#gguf-repositories) is read in windows of at most 16 MiB, and an answer longer than its window is `model_facts_unavailable`, a 503 | `ModelFacts` |
 | deployment → Hugging Face (the catalog's list and lookup) | 3 s | 6 s for the whole exchange of each request; no retry, no redirect followed but the one of a [file's read](../services/catalog.md#reading-a-file-of-a-repository); two at a time (a third waits up to 5 s for a place, at most eight wait, then a bare `503`), the operations 1 s apart; an API answer cut at 2 MiB and `config.json` at 4 MiB; a lookup body over a cap is `model_not_servable`, never a 503 (of an image repository a `README.md` over 256 KiB refuses nothing, and a safetensors header over 32 MiB is `model_facts_incomplete`), and a list page over its cap keeps its whole rows; an [image model](../services/catalog.md#image-models-by-name) is read one at a time, and no file of it is asked later than 14 s after the request began (a request in flight may take its own 6 s per exchange more) | `HuggingFaceReads`, `ModelFacts` |
@@ -159,7 +160,7 @@ At the gateway, the two routes that can absorb a flood have both, and the route 
 
 | Route | Breaker | Bulkhead (`metadata.max-concurrent`) | Fallback code |
 |---|---|---|---|
-| `inference` (`/v1/chat/completions`, `/v1/images/generations`, `/v1/models`, `/v1/models/**`) | `inference` | 96, at most 64 for one organization | `inference_unavailable` |
+| `inference` (`/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank`, `/v1/models`, `/v1/models/**`) | `inference` | 96, at most 64 for one organization | `inference_unavailable` |
 | `batch` (`/v1/files**`, `/v1/batches**`) | `batch` | 16 | `batch_unavailable` |
 | `mcp` (`/mcp`) | none | 64 | — |
 | console routes | none | none | — |
@@ -189,13 +190,13 @@ excluded from the count, because a service that answers "no such organization" i
 |---|---|---|---|
 | `401` | `invalid_api_key` | gateway | unknown, revoked and expired keys are deliberately indistinguishable |
 | `403` | `organization_not_active` | gateway | the key is real; the tenant is not |
-| `402` | `insufficient_balance` | gateway (`no_credit:{org}`, on `/v1` paths other than chat, pictures and models) or inference (a public model: chat, pictures and batch lines) | **not** OpenAI's `429 insufficient_quota`, "because SDKs retry 429s, and retrying can't add credit" |
+| `402` | `insufficient_balance` | gateway (`no_credit:{org}`, on `/v1` paths other than chat, pictures, vectors, reranking and models) or inference (a public model: chat, pictures, vectors, reranking and batch lines) | **not** OpenAI's `429 insufficient_quota`, "because SDKs retry 429s, and retrying can't add credit" |
 | `429` | `rate_limit_exceeded`, `model_busy`, `resource_unavailable`, `gateway_busy` | inference admission (the rate buckets, the organization's cap, the tier's share of slots, flex), gateway flood brake, gateway bulkhead, auth-service's count of [wrong sign-in passwords](../services/auth.md#wrong-passwords-at-sign-in), account-service's [turns](../services/account.md#passwords) for password checks | the caller's own limit: `retry-after` says when to come back, with `retry-after-ms` beside it from the gateway and inference-service; `gateway_busy` is a route's capacity or an organization's share of it, not a fault. A password check that got no turn is not the caller's own limit and has no `retry-after`: repeat the call |
 | `503` | `engine_unavailable`, `engine_timeout`, `service_unavailable`, `inference_unavailable`, `batch_unavailable`, `credit_check_unavailable`, `server_draining`, `model_switching` | inference, `UpstreamFailureHandler` and the key lookup (the gateway) | a dependency or a restart, not the caller: `Retry-After` is 1 s while draining, 5 s for a failed lookup or an engine 503, 30 s for an open breaker, half of the seconds left (5 to 60) for `model_switching` |
 | `502` | `engine_error` | inference | the engine failed or sent something that is not an answer: a 5xx, a 4xx without an OpenAI-shaped body (one with such a body is the 4xx `engine_rejected`, with the engine's own status), a refusal of our own key (401 or 403), or a 200 with no answer in it (non-streamed chat: empty, not JSON, no `choices` array; a picture: anything but exactly one `data[0].b64_json` that starts like the asked kind; streamed: no event at all, or `[DONE]` alone), or an answer [past what is read of one](../requests/relay.md) |
 
 Only the 429 and the 503 name a time to come back; the 402 and the 403 do not — which is why the credit gate is a 402.
-inference-service answers a 402 itself for a public model only: on a chat or picture call the gateway marked
+inference-service answers a 402 itself for a public model only: on a chat, picture, vector or rerank call the gateway marked
 `credit: none` (an organization's own model is served), and
 on a batch line, which reaches it without the gateway. For a batch line it reads the same `no_credit` flag, and a
 failed read is a `503 credit_check_unavailable`.
@@ -227,7 +228,7 @@ so when the lease store is down each replica admits on its own share of the slot
   Valkey stream and relayed afterwards. `docker/smoke.sh` stops usage-service, runs three chats to a 200,
   SIGKILLs inference-service and restarts it: all three usage events still arrive, once each. Billing before
   answering was rejected — it puts a database write in the latency of every request.
-- **Retry only where it is invisible.** A picture request is never retried. For chat, one retry before the first byte, for a connection error or an engine
+- **Retry only where it is invisible.** A picture request and a request for vectors are never retried. For chat and reranking, one retry before the first byte, for a connection error or an engine
   5xx. After that the tokens are already with the client, so a retry would duplicate them and the error
   travels inside the stream instead.
 - **The time limiter is disabled at the gateway**, because the route's own `response-timeout` is the deadline

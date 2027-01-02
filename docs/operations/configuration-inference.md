@@ -7,8 +7,8 @@ This page is part of the [configuration reference](configuration.md); that page 
 | Property | Env | Default | What it does |
 |---|---|---|---|
 | `ttft-timeout` | | `30s` | Longest wait for the first event from the engine. |
-| `idle-timeout` | | `30s` | Longest pause between events of a stream while the next one is asked for, and longest a caller may take nothing while part of an answer waits to be written to it, before its connection is closed: a stream then ends `cancelled`, or `ok` where the service had read the engine's stream to its end, and a non-streamed answer, which the engine had finished, stays `ok`. An answer that fits in the buffers on the way makes no write wait: it ends `ok` and nothing is closed. |
-| `response-timeout` | | `600s` | Longest wait for a non-streamed answer. Below the gateway's 660 s route timeout. |
+| `idle-timeout` | | `30s` | Longest pause between events of a stream, or between pieces of an [answer of vectors](../services/inference.md#a-request-for-vectors), while the next one is asked for, and longest a caller may take nothing while part of an answer waits to be written to it, before its connection is closed: a stream or an answer of vectors then ends `cancelled`, or `ok` where the service had read the engine's answer to its end, and a non-streamed chat, rerank or picture answer, which the engine had finished, stays `ok`. An answer that fits in the buffers on the way makes no write wait: it ends `ok` and nothing is closed. |
+| `response-timeout` | | `600s` | Longest wait for a non-streamed answer. For an answer of vectors it is the longest wait for its first byte, and then the write deadline, counted from that byte: a connection still being written to by then is closed. Below the gateway's 660 s route timeout. |
 | `admission-wait` | | `1500ms` | How long a paying tier at its in-flight cap waits for a slot before a 429. Trial, flex and batch requests are refused at once. May be 0. |
 | `max-connections` | | `64` | The engine connection pool. A full pool answers 503 after waiting about a second. The slots plus the queue of each replica must not exceed it. |
 | `lease-ttl` | | `30s` | A slot lease in Valkey expires this long after its last renewal. The holder renews every third of it, so a holder that dies frees its slots within one ttl. |
@@ -45,9 +45,9 @@ The most a body may be is not a setting. It is the larger of two numbers, times 
 | `created` | none | When the model became available, shown by `GET /v1/models/{id}` as Unix seconds. Required, not in the future. |
 | `url` or `replicas` | none | One engine address, or a list of replicas that supersedes it. A model needs one or the other. A replica may set its own `slots`, `queue`, `kv-tokens` and `pin`. |
 | `api-key` | none | The engine's key, for every replica. A secret, set in the environment. |
-| `task` | `chat` | `chat` or `image` (a model that creates images; it answers no chat request). |
-| `context-window` | none | Tokens per request, at least 1. Required for a chat model; an image model takes none. |
-| `max-output` | none | The cap on `max_tokens`, from 1 to the window. Required for a chat model; an image model takes none. |
+| `task` | `chat` | `chat`, `image` (a model that creates images), `embedding` or `rerank`. Only a `chat` model answers chat requests. |
+| `context-window` | none | Tokens per request, at least 1. Required for every `task` but `image`, which takes none. |
+| `max-output` | none | The cap on `max_tokens`, from 1 to the window. Required for a chat model; no other `task` takes one. |
 | `slots` | none | Requests one replica runs at once, at least 1. Required, on the model or on each replica. |
 | `queue` | none | Places that may wait at one replica. `0` is allowed. Required. |
 | `kv-tokens` | none | The replica's KV cache in tokens. The engine's own `vllm:cache_config_info` wins when it exposes one (a basalt engine: its `basalt_kv_cache_capacity_tokens` gauge). A llama.cpp engine has no such gauge and its `/metrics` is not read for the budget. The deployment service registers none for it: every slot owns its window and a waiting request holds none, so `slots` and `queue` are the limit. |

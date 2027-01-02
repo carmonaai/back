@@ -34,17 +34,22 @@ Four details are decisions rather than plumbing:
 
 - **The outcome is the event's status.** How a request ends — ok, an error of ours, or cancelled by a client
   that hung up or stopped reading its stream — sets `status`, and `Tracker` follows the request without keeping its text to be able to say
-  which happened.
+  which happened. A request for vectors is also `cancelled` when, while its answer is still being read from the engine, the client takes
+  nothing of its vectors for the idle time or is still taking them at the write deadline, and it is billed the input estimate.
 - **`mode` is `sync` unless the request came from batch-service, or asked for `flex`.** Both of those run in
   the lane with its own price rows, so both are recorded as `batch`.
 - **A batch line's event id is a name-based UUID of `(batch, line)`, and its `startedAt` is the batch's
   creation time.** So however many times a line is retried or a worker is killed, the event's identity is the
   same and it is stored, and billed, once.
 - **An engine's answer that is no answer is an error of ours.** A non-streamed chat answer with status 200 whose body
-  is empty, is not JSON or is not an object with a `choices` array, or a picture answer that is anything but exactly
+  is empty, is not JSON or is not an object with a `choices` array, a rerank answer without its results' scores or its
+  prompt tokens, or a picture answer that is anything but exactly
   one `data[0].b64_json` that starts like the asked kind, is the engine's failure: the caller gets 502 `engine_error`,
   the event is an `error` one, the slot is given back and
-  the failure is counted as any engine failure is. Nobody is billed for it, because usage-service leaves `error` events out of the window sums that
+  the failure is counted as any engine failure is. An answer of vectors that is not one vector for each text with its
+  `usage` is the same failure. An empty body, or one that is not JSON from its first piece, fails before anything is
+  sent: the caller gets that 502 and the event has its status. Any other fault is found when bytes have gone out: the
+  event is an `error` one with the status 200. Nobody is billed for it, because usage-service leaves `error` events out of the window sums that
   billing charges and out of the customer's summary ([Metering](metering.md)). The check reads the answer the tracker already parses for its usage, so
   there is no second parse, and nothing the engine sent reaches the caller's answer, the event or a log. An object with an empty `choices` array still
   passes: the rule is the shape, and the usage says what was spent. Before it, an engine that answered 200 with nothing was passed on as an empty 200 and
@@ -59,10 +64,10 @@ entry that was never confirmed is claimed again after `carmona.inference.usage-c
 ## Refusal records and the request id in the logs
 
 A request refused for an organization's own deployment is no usage event. If the refusal came after
-the model was found, the model is the caller's own, and the code is one of eighteen (`unsupported_n`, `unsupported_parameter`,
+the model was found, the model is the caller's own, and the code is one of twenty-one (`unsupported_n`, `unsupported_parameter`,
 `invalid_messages`, `unsupported_content`, `invalid_max_tokens`, `unsupported_service_tier`, `invalid_reasoning_effort`,
 `context_length_exceeded`, `control_token_in_content`, `invalid_role`, `nesting_too_deep`, `rate_limit_exceeded`, `model_busy`,
-`resource_unavailable`, `engine_unavailable`, `model_switching`, `model_not_chat`, `model_not_image`), `RefusalRecords` leaves a record. A refusal of a public model, of a batch line, before the
+`resource_unavailable`, `engine_unavailable`, `model_switching`, `model_not_chat`, `model_not_image`, `model_not_embedding`, `model_not_rerank`, `invalid_request`), `RefusalRecords` leaves a record. A refusal of a public model, of a batch line, before the
 model is found or by the gateway leaves none.
 
 The record is best effort ([why](../decisions/0008-refusal-records-are-kept-apart-and-best-effort.md)), the opposite of a usage event, because money is charged from the event and nothing from a refusal. On the
