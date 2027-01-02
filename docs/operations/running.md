@@ -137,7 +137,7 @@ published) run from the `tools` container, which has curl and is on the compose 
 
 **1. Start the engine and wait for the contract.** Start vLLM with the flags of `compose.gpu.yaml`. `carmona_engine_contract_ok` appears once inference-service has asked the engine
 (it retries from 1 s to 30 s and says nothing for the first 120 s), and every check of every replica must read 1:
-`models`, `models_len`, `metrics`, `kv_tokens`, `capacity`, `prefix_caching` (an `embedding` or `rerank` model has the first three alone). [EngineContractMismatch](alerts.md#enginecontractmismatch) firing, or a
+`models`, `models_len`, `metrics`, `kv_tokens`, `capacity`, `prefix_caching` (an `embedding`, `rerank` or `transcription` model has the first three alone). [EngineContractMismatch](alerts.md#enginecontractmismatch) firing, or a
 0 you can read with `min by (model, replica, check) (carmona_engine_contract_ok)`, names the check; the WARN in the
 inference-service log has the numbers. Fix the engine's flags and wait for the next recheck (10 m), or restart
 inference-service to look at once. With the health gate on, [ReplicaUnhealthy](alerts.md#replicaunhealthy) must also be quiet: an engine that is

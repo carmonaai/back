@@ -7,7 +7,7 @@ checks, with a request id of ours attached, and about to be authenticated.
 
 The gateway turns `Authorization: Bearer cmn_…` into a triple — organization, API key id, tier — and refuses
 the request if the organization is not active or its prepaid balance is used up. On `/v1/chat/completions`,
-`/v1/images/generations`, `/v1/embeddings`, `/v1/rerank`, `/v1/models` and `/v1/models/**` the gateway does not refuse a used-up balance: it passes the request on with
+`/v1/images/generations`, `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions`, `/v1/models` and `/v1/models/**` the gateway does not refuse a used-up balance: it passes the request on with
 `credit: none`. Almost every request is answered from one Valkey lookup; auth-service is asked only when the
 cache does not have the answer.
 
@@ -20,8 +20,8 @@ cache does not have the answer.
   looks the hash up in Valkey. On a hit the answer is used at once; on a miss auth-service is asked by hash
   and its answer is cached for sixty seconds, refusals included. The resolved organization's status and
   credit flag are checked next, and only then are the identity headers set for the services downstream. A
-  Valkey failure at any point is a 503, and a used-up balance is a 402, except on the chat, picture, vector, reranking
-  and model paths, where inference-service decides by the model.</desc>
+  Valkey failure at any point is a 503, and a used-up balance is a 402, except on the chat, picture, vector, reranking,
+  transcription and model paths, where inference-service decides by the model.</desc>
 
   <defs>
     <marker id="id-arrow" viewBox="0 0 10 10" refX="9" refY="5"
@@ -151,7 +151,7 @@ end the request.</figcaption>
    `DisabledException` → **403** `organization_not_active`. A key past its `expires_at` is a **401**
    `invalid_api_key`, deliberately the same answer as an unknown key.
 7. **The credit flag is a second lookup: `no_credit:{org}`.** Present means the prepaid balance is used up
-   → **402** `insufficient_quota` / `insufficient_balance`. On `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank` and the `/v1/models` paths
+   → **402** `insufficient_quota` / `insufficient_balance`. On `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions` and the `/v1/models` paths
    the gateway does not refuse: it passes the request on with `credit: none`, and inference-service answers that 402
    for a public model alone ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)).
 8. **The identity headers are set**: `id-organization`, `id-api-key` and `tier` from the key.

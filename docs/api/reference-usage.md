@@ -482,7 +482,7 @@ turned away before the engine). A value a request does not have is null, never 0
 |---|---|
 | `requestId` | The id, the `X-Request-Id` the answer carried |
 | `startedAt`, `endedAt` | Whole milliseconds |
-| `state`, `httpStatus` | The outcome, and the HTTP status the client got (null when the client left before any answer) |
+| `state`, `httpStatus` | The outcome, and the HTTP status the client got (null when the client left before any answer). One exception: a [transcription](../services/inference.md#a-request-to-transcribe) that the engine refused with a 4xx and an `error` object (not 401 or 403) has the engine's status here and `engine_rejected` as `errorCode`, while the client got 400 `invalid_request` or 413 `request_too_large` |
 | `errorCode`, `finishReason` | Codes only |
 | `apiKeyId`, `streamed` | The key used, and whether the request streamed |
 | `inputTokens`, `cachedInputTokens`, `outputTokens`, `reasoningTokens` | As in the summary. Null on a refusal |

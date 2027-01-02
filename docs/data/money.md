@@ -113,7 +113,7 @@ The six steps below are the token chain; machine time is [a second chain](#a-mac
    advance. A window is billed entirely or not at all.
 5. **If `balance + credit_limit ≤ 0`, the job sets `no_credit:{org}` in Valkey** — no TTL, cleared by the next
    grant or by the reconciliation. While it is set, a `/v1` call that would cost reais is answered **402**
-   `insufficient_balance`. On chat, pictures, vectors and reranking the gateway leaves that answer to inference-service, which knows the model: one the
+   `insufficient_balance`. On chat, pictures, vectors, reranking and transcription the gateway leaves that answer to inference-service, which knows the model: one the
    organization registered for itself is served, and listing models is free
    ([the credit gate](../services/gateway.md#the-credit-gate-and-the-brake-that-does-not-gate)).
 6. **Every 10 minutes, `reconcile()` compares each balance with the sum of its ledger** and re-syncs every

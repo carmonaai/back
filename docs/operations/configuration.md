@@ -50,7 +50,7 @@ The gateway has no database. It reads Valkey for the API-key cache, credit flags
 | `carmona.console.origins` | `CONSOLE_ORIGINS` | `http://localhost:3000` | The `Origin` values allowed on login, register, refresh, logout and logout-all, and on `/mcp`. |
 | `carmona.gateway.drain-delay` | | `10s` | At shutdown, readiness goes not-ready at once and the listener keeps answering 503 for this long. |
 | `spring.lifecycle.timeout-per-shutdown-phase` | | `660s` | How long the server waits for running requests after the listener closes. The container's grace period must exceed this plus `drain-delay`: compose sets 720 s. |
-| `carmona.gateway.request-body.max-size` | `CARMONA_GATEWAY_REQUESTBODY_MAXSIZE` | `4MB` | Largest body of any `/v1` request except a chat POST and the picture path (`/v1/images/generations`, 32 KiB, fixed). A declared length over it is a 413 `request_too_large`. It is also the batch upload cap. |
+| `carmona.gateway.request-body.max-size` | `CARMONA_GATEWAY_REQUESTBODY_MAXSIZE` | `4MB` | Largest body of any `/v1` request except a chat POST, a POST with a sound file (`/v1/audio/transcriptions`, 26,000,000 bytes, fixed) and the picture path (`/v1/images/generations`, 32 KiB, fixed). A declared length over it is a 413 `request_too_large`. It is also the batch upload cap. |
 | `carmona.gateway.request-body.chat-max-size` | `CARMONA_GATEWAY_REQUESTBODY_CHATMAXSIZE` | `32MB` | Largest body of `POST /v1/chat/completions`. Must not be under `max-size`, or the gateway does not start. |
 | `carmona.gateway.request-body.read-timeout` | | `10s` | A request body that sends nothing for this long is cut. |
 | `carmona.gateway.request-body.timeout` | | `60s` | The most a request body may take in all. |

@@ -249,7 +249,8 @@ Two more jobs live in the same class.
 ## The 4 MB limit
 
 The gateway caps a `/v1` body at `carmona.gateway.request-body.max-size`, 4 MB. Only `POST /v1/chat/completions` (the
-larger `chat-max-size`) and `/v1/images/generations` (a fixed 32 KiB) have their own cap. batch-service sets
+larger `chat-max-size`), `POST /v1/audio/transcriptions` (a fixed 26,000,000 bytes) and `/v1/images/generations` (a fixed
+32 KiB) have their own cap. batch-service sets
 `spring.servlet.multipart.max-file-size` and `max-request-size` to 4 MB too, and answers `413 file_too_large`
 if it is reached anyway. OpenAI allows 200 MB. Moving the files to object storage removed the database as the
 limit. The gateway's body cap is what is left, and both numbers have to be raised together.

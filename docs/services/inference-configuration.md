@@ -18,8 +18,10 @@ start on `lease-ttl: 30` (30 ms). `admission-wait` alone may be shorter, or 0.
 The list may be empty. That removes the public models of the configuration and only those: a model registered with no
 owner ([What a registration says](model.md#what-a-registration-says)) is public too, and every organization still lists
 and calls it. An empty list takes the registry on (`carmona.inference.registry.url`, with its `max-context-window`): with
-no model and no registry the service does not start. The most one request may be is then the registry's ceiling times 16
-bytes, and 16 MiB at least, since a registered model may read pictures ([The size limit](inference-request-limits.md#the-size-limit)).
+no model and no registry the service does not start. The most one request may be, on every path but the transcription
+path, is then the registry's ceiling times 16 bytes, and 16 MiB at least, since a registered model may read pictures
+([The size limit](inference-request-limits.md#the-size-limit)). The transcription path takes 26 MiB with the registry on
+([The bound for sound](inference-request-limits.md#the-bound-for-sound)).
 
 An installation with no public model therefore does two things: it sets the list empty, and it registers no model without
 an owner. Only such an installation serves nothing but what organizations register for themselves
@@ -56,7 +58,7 @@ behaves exactly as before these keys existed:
 | Key | What it sets for this model alone |
 |---|---|
 | `reasoning.efforts`, `.default`, `.template-kwarg` | The levels a client may ask for, the level sent when it names none, and the chat-template keyword that carries the level ([Reasoning level](inference.md#reasoning-level)). |
-| `task` | `chat` (the meaning of an absent one), `image`, `embedding` or `rerank`. An image model takes no `context-window` and no `max-output`; an `embedding` or `rerank` model needs a `context-window` and takes no `max-output`. A chat request to any model but a chat one is 400 `model_not_chat`; [a picture request](inference.md#a-picture-request) to any model but an image one is 400 `model_not_image` |
+| `task` | `chat` (the meaning of an absent one), `image`, `embedding`, `rerank` or `transcription`. An image model takes no `context-window` and no `max-output`; an `embedding`, `rerank` or `transcription` model needs a `context-window` and takes no `max-output`. A chat request to any model but a chat one is 400 `model_not_chat`; [a picture request](inference.md#a-picture-request) to any model but an image one is 400 `model_not_image` |
 | `reads-images` | `true` when the engine was started to read pictures: a chat request may then [send them](../api/reference.md#pictures). Unset, the model takes text only |
 | `no-cut` | `true` for a rerank model that takes no `truncate_prompt_tokens`: its engine writes instructions around each pair before it cuts. Unset, a request may ask to cut |
 | `reasoning.enable-thinking` | `true` when the model has a thinking switch, so a client may turn thinking off with `reasoning_effort` `none` or `chat_template_kwargs.enable_thinking` `false`. It needs no `efforts`; unset, that request is a 400 ([Reasoning level](inference.md#reasoning-level)). |

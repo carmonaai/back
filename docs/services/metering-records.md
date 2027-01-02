@@ -15,7 +15,7 @@ A request record is the usage event's own row. `V2026.11.15.001__request_record.
 | `firstTokenMs`, `firstAnswerTokenMs`, `lastTokenMs` | the same clock to the first token of any kind (reasoning included), to the first token of content or of a tool call, and to the last token; null when the request was not streamed |
 | `streamed` | whether the call was streamed |
 | `engineQueueMs`, `enginePrefillMs`, `engineGenerationMs` | the engine's own timing report, on the engine's clock; null when the engine sent none |
-| `httpStatus`, `errorCode`, `finishReason` | what inference-service answered (200 for a stream that failed midway), the platform's code, and a closed list of finish reasons, never the engine's own text |
+| `httpStatus`, `errorCode`, `finishReason` | what inference-service answered (200 for a stream that failed midway), the platform's code, and a closed list of finish reasons, never the engine's own text. One exception: for a [transcription](inference.md#a-request-to-transcribe) that the engine refused with a 4xx and an `error` object (not 401 or 403), they hold the engine's status and `engine_rejected`, while the caller was answered 400 `invalid_request` or 413 `request_too_large` |
 
 A batch line is left out of every read of records (it has no request of its own to show); a flex request is a request
 like any other. Time to first token, in the operator's histogram and in these columns, runs from the gateway's
@@ -33,7 +33,7 @@ null when not reached) and the duration to the refusal; no prompt, no answer, no
 
 `POST /usage/refusals` takes 1 to 1000 records, beside `POST /usage/events`, with the internal token and no gateway route. It is
 best effort, the opposite of the events: a record that does not fit (a text blank or too long, a status outside 100 to
-599, a code outside the twenty-one of `RefusalRecord`, a missing start or duration) is left out, the rest is stored, and the
+599, a code outside the twenty-two of `RefusalRecord`, a missing start or duration) is left out, the rest is stored, and the
 answer is 202 whatever was left out. A resend is stored once. Only refusals of an organization's own deployment get a
 record: inference-service sends at most 60 a minute for a deployment (`carmona.inference.refusal-records.per-minute`),
 and usage-service reads its own `carmona.usage.refusal-records-per-minute` (60) to tell a capped minute, in which the

@@ -110,9 +110,11 @@ inference-service. It refuses, in this order: a `Transfer-Encoding` header or an
 `Content-Length` (411 `length_required`); and a body over its cap (413 `request_too_large`). The body is also
 counted as it is read, so a client that declares less than it sends is cut too.
 
-The cap is a setting under `carmona.gateway.request-body`, and there are two. `max-size` is 4MB (4,194,304 bytes)
-for every `/v1` request: files, batches, the model list, and every method but `POST` on the chat path. The picture path,
-`/v1/images/generations`, has a fixed cap of its own, 32 KiB (32,768 bytes), whatever the method.
+The cap is a setting under `carmona.gateway.request-body`, and there are two settings. `max-size` is 4MB (4,194,304 bytes)
+for every `/v1` request: files, batches, the model list, and every method but `POST` on the chat path and on the sound path. Two paths have a cap fixed in the
+code, and no setting. The picture path, `/v1/images/generations`, has 32 KiB (32,768 bytes), whatever the method. The
+sound path, `POST /v1/audio/transcriptions`, has 26,000,000 bytes, room for a sound file of 25,000,000 bytes and the
+fields of the form; the gateway sends it to inference-service with the other inference paths.
 `chat-max-size` is 32MB (33,554,432 bytes) for `POST /v1/chat/completions` only, the one request whose size
 follows a model. The filter runs before the router, so it knows no route and no model, and the gateway cannot read
 the model list: `chat-max-size` is one number set by hand for the deployment. 32MB equals the bound
@@ -127,7 +129,8 @@ chunked body, which these routes accept, is counted as it is read and gets the s
 Two timeouts bound how long a body may take to arrive: `request-body.read-timeout` (10 s between reads) and
 `request-body.timeout` (60 s in all). Past either, the connection is cut, with a 408 `request_timeout` when an
 answer can still be sent. The 60 s did not grow with the chat cap: a 32MB body needs about 4.5 Mbit/s to arrive in
-time (268,435,456 bits ÷ 60 s), and a slower sender is cut and sends it again.
+time (268,435,456 bits ÷ 60 s), and a slower sender is cut and sends it again. Nor did it grow for the sound path: the
+full 26,000,000 bytes need about 3.5 Mbit/s.
 
 A third bounds a connection that is not asking for anything: `server.netty.idle-timeout` (75 s). It closes a
 connection that never sends a request, one whose request head is not complete 75 s after the connection opened or
@@ -207,7 +210,7 @@ mailed links, changing an e-mail address, creating a personal token, the model c
 After the key resolves, the manager reads `no_credit:{organization}`, the flag billing-service writes when
 `balance + credit_limit ≤ 0`. Credit is asked only where reais are spent, so what the flag does depends on the path:
 
-- On `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank`, `/v1/models` and `/v1/models/**`, the paths of the inference route, the gateway lets the
+- On `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions`, `/v1/models` and `/v1/models/**`, the paths of the inference route, the gateway lets the
   request through and adds the internal header `credit: none`. Only inference-service knows the model: it refuses a
   public model with 402 and serves a model the organization registered for itself, which is never charged per token
   ([Admission](../requests/admission.md)). Listing and reading models is free.
@@ -289,7 +292,7 @@ forgot to declare one.
 | `catalog-smaller` | `GET` | `/organizations/{organization}/catalog/models/smaller` | `deployment:8080` | 20 s | — |
 | `catalog-presets` | `GET` | `/organizations/{organization}/catalog/presets` | `deployment:8080` | 20 s | — |
 | `usage-deployment-requests` | `GET` | `/usage/organizations/{organization}/deployment-requests` | `usage:8080` | 30 s | — |
-| `inference` | any | `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank`, `/v1/models`, `/v1/models/**` | `inference:8080` | 660 s | `max-concurrent` 96, `organization-share` 64, `upload-share` 8, breaker `inference` |
+| `inference` | any | `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions`, `/v1/models`, `/v1/models/**` | `inference:8080` | 660 s | `max-concurrent` 96, `organization-share` 64, `upload-share` 8, breaker `inference` |
 | `batch` | `GET`, `POST`, `DELETE` | `/v1/files`, `/v1/files/{id}`, `/v1/files/{id}/content`, `/v1/batches`, `/v1/batches/{id}`, `/v1/batches/{id}/cancel` | `batch:8080` | 60 s | `max-concurrent` 16, `upload-share` 4, breaker `batch` |
 | `mcp` | any | `/mcp` | `mcp:8080` | 60 s | a personal token, `max-concurrent` 64 |
 
@@ -365,8 +368,8 @@ service behind it speaks WebSocket.
   ever matters.
 - **`RateLimitFilter` has no shared memory of a Valkey outage.** Its fallback buckets are per-replica and
   reset wholesale past 100,000 keys, so they bound one instance's flood, not a fleet's.
-- **The `/v1` body cap is 4 MB** for everything but a chat completion and a picture request (a fixed 32 KiB), so it is
-  also what caps a Batch file upload
+- **The `/v1` body cap is 4 MB** for everything but a chat completion, a picture request (a fixed 32 KiB) and a sound
+  request (a fixed 26,000,000 bytes), so it is also what caps a Batch file upload
   (batch-service's own multipart limit is 4MB too, and the two are raised together); OpenAI allows 200 MB. A chat
   completion has its own cap, 32 MB, one number for the whole deployment because the gateway cannot read the model list.
 - **No cap on open connections.** The idle timeout bounds how long a silent connection lasts, not how many a caller

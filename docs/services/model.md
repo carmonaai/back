@@ -85,8 +85,8 @@ started with (`--served-model-name`). `ownerOrganizationId` is the organization 
 an owned model's namespace is exactly `org-<owner uuid>` and a public one never starts with `org-`, so the two cannot meet. `apiKey`
 is the bearer token the engine expects: 16 to 256 printable ASCII characters, no space. `spec` carries `task` (`chat`, the meaning of
 an absent one; `image` for a model that creates images; `embedding` for one that makes embeddings; `rerank` for one that reranks
-documents), `contextWindow` and `maxOutput` (for every task but `image` a window of 1 to `carmona.model.max-context-window` tokens; the
-output is 1 to the window for a chat model and 0 for `embedding` and `rerank`; for an image model both are 0, which means none), 1 to 16 `replicas` (`url`, `slots`, `queue`, `kvTokens` and `pin`, the sha256 of the engine's certificate as 64 lower-case hex characters, which is allowed for an `https` url only and is never shown in a log or an error) and, all optional, `reasoning`,
+documents; `transcription` for one that writes out speech), `contextWindow` and `maxOutput` (for every task but `image` a window of 1 to `carmona.model.max-context-window` tokens; the
+output is 1 to the window for a chat model and 0 for `embedding`, `rerank` and `transcription`; for an image model both are 0, which means none), 1 to 16 `replicas` (`url`, `slots`, `queue`, `kvTokens` and `pin`, the sha256 of the engine's certificate as 64 lower-case hex characters, which is allowed for an `https` url only and is never shown in a log or an error) and, all optional, `reasoning`,
 `tiers`, the three timeouts, `prefill` and `engine` (the engine word, `vllm`, `basalt`, `llamacpp`, `omni` or `sdcpp`: the platform sets it, a customer never does, and absent means `vllm`), with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). `reasoning`
 holds `efforts`, `defaultEffort`, `templateKwarg` and `enableThinking`, the last a boolean that says the model has a thinking switch
 ([Reasoning level](inference.md#reasoning-level)); it stands without `efforts`. `readsImages`, optional too, is `true` when the
@@ -182,12 +182,12 @@ a 404, a timeout or an open circuit retires nothing, as in the batch sweep ([Org
 ### Endpoints, tables and calls
 
 All five endpoints need the internal token and none is routed by the gateway; the table of calls above is the whole
-list. Schema `models`, three migrations, `V2026.11.12.001`, `V2026.12.31.001` (the task column) and `V2027.01.01.001` (the tasks
-`embedding` and `rerank`):
+list. Schema `models`, four migrations, `V2026.11.12.001`, `V2026.12.31.001` (the task column), `V2027.01.01.001` (the tasks
+`embedding` and `rerank`) and `V2027.01.02.001` (the task `transcription`):
 
 | Table | Holds | Index |
 |---|---|---|
-| `model` | the entry: model id, owner organization, status, task, sizes (both 0 for an image model; a maximum output of 0 for `embedding` and `rerank`) and settings, the sealed key | `model_owner_active`, on the owner, for active owned entries only |
+| `model` | the entry: model id, owner organization, status, task, sizes (both 0 for an image model; a maximum output of 0 for `embedding`, `rerank` and `transcription`) and settings, the sealed key | `model_owner_active`, on the owner, for active owned entries only |
 | `model_clock` | one row, the registry version | |
 
 model-service calls organization-service (`tenant`, for the sweep) with a 1 s connect and 3 s read timeout. It publishes no

@@ -18,7 +18,7 @@ engine's own memory.
   <desc id="sec-desc">A client sends a request to the gateway. Before authentication, the framing, URL and
   size checks can refuse it with a 400, 411 or 413. Then the API key is checked by format, hash and cached
   lookup, which answers 401. Then the organization's credit flag answers 402, except on the chat, picture, vector,
-  reranking and model paths, where inference-service answers it for a public model. A request that passes all three
+  reranking, transcription and model paths, where inference-service answers it for a public model. A request that passes all three
   reaches inference.</desc>
 
   <defs>
@@ -83,7 +83,7 @@ engine's own memory.
 <figcaption>Every <code>/v1</code> request passes the same three gates in the same order, and each gate has exactly one
 way out: the framing checks (step 1) refuse a body whose length can be read two ways, authentication (step 2)
 refuses a key without ever touching the database for a malformed one, and the credit flag (step 3) refuses an
-organization whose prepaid balance is spent (on the chat, picture, vector, reranking and model paths,
+organization whose prepaid balance is spent (on the chat, picture, vector, reranking, transcription and model paths,
 inference-service does it, for a public model alone). What reaches inference (step 4) carries identity headers and no
 <code>Authorization</code> header at all.</figcaption>
 </figure>
@@ -97,7 +97,8 @@ inference-service does it, for a public model alone). What reaches inference (st
 1. **The client sends `Bearer cmn_…`.** Before any authentication runs, `V1RequestFilter` refuses a
    `Transfer-Encoding` header or HTTP/1.0 (`400 unsupported_framing`), a query string containing `cmn_`,
    `key` or `token` in any letter case (`400 credentials_in_url`), a POST with no `Content-Length` (`411 length_required`) and
-   a body over its cap (4 MB, 32 MB for a chat completion, a fixed 32 KiB for `/v1/images/generations`; `413 request_too_large`).
+   a body over its cap (4 MB, 32 MB for a chat completion, a fixed 26,000,000 bytes for `POST /v1/audio/transcriptions`, a
+   fixed 32 KiB for `/v1/images/generations`; `413 request_too_large`).
 2. **The key is checked in three steps, cheapest first.** `ApiKeyFormat` wants one of the prefixes in
    `carmona.gateway.key-prefixes` (`cmn_test_` and `cmn_live_` in development, only `cmn_live_` in
    production), then 43 base62 characters, then 6 more that are the CRC32 of those 43 — no I/O. A malformed
@@ -108,7 +109,7 @@ inference-service does it, for a public model alone). What reaches inference (st
    Valkey or auth-service is down, the answer is a 503, not a pass.
 4. **Credit is the last gate.** billing-service sets `no_credit:{org}` when `balance + credit_limit ≤ 0`, and
    the gateway turns the flag into `402 insufficient_balance` before the request is forwarded. The exception is
-   `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank` and the `/v1/models` paths: there the request is forwarded with `credit: none`, and
+   `/v1/chat/completions`, `/v1/images/generations`, `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions` and the `/v1/models` paths: there the request is forwarded with `credit: none`, and
    inference-service refuses a public model and serves the organization's own, which is never charged per token.
 5. **What is forwarded carries identity, not credentials.** `IdentityHeadersFilter` strips the client's
    copy of twenty-two named headers: `id-account`, `id-organization`, `id-api-key`, `tier`, `credit`, `batch-line`,

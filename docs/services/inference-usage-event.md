@@ -43,7 +43,7 @@ Four details are decisions rather than plumbing:
   same and it is stored, and billed, once.
 - **An engine's answer that is no answer is an error of ours.** A non-streamed chat answer with status 200 whose body
   is empty, is not JSON or is not an object with a `choices` array, a rerank answer without its results' scores or its
-  prompt tokens, or a picture answer that is anything but exactly
+  prompt tokens, a transcription without its text and the fields of the asked format, or a picture answer that is anything but exactly
   one `data[0].b64_json` that starts like the asked kind, is the engine's failure: the caller gets 502 `engine_error`,
   the event is an `error` one, the slot is given back and
   the failure is counted as any engine failure is. An answer of vectors that is not one vector for each text with its
@@ -64,10 +64,10 @@ entry that was never confirmed is claimed again after `carmona.inference.usage-c
 ## Refusal records and the request id in the logs
 
 A request refused for an organization's own deployment is no usage event. If the refusal came after
-the model was found, the model is the caller's own, and the code is one of twenty-one (`unsupported_n`, `unsupported_parameter`,
+the model was found, the model is the caller's own, and the code is one of twenty-two (`unsupported_n`, `unsupported_parameter`,
 `invalid_messages`, `unsupported_content`, `invalid_max_tokens`, `unsupported_service_tier`, `invalid_reasoning_effort`,
 `context_length_exceeded`, `control_token_in_content`, `invalid_role`, `nesting_too_deep`, `rate_limit_exceeded`, `model_busy`,
-`resource_unavailable`, `engine_unavailable`, `model_switching`, `model_not_chat`, `model_not_image`, `model_not_embedding`, `model_not_rerank`, `invalid_request`), `RefusalRecords` leaves a record. A refusal of a public model, of a batch line, before the
+`resource_unavailable`, `engine_unavailable`, `model_switching`, `model_not_chat`, `model_not_image`, `model_not_embedding`, `model_not_rerank`, `model_not_transcription`, `invalid_request`), `RefusalRecords` leaves a record. A refusal of a public model, of a batch line, before the
 model is found or by the gateway leaves none.
 
 The record is best effort ([why](../decisions/0008-refusal-records-are-kept-apart-and-best-effort.md)), the opposite of a usage event, because money is charged from the event and nothing from a refusal. On the

@@ -288,8 +288,8 @@ failure rate readable.
   concurrency are not computed (`over_limit`); raising the limit means faster statements first: the totals, 2.6 s at the limit, set it, and the peak
   concurrency sweep sorts twice the rows (2.3 s; one scan with a lateral `VALUES` is the upgrade the code names).
 - **Retention is a constant, 90 days**, and the summary's range is capped at 31 days with 100 groups.
-- **Reconciliation is a comparison, not a repair.** `Reconciler` in inference-service compares the engines' own
-  token counters with what was stored and warns past a threshold; nothing is corrected automatically.
+- **Reconciliation is a comparison, not a repair.** `Reconciler` in inference-service compares the vLLM engines' own
+  token counters (not a transcription model's) with what was stored and warns past a threshold; nothing is corrected automatically.
 
 ## Where to look
 

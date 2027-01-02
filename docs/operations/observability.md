@@ -180,7 +180,7 @@ pass, and the first one after an engine replica restarted (its counter went back
 engine word, and the comparison is made for vLLM only: a basalt or llama.cpp engine is scraped for its running, waiting and prefix cache figures and
 its token counters are not compared with usage until they are measured, so the verdict stays absent for its model. A figure an engine
 does not report (basalt and llama.cpp have no cache fill) is absent, never 0. An `omni` or `sdcpp` engine, which creates images, has an
-empty table: inference-service reads none of its figures and compares nothing of it.
+empty table: inference-service reads none of its figures and compares nothing of it. A transcription model is scraped like any other, and its token counters are not compared either: its usage events have no tokens.
 
 The verdict is published as `carmona_inference_reconcile_mismatch{model}`: `1` when the two disagree, `0` when they agree, and
 **absent** until a model has two readings to compare. `GET /actuator/reconcile` on the management port runs the same check on demand.
