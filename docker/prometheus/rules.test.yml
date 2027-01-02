@@ -675,7 +675,7 @@ tests:
             exp_annotations:
               summary: "requests are being served and usage-service stores no usage event"
               description: &stalled-text >-
-                inference-service is answering /v1/chat/completions, /v1/embeddings or /v1/rerank with 2xx while usage-service
+                inference-service is answering /v1/chat/completions, /v1/embeddings, /v1/rerank or /v1/audio/transcriptions with 2xx while usage-service
                 has stored nothing for 5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
                 401: the two services do not hold the same internal_token), then the usage:events stream in Valkey. After a 401, a
                 5xx or no answer the events wait there and are sent again, so they are not lost yet (a full stream or a dead relay is
@@ -732,7 +732,7 @@ tests:
             exp_annotations:
               summary: "requests are being served and usage-service stores no usage event"
               description: >-
-                inference-service is answering /v1/chat/completions, /v1/embeddings or /v1/rerank with 2xx while usage-service
+                inference-service is answering /v1/chat/completions, /v1/embeddings, /v1/rerank or /v1/audio/transcriptions with 2xx while usage-service
                 has stored nothing for 5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
                 401: the two services do not hold the same internal_token), then the usage:events stream in Valkey. After a 401, a
                 5xx or no answer the events wait there and are sent again, so they are not lost yet (a full stream or a dead relay is
@@ -771,15 +771,21 @@ tests:
               summary: "requests are being served and usage-service stores no usage event"
               description: *stalled-text
 
-  # The rule does not watch the transcription route, as the alerts page says: answers of it alone, with every report refused, raise nothing.
-  - name: UsageIngestionStalled stays quiet while only /v1/audio/transcriptions is served
+  # A transcription is billed by its usage event too (it has no tokens): answers of the route alone, with every report refused, raise the alert.
+  - name: UsageIngestionStalled fires while only /v1/audio/transcriptions is served and every usage report is refused
     interval: 15s
     input_series:
       - {series: 'http_server_requests_seconds_count{job="inference", uri="/v1/audio/transcriptions", status="200"}', values: '0+10x100'}
       - {series: 'http_server_requests_seconds_count{job="usage", uri="/usage/events", status="401"}', values: '0+10x100'}
     alert_rule_test:
-      - {eval_time: 5m15s, alertname: UsageIngestionStalled, exp_alerts: []}
-      - {eval_time: 20m, alertname: UsageIngestionStalled, exp_alerts: []}
+      - {eval_time: 5m, alertname: UsageIngestionStalled, exp_alerts: []}
+      - eval_time: 5m15s
+        alertname: UsageIngestionStalled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "requests are being served and usage-service stores no usage event"
+              description: *stalled-text
 
   # 6% of the requests fail (6 of 100 per scrape) for the first 10 minutes, then none. Pending from the first scrape that
   # has a rate (15 s), so it fires at 5m15s and not at 5m; the 5 m window forgets the failures by 12m.

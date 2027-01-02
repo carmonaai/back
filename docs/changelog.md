@@ -4,6 +4,10 @@
 
 Dates are the dates of the commits on `main`. The reasons behind the large choices are in [Architecture decisions](decisions/index.md), and what is still missing is in [Known gaps](reference/gaps.md).
 
+## 2027-01-02, speech to text
+
+A registered model may have the task `transcription`, an engine of your own can be connected with it, and [`POST /v1/audio/transcriptions`](api/reference.md#post-v1audiotranscriptions) answers for it: one sound file of at most 25,000,000 bytes, with body bounds of its own at the gateway and in inference-service. The `UsageIngestionStalled` alert watches the route too. With `engine.transcription-models` on, off as shipped, a Whisper repository is [listed, looked up, fitted and launched by its name](services/catalog.md#speech-to-text-models). The machine agent passes the new call, takes `--dtype float16` for vLLM and keeps that engine's temporary files in memory, so [update it](operations/running.md#registering-a-model-while-the-stack-runs) before the backend.
+
 ## 2027-01-02, one download fetches further repositories
 
 The [machine agent's download](operations/own-machine.md#the-download-routes) takes `also`, further repositories fetched by the same download: it is `DONE` after the last one, and the Hugging Face token goes to the picked repository only. [Update the agent](operations/own-machine.md#install-the-agent-on-the-machine) before the backend that sends it.

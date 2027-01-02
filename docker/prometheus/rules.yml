@@ -178,7 +178,7 @@ groups:
       # its first answer, so with every report refused since the start there is no 2xx series, and an empty sum compares to nothing.
       - alert: UsageIngestionStalled
         expr: |
-          sum(rate(http_server_requests_seconds_count{job="inference", uri=~"/v1/chat/completions|/v1/embeddings|/v1/rerank", status=~"2.."}[5m])) > 0
+          sum(rate(http_server_requests_seconds_count{job="inference", uri=~"/v1/chat/completions|/v1/embeddings|/v1/rerank|/v1/audio/transcriptions", status=~"2.."}[5m])) > 0
             and
           (sum(rate(http_server_requests_seconds_count{job="usage", uri="/usage/events", status=~"2.."}[5m])) or vector(0)) == 0
         for: 5m
@@ -186,7 +186,7 @@ groups:
         annotations:
           summary: "requests are being served and usage-service stores no usage event"
           description: >-
-            inference-service is answering /v1/chat/completions, /v1/embeddings or /v1/rerank with 2xx while usage-service
+            inference-service is answering /v1/chat/completions, /v1/embeddings, /v1/rerank or /v1/audio/transcriptions with 2xx while usage-service
             has stored nothing for 5 m: every one of those requests is unbilled. Check the usage container and its log ("internal call refused" is a
             401: the two services do not hold the same internal_token), then the usage:events stream in Valkey. After a 401, a
             5xx or no answer the events wait there and are sent again, so they are not lost yet (a full stream or a dead relay is
