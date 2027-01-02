@@ -507,7 +507,7 @@ func TestKeyIsInTheEnvOfTheCreateCallAndInNoArgument(t *testing.T) {
 	d := newDaemon(t)
 	runEngine(t, d)
 	body := d.createdBody()
-	sameJSON(t, "Env", body["Env"], `["VLLM_API_KEY=`+testKey+`"]`)
+	sameJSON(t, "Env", body["Env"], `["VLLM_API_KEY=`+testKey+`","TMPDIR=/dev/shm"]`)
 	cmd, _ := json.Marshal(body["Cmd"])
 	if strings.Contains(string(cmd), testKey) {
 		t.Errorf("the key is in the arguments: %s", cmd)
@@ -545,7 +545,7 @@ func endAndStartAgain(t *testing.T, a *Agent, d *fakeDaemon, state string, exit 
 }
 
 // vLLM keeps what it compiles at its start in a second volume, named after the model cache's; the other kinds get the model cache only. Nothing about
-// it is in the environment: that is what it was.
+// the volume is in the environment. A vLLM engine has one setting of the agent there, the shared memory as its temporary folder; the other kinds none.
 func TestOnlyAVllmEngineMountsTheCompiledVolume(t *testing.T) {
 	const model = `{"Type":"volume","Source":"my-cache","Target":"/root/.cache/huggingface"}`
 	const compiled = `{"Type":"volume","Source":"my-cache-vllm","Target":"/root/.cache/vllm"}`
@@ -566,7 +566,11 @@ func TestOnlyAVllmEngineMountsTheCompiledVolume(t *testing.T) {
 			runKind(t, a, c.image, c.args, c.env)
 			body := d.createdBody()
 			sameJSON(t, "Mounts", body["HostConfig"].(map[string]any)["Mounts"], c.mounts)
-			sameJSON(t, "Env", body["Env"], `["`+c.keyName+`=`+testKey+`"]`)
+			env := `"` + c.keyName + `=` + testKey + `"`
+			if c.kind == "vllm" {
+				env += `,"TMPDIR=/dev/shm"`
+			}
+			sameJSON(t, "Env", body["Env"], "["+env+"]")
 		})
 	}
 }
