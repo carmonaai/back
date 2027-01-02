@@ -62,21 +62,23 @@ kept, parsed or reserved, and sends the 413 when the last byte is in, so that no
 connection that is closed on bytes nobody read. The reading is
 bounded by `carmona.inference.body.drain-up-to`, 64MB unless set, which should be at least the gateway's `chat-max-size` (32MB as shipped) so that every body the
 gateway lets through is read to its end; a declared length above it is answered at once with `Connection: close`, and its body is never read. The cost is
-bandwidth spent on a body that is thrown away, and the service has no timeout of its own on it: the gateway's body timeouts cut a slow sender. At 64 MiB the
-default leaves something to read only while the biggest window is under 4,194,304 tokens (4,194,304 × 16 = 67,108,864 bytes = 64 MiB); for a model with that window
-or more every refused length is already above the setting, nothing is read and the early answer with the close is what comes back, so raise `drain-up-to` together
-with `chat-max-size`. A refused body reserves nothing from the budget and is not counted by `carmona_inference_body_refused_total`, which is the `503 server_busy`
+bandwidth spent on a body that is thrown away, and the service has no timeout of its own on it: the gateway's body timeouts cut a slow sender. On every path but the
+transcription path, the default of 64 MiB leaves something to read only while the biggest window is under 4,194,304 tokens (4,194,304 × 16 = 67,108,864 bytes =
+64 MiB); for a model with that window or more every length refused there is already above the setting, nothing is read and the early answer with the close is what comes
+back, so raise `drain-up-to` together with `chat-max-size`. A refused body reserves nothing from the budget and is not counted by
+`carmona_inference_body_refused_total`, which is the `503 server_busy`
 count: it is one more 413 in `http_server_requests_seconds_count` ([Observability](../operations/observability.md)).
 
 ## The budget for bodies in flight
 
 The bound says how big one body may be, not how many may be in flight. A body is on the heap as text, as a parsed
 tree and as the text sent to the engine, so a burst of large ones could exhaust the heap and take every running
-stream with it. Before the body of a chat request, of a request for vectors or to rerank, or of one on the transcription path is read it reserves the length it declares (the most its path reads,
-when it declares none) from a budget of `carmona.inference.body.budget`, a tenth of the JVM's maximum heap unless
-the setting says otherwise (and never under 26 MiB where sound can be sent), and gives it back when its exchange ends, however it ends. One organization (the one
-the gateway names; calls that name none count together) holds at most half of the budget, and never less than one
-request of the largest size any path reads, so the requests it keeps open leave room for the others. A request that does not fit,
+stream with it. Before the body of a chat request, of a request for vectors or to rerank, or of one on the transcription path is read it reserves the length it
+declares from a budget of `carmona.inference.body.budget`, a tenth of the JVM's maximum heap unless the setting says otherwise (and never under 26 MiB where sound
+can be sent), and gives it back when its exchange ends, however it ends. With no declared length it reserves, on the transcription path, the
+[bound for sound](#the-bound-for-sound) (26 MiB only where sound can be sent), and on the other three the largest bound a model takes ([the size limit](#the-size-limit)), also
+for vectors and rerank, which read no more than 4 MiB. One organization (the one the gateway names; calls that name none count together) holds at most half of the
+budget, and never less than one request of the largest size any path reads, so the requests it keeps open leave room for the others. A request that does not fit,
 in that share or in the whole budget, is
 `503 server_busy`, its body unread and the engine not called; the budget has to be at least the largest size any
 path reads, or the service does not start. Where sound can be sent that is 26 MiB at least, and an unset budget is

@@ -18,8 +18,10 @@ start on `lease-ttl: 30` (30 ms). `admission-wait` alone may be shorter, or 0.
 The list may be empty. That removes the public models of the configuration and only those: a model registered with no
 owner ([What a registration says](model.md#what-a-registration-says)) is public too, and every organization still lists
 and calls it. An empty list takes the registry on (`carmona.inference.registry.url`, with its `max-context-window`): with
-no model and no registry the service does not start. The most one request may be is then the registry's ceiling times 16
-bytes, and 16 MiB at least, since a registered model may read pictures ([The size limit](inference-request-limits.md#the-size-limit)).
+no model and no registry the service does not start. The most one request may be, on every path but the transcription
+path, is then the registry's ceiling times 16 bytes, and 16 MiB at least, since a registered model may read pictures
+([The size limit](inference-request-limits.md#the-size-limit)). The transcription path takes 26 MiB with the registry on
+([The bound for sound](inference-request-limits.md#the-bound-for-sound)).
 
 An installation with no public model therefore does two things: it sets the list empty, and it registers no model without
 an owner. Only such an installation serves nothing but what organizations register for themselves
