@@ -22,7 +22,7 @@ With `engine.image-models-by-name` on, off as shipped, an image model is [listed
 
 ## 2027-01-01, GGUF side files, chat templates and refused models
 
-A GGUF repository with adapters, projectors or drafts beside the model is [looked up by the model's own file](services/catalog.md#gguf-repositories), and no file is rented before its header says it is the model. Every chat model needs a chat template, or it is refused before a machine is rented; `any-to-any` is a chat model for Gemma 4 only, whose audio input is not served; and a search of the catalog lists refused models with their word only when asked, `refused=true` ([models](services/catalog.md#models)).
+A GGUF repository with adapters, projectors or drafts beside the model is [looked up by the model's own file](services/catalog.md#gguf-repositories), and no file is rented before its header says it is the model. A safetensors chat model needs a chat template, or it is refused before a machine is rented (a GGUF lookup asks for none); `any-to-any` is a chat model for Gemma 4 only, whose audio input is not served; and a search of the catalog lists refused models with their word only when asked, `refused=true` ([models](services/catalog.md#models)).
 
 ## 2027-01-01, the chat preset can be launched as the platform ships
 
