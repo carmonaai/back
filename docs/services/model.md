@@ -87,13 +87,14 @@ is the bearer token the engine expects: 16 to 256 printable ASCII characters, no
 an absent one; `image` for a model that creates images; `embedding` for one that makes embeddings; `rerank` for one that reranks
 documents), `contextWindow` and `maxOutput` (for every task but `image` a window of 1 to `carmona.model.max-context-window` tokens; the
 output is 1 to the window for a chat model and 0 for `embedding` and `rerank`; for an image model both are 0, which means none), 1 to 16 `replicas` (`url`, `slots`, `queue`, `kvTokens` and `pin`, the sha256 of the engine's certificate as 64 lower-case hex characters, which is allowed for an `https` url only and is never shown in a log or an error) and, all optional, `reasoning`,
-`tiers`, the three timeouts, `prefill` and `engine` (the engine word, `vllm`, `basalt`, `llamacpp` or `omni`: the platform sets it, a customer never does, and absent means `vllm`), with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). `reasoning`
+`tiers`, the three timeouts, `prefill` and `engine` (the engine word, `vllm`, `basalt`, `llamacpp`, `omni` or `sdcpp`: the platform sets it, a customer never does, and absent means `vllm`), with the rules of the same keys in [Adding a model](inference-add-a-model.md#1-write-the-entry). `reasoning`
 holds `efforts`, `defaultEffort`, `templateKwarg` and `enableThinking`, the last a boolean that says the model has a thinking switch
 ([Reasoning level](inference.md#reasoning-level)); it stands without `efforts`. `readsImages`, optional too, is `true` when the
 engine was started to read pictures ([Pictures](../api/reference.md#pictures)); absent, the model takes text only. A
 registered model has no roles and no control-token patterns: it runs on the global ones. A `task` of `chat` is stored and answered as
-absent, so the entry of a chat model reads as it always did. An inference-service older than `task` refuses an image entry alone, for
-its engine word `omni`, which it does not know (with another engine word, for its missing window), and goes on with the others.
+absent, so the entry of a chat model reads as it always did. An inference-service refuses an entry whose engine word it does not know
+(an older one may not know `omni` or `sdcpp`), alone, and goes on with the others; one older than `task` refuses every image entry
+so, for that word or, with a word it knows, for its missing window.
 
 A replica that names no `slots` or `queue` is stored with 1 and 0, and the answer shows it. These are placeholders so that an
 unmeasured model can be tried, never measurements; inference-service refuses an entry that arrives without them and invents none. A
