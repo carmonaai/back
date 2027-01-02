@@ -223,8 +223,8 @@ func TestOmniCmd(t *testing.T) {
 // R6, the guard: a request for vllm reaches Docker with the arguments it sent, whatever else the allow list holds.
 func TestVllmRecipesKeepTheSameSpecArgs(t *testing.T) {
 	g := loadGolden(t)
-	if len(g.Recipes) != 11 {
-		t.Fatalf("the golden file holds eleven vllm recipes, it holds %d", len(g.Recipes))
+	if len(g.Recipes) != 12 {
+		t.Fatalf("the golden file holds twelve vllm recipes, it holds %d", len(g.Recipes))
 	}
 	for _, r := range g.Recipes {
 		f := newFake()

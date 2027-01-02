@@ -91,8 +91,8 @@ retire it and register it again, with the new address in the body; only a deploy
 model-service, inference-service and deployment-service are upgraded together, in that order: an older deployment-service cannot read an
 entry that carries `switching`, an older model-service refuses the `noCut` of a Qwen3 reranker, and an older inference-service ignores it
 and would cut the pair. The agent of a machine of one's own is [updated](own-machine.md#install-the-agent-on-the-machine) before the backend. model-service
-is not rolled back while a change of model runs. Before a rollback of deployment-service, delete the embedding and rerank deployments (an
-older one takes their stored spec for a chat model's) and turn [image models by name](../services/catalog.md#image-models-by-name) off,
+is not rolled back while a change of model runs. Before a rollback of deployment-service, delete the embedding, rerank and speech to text
+deployments (an older one takes their stored spec for another kind of model's) and turn [image models by name](../services/catalog.md#image-models-by-name) off,
 ending what was launched with it.
 
 ```bash
