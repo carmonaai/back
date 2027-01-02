@@ -31,7 +31,7 @@ rules read are listed in the [Metrics reference](metrics.md), and how they are c
 | [`EngineUnreachable`](#engineunreachable) | `availability` | every `engine` or `vllm` scrape fails, or neither job has a target | 1m | critical |
 | [`EngineQueueSustained`](#enginequeuesustained) | `engine` | the requests waiting at the engine, over all its replicas, reach the queue places inference-service admits | 2m | warning |
 | [`ReconciliationMismatch`](#reconciliationmismatch) | `revenue-integrity` | the engine's token counters and the stored usage disagree for a model | - | critical |
-| [`UsageIngestionStalled`](#usageingestionstalled) | `revenue-integrity` | chat, vectors, reranking or transcriptions are served and usage-service stores no event | 5m | critical |
+| [`UsageIngestionStalled`](#usageingestionstalled) | `revenue-integrity` | chat, vectors or reranking are served and usage-service stores no event | 5m | critical |
 | [`ErrorShareHigh`](#errorsharehigh) | `inference-slo-alerts` | more than 5% of inference requests, over 5 minutes, have outcome `error` (`model_switching` not counted) | 5m | warning |
 | [`PayingTierRefusals`](#payingtierrefusals) | `inference-slo-alerts` | more than 5% of a paying tier's requests are refused `model_busy` or `rate_limit_exceeded` | 5m | warning |
 | [`QueueWaitHigh`](#queuewaithigh) | `inference-slo-alerts` | the p95 queue wait of a model and tier is over 1 second | 10m | warning |
@@ -140,7 +140,7 @@ The thirteen recording rules and 30 alerts are 43 rules, and `docker/prometheus/
 
 ### UsageIngestionStalled
 
-**Means:** inference-service answers `/v1/chat/completions`, `/v1/embeddings`, `/v1/rerank` or `/v1/audio/transcriptions` with 2xx and usage-service has stored nothing for 5 minutes: no report on `/usage/events` was answered 2xx. Every one of those requests is unbilled right now. A refused request (401, 402, 429, 503) is not counted: nothing was served and nothing bills.
+**Means:** inference-service answers `/v1/chat/completions`, `/v1/embeddings` or `/v1/rerank` with 2xx and usage-service has stored nothing for 5 minutes: no report on `/usage/events` was answered 2xx. Every one of those requests is unbilled right now. A refused request (401, 402, 429, 503) is not counted: nothing was served and nothing bills. Transcriptions (`/v1/audio/transcriptions`) are not counted either: with only those served, the alert does not fire.
 **First look:** the usage container and its log, then the `usage:events` stream in Valkey.
 **Usual cause:** a dead relay, a full stream, or a wrong internal secret: usage-service answers 401 and logs `internal call refused`.
 **Fix:** restore usage-service; for a 401, give inference-service and usage-service the same `internal_token` file and restart both. After a 401, a 5xx or no answer the events wait in the stream and inference-service sends them again, so nothing is lost yet. A 400 is the exception: inference-service sends that batch one event at a time and drops each event refused again, logged as `usage events not delivered (rejected by usage-service)`, to be replayed by hand; it is not billed until then.

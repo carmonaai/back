@@ -26,9 +26,9 @@ reads no pictures. A model that reads pictures takes 16 MiB at least, their base
 not counted against its window. The declared `Content-Length` is checked against the largest
 bound first, on the head of the request and before the model is known (`BodyDrain`; on the transcription path the bound
 [for sound](#the-bound-for-sound) is checked instead), so a request over it answers
-`request_too_large` (where pictures can be sent the message names the sizes), ahead of `context_length_exceeded`, which needs the model and so comes after the parse. A
-body with no declared length is cut by the codecs as it is read, with the same `request_too_large`, and the rest of it is not read first (no caller
-sends one, the gateway requires a length: [gaps](../reference/gaps.md)). A non-streamed
+`request_too_large` (where pictures can be sent the message names the sizes), ahead of `context_length_exceeded`, which needs the model and so comes after the parse. On
+every path but the transcription path, a body with no declared length is cut by the codecs as it is read, with the same `request_too_large`, and the rest of it is not read first (no caller
+sends one, the gateway requires a length: [gaps](../reference/gaps.md)); on the transcription path it is 411 `length_required`, with the body unread. A non-streamed
 chat, rerank, transcription or picture answer of an engine that is longer than what is read of an answer is the engine's failure (a 502), no longer a 413. A whole answer of an
 engine is also held to a number of pieces taken from the limit it is read with (the 16 MiB for a picture or a transcription); one
 event of a stream is held to a fixed 1 MiB, in at
