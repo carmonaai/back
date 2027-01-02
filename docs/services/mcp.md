@@ -137,14 +137,15 @@ run has had no change.
 
 `context_tokens`, `slots` and `queue` of `deployment_resume` are optional. With any of them the deployment starts with
 new settings, the confirmation names them, and the service chooses the ones left out (`queue` 2). With none it keeps what it
-has. The API refuses the three for a deployment of a preset or of an image, embedding or rerank model (400
-`invalid_request`). A change of model (`deployment_swap`) takes none of the three: what the deployment was asked for by hand (context,
+has. The API refuses the three for a deployment of a preset or of an image, embedding, rerank or speech to text model
+(400 `invalid_request`). A change of model (`deployment_swap`) takes none of the three: what the deployment was asked for by hand (context,
 slots, queue) is kept where the new model allows it, and the service chooses the rest for the new model (`queue` 2).
 
 `chat_test` makes an API key named `mcp-test` that lasts 10 minutes, sends one request of at most 64 tokens with it and
 revokes it. The secret is in no result and no log. The request needs no credit: the deployment's model is the
-organization's own, which is never charged per token. A model that creates images, makes embeddings or reranks answers
-no chat, so `chat_test` passes on the refusal: pictures are made by the website or the API, vectors and scores by the API.
+organization's own, which is never charged per token. A model that creates images, makes embeddings, reranks or turns speech
+into text answers no chat, so `chat_test` passes on the refusal: pictures are made by the website or the API, vectors and
+scores by the API, and a sound file is sent through the API.
 
 A confirmation acts once, and a new `action_preview` gives a new one. The service remembers the used ones in memory, one
 instance at a time. `deployment_launch` is the exception: within its window the same confirmation reaches the API again,
