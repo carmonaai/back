@@ -249,6 +249,8 @@ func (d *dockerClient) Create(ctx context.Context, s Spec) error {
 	mounts := []map[string]string{{"Type": "volume", "Source": d.volume, "Target": cacheTarget}}
 	if s.Compiles {
 		mounts = append(mounts, map[string]string{"Type": "volume", "Source": d.compiled(), "Target": compiledTarget})
+		// vLLM writes an uploaded file over 1 MB to its temporary folder: in the shm it is held in memory and goes with the container.
+		env = append(env, "TMPDIR=/dev/shm")
 	}
 	body := map[string]any{
 		"Image":        s.Image,

@@ -389,7 +389,7 @@ func TestProxyAllowList(t *testing.T) {
 		b, _ := io.ReadAll(res.Body)
 		return res.StatusCode, string(b)
 	}
-	for _, c := range []struct{ method, path string }{{"GET", "/health"}, {"GET", "/metrics"}, {"GET", "/v1/models"}, {"POST", "/v1/chat/completions"}, {"POST", "/v1/images/generations"}, {"GET", "/metrics?x=1"}} {
+	for _, c := range []struct{ method, path string }{{"GET", "/health"}, {"GET", "/metrics"}, {"GET", "/v1/models"}, {"POST", "/v1/chat/completions"}, {"POST", "/v1/images/generations"}, {"POST", "/v1/audio/transcriptions"}, {"GET", "/metrics?x=1"}} {
 		if code, body := do(c.method, c.path); code != 200 || !strings.HasPrefix(body, "engine says /") {
 			t.Errorf("%s %s: %d %q, want the engine's answer", c.method, c.path, code, body)
 		}

@@ -118,6 +118,8 @@ var flags = map[string]rule{
 	"--kv-cache-dtype":         {oneOf("auto", "fp8")},
 	"--gpu-memory-utilization": {memory},
 	"--scheduling-policy":      {exactly("priority")},
+	// For files stored in float16 whose config names another width or none: the engine would run them in another width than the one they have.
+	"--dtype": {exactly("float16")},
 	// A new parser is a new word here and in the recipe (EngineRecipe): a tool parser by the words of the model's chat template, a reasoning parser by
 	// its model type, only for a model whose template thinks.
 	"--tool-call-parser":             {oneOf("hermes", "qwen3_xml", "glm47", "gemma4")},
@@ -266,8 +268,8 @@ const (
 )
 
 // Spec is what the agent asks Docker to create. The Docker settings of PLAN 3.6 (all GPUs, shm 2 GiB, the cache volume, for vLLM the volume of what
-// it compiles, the engine port published on one host address only (config.bind), stop timeout 660, no restart, no-new-privileges) belong to the
-// Docker client, never to the request; the one thing a request moves is how far shm grows (ShmExtraGiB).
+// it compiles and TMPDIR=/dev/shm, the engine port published on one host address only (config.bind), stop timeout 660, no restart, no-new-privileges)
+// belong to the Docker client, never to the request; the one thing a request moves is how far shm grows (ShmExtraGiB).
 type Spec struct {
 	ID    string // the label carmona.engine
 	Name  string // carmona-engine-<id>
@@ -278,7 +280,7 @@ type Spec struct {
 	Repo  string // the label carmona.repo: the repository the engine serves
 
 	ShmExtraGiB int  // shm over the 2 GiB of every engine: offloadGiB of the arguments
-	Compiles    bool // a vLLM engine: it gets the volume of what it compiles
+	Compiles    bool // a vLLM engine: it gets the volume of what it compiles, and its temporary files go to shm
 }
 
 // Container is the one container that carries the label carmona.engine.

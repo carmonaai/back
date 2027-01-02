@@ -108,7 +108,7 @@ func TestPlainDoorClosesTheEnginesControlRoutes(t *testing.T) {
 	})
 	door := freeAddr(t)
 	plainAgent(t, door)
-	for _, c := range []struct{ method, path string }{{"POST", "/v1/chat/completions"}, {"POST", "/v1/images/generations"}, {"GET", "/v1/models"}, {"GET", "/health"}, {"GET", "/metrics"}} {
+	for _, c := range []struct{ method, path string }{{"POST", "/v1/chat/completions"}, {"POST", "/v1/images/generations"}, {"POST", "/v1/audio/transcriptions"}, {"GET", "/v1/models"}, {"GET", "/health"}, {"GET", "/metrics"}} {
 		if code, body := ask(c.method, "http://"+door+c.path, ""); code != 200 || body != "engine says "+c.path {
 			t.Errorf("%s %s: %d %q, want the engine's answer", c.method, c.path, code, body)
 		}

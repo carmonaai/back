@@ -196,7 +196,7 @@ func TestValidateEveryFlagRule(t *testing.T) {
 		{"kv auto", goodWith("--kv-cache-dtype", "auto"), ""},
 		{"kv fp8", goodWith("--kv-cache-dtype", "fp8"), ""},
 		{"kv other", goodWith("--kv-cache-dtype", "fp16"), "--kv-cache-dtype"},
-		{"a width of the picture engine", goodWith("--dtype", "float16"), "--dtype"},
+		{"another width of the weights", goodWith("--dtype", "bfloat16"), "--dtype"},
 		{"a loader of the picture engine", goodWith("--diffusion-load-format", "diffusers"), "--diffusion-load-format"},
 		{"memory 0.1", goodWith("--gpu-memory-utilization", "0.1"), ""},
 		{"memory 0.10", goodWith("--gpu-memory-utilization", "0.10"), ""},
