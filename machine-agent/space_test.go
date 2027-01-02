@@ -171,6 +171,21 @@ func TestTheModelBeingDownloadedIsNeverRemoved(t *testing.T) {
 	}
 }
 
+func TestNoRepositoryOfTheDownloadIsRemoved(t *testing.T) {
+	s := newSpace(t)
+	now := time.Now()
+	further := s.model(sideRepo, 5000, now.Add(-72*time.Hour)) // the oldest, and a further repository of the download
+	other := s.model("bb/other", 3000, now.Add(-24*time.Hour))
+	s.rec.also = []string{sideRepo}
+	s.base = want(1000) - 2000
+	if e := s.room(context.Background(), 0, 1000); e != nil {
+		t.Fatalf("room: %s", codeIs(e))
+	}
+	if !exists(further) || exists(other) {
+		t.Errorf("further present %v, other present %v; want present, gone", exists(further), exists(other))
+	}
+}
+
 // serving puts an engine's container on the rig's Docker; repo "" is one that an older agent started.
 func (s *spaceRig) serving(state, repo string) *fakeDocker {
 	f := s.a.docker.(*fakeDocker)
